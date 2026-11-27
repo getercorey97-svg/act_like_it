@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../camera/neutral_face_baseline.dart';
+import '../camera/neutral_face_calibration_sheet.dart';
 import '../dashboard_marquee.dart';
 import '../ui/intro_cinematic.dart';
 import 'auth_service.dart';
@@ -113,6 +115,8 @@ class _OnboardingQuestionnaireScreenState
     with SingleTickerProviderStateMixin {
   late final AnimationController _spotlightController;
   late final PageController _eraTicketController;
+  NeutralFaceBaseline? _calibratedBaseline;
+  bool _baselineSkippedForNow = false;
   late final PageController _strengthTicketController;
   late final TextEditingController _usernameController;
 
@@ -941,6 +945,144 @@ class _OnboardingQuestionnaireScreenState
                   value: '${AuthService.instance.aiTokenBalance} AI TOKENS',
                   accent: const Color(0xFF10B981),
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          // Dressing Room Optional 5-Second Neutral Face Baseline Calibration Card
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0B0E17),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: _calibratedBaseline?.isCustomCalibrated == true
+                    ? const Color(0xFF10B981)
+                    : const Color(0xFFFFD700),
+                width: 1.6,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      _calibratedBaseline?.isCustomCalibrated == true
+                          ? Icons.verified_rounded
+                          : Icons.face_retouching_natural_rounded,
+                      color: _calibratedBaseline?.isCustomCalibrated == true
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFFFD700),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _calibratedBaseline?.isCustomCalibrated == true
+                              ? 'NEUTRAL BASELINE LOCKED ✓'
+                              : 'NEUTRAL FACE CALIBRATION (5s · OPTIONAL)',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            color: _calibratedBaseline?.isCustomCalibrated == true
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFFFD700),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _calibratedBaseline?.isCustomCalibrated == true
+                      ? 'Your personal resting face vector is locked in (${_calibratedBaseline!.sampleCount} samples). AI Judging will measure true delta-from-baseline expressions.'
+                      : 'Take a quick 5-second neutral mirror scan so the AI Casting Director learns your natural resting face before your first scene.',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF94A3B8),
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor:
+                          _calibratedBaseline?.isCustomCalibrated == true
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFFFD700),
+                      foregroundColor: const Color(0xFF07090E),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onPressed: () async {
+                      HapticFeedback.mediumImpact();
+                      final profileKey =
+                          NeutralFaceBaselineStore.resolveProfileKey(
+                        AuthService.instance.currentProfile,
+                      );
+                      final result = await NeutralFaceCalibrationSheet.show(
+                        context,
+                        profileKey: profileKey,
+                        existingBaseline: _calibratedBaseline,
+                      );
+                      if (!mounted || result == null) return;
+                      setState(() {
+                        _calibratedBaseline = result;
+                        _baselineSkippedForNow = false;
+                      });
+                    },
+                    icon: Icon(
+                      _calibratedBaseline?.isCustomCalibrated == true
+                          ? Icons.refresh_rounded
+                          : Icons.center_focus_strong_rounded,
+                      size: 18,
+                    ),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _calibratedBaseline?.isCustomCalibrated == true
+                            ? 'RECALIBRATE 5-SECOND BASELINE'
+                            : 'START 5-SECOND BASELINE SCAN',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (_calibratedBaseline?.isCustomCalibrated != true) ...[
+                  const SizedBox(height: 6),
+                  TextButton(
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _baselineSkippedForNow = true;
+                      });
+                    },
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _baselineSkippedForNow
+                            ? 'SKIPPED · YOU CAN CALIBRATE ANYTIME IN DRESSING ROOM'
+                            : 'SKIP FOR NOW (CALIBRATE LATER IN DRESSING ROOM)',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

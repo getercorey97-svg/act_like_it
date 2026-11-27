@@ -27,6 +27,7 @@ dependencies:
   video_player: ^2.9.2
   audioplayers: ^6.8.1
   camera: ^0.12.2
+  google_mlkit_face_detection: ^1.0.3
   permission_handler: ^11.3.1
   path_provider: ^2.1.4
   connectivity_plus: ^7.3.0

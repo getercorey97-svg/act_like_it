@@ -32,6 +32,45 @@ import 'ui/soundstage_audio_controller.dart';
 import 'ui/tutorial_overlay.dart';
 import 'auth/auth_service.dart';
 
+/// Top-level isolate helper for off-thread JSON encoding of facial telemetry.
+String _encodeTelemetryJsonInIsolate(Map<String, dynamic> data) =>
+    jsonEncode(data);
+
+/// Top-level isolate helper that strips Markdown code fences (Regex Markdown
+/// Stripper), extracts the outer JSON object, removes trailing commas, and
+/// decodes Gemini's JSON response off the UI thread.
+Map<String, dynamic> _parseGeminiJsonInIsolate(String raw) {
+  var cleaned = raw.trim();
+  final fencedMatch = RegExp(
+    r'```(?:json)?\s*([\s\S]*?)\s*```',
+    caseSensitive: false,
+  ).firstMatch(cleaned);
+  if (fencedMatch != null && fencedMatch.group(1) != null) {
+    cleaned = fencedMatch.group(1)!.trim();
+  } else {
+    cleaned = cleaned
+        .replaceAll(RegExp(r'```(?:json)?', caseSensitive: false), '')
+        .replaceAll('```', '')
+        .trim();
+  }
+
+  final firstBrace = cleaned.indexOf('{');
+  final lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    cleaned = cleaned.substring(firstBrace, lastBrace + 1);
+  }
+  cleaned = cleaned.replaceAllMapped(
+    RegExp(r',\s*([}\]])'),
+    (match) => match.group(1)!,
+  );
+
+  final decoded = jsonDecode(cleaned);
+  if (decoded is Map) {
+    return Map<String, dynamic>.from(decoded);
+  }
+  throw const FormatException('Gemini response was not a JSON object.');
+}
+
 class FacialMicroExpressionTelemetry {
   final int timestampMs;
   final String microExpression;
@@ -107,6 +146,53 @@ class VocalProsodyShiftTelemetry {
       };
 }
 
+/// Single judge verdict inside the single-call 3-Judge Virtual Academy Panel.
+class VirtualAcademyJudgeVerdict {
+  final String role;
+  final int weightPercent;
+  final double score;
+  final String note;
+
+  const VirtualAcademyJudgeVerdict({
+    required this.role,
+    required this.weightPercent,
+    required this.score,
+    required this.note,
+  });
+
+  factory VirtualAcademyJudgeVerdict.fromJson(
+    Map<String, dynamic> json, {
+    required String fallbackRole,
+    required int fallbackWeight,
+    required double fallbackScore,
+  }) {
+    final parsedScore =
+        (json['score'] as num?)?.toDouble() ?? fallbackScore;
+    final parsedWeight =
+        (json['weightPercent'] as num?)?.toInt() ??
+            (json['weight_percent'] as num?)?.toInt() ??
+            fallbackWeight;
+    return VirtualAcademyJudgeVerdict(
+      role: (json['role'] ?? json['name'] ?? fallbackRole).toString().trim(),
+      weightPercent: parsedWeight.clamp(10, 60),
+      score: parsedScore.clamp(0.0, 100.0),
+      note: (json['note'] ??
+              json['verdict'] ??
+              json['critique'] ??
+              'Measured line timing, subtext, and physical conviction.')
+          .toString()
+          .trim(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'role': role,
+        'weightPercent': weightPercent,
+        'score': score,
+        'note': note,
+      };
+}
+
 class AiTelemetricsReport {
   final double overallAiScore;
   final double compositeAiScore;
@@ -123,6 +209,11 @@ class AiTelemetricsReport {
   final String directorCritique;
   final List<FacialMicroExpressionTelemetry> facialMicroExpressions;
   final List<VocalProsodyShiftTelemetry> vocalProsodyShifts;
+  final List<VirtualAcademyJudgeVerdict> virtualPanel;
+  final List<String> receiptStamps;
+  final String improvementTip;
+  final Map<String, double> undercoverPillars;
+  final bool baselineCalibrated;
 
   const AiTelemetricsReport({
     required this.overallAiScore,
@@ -144,6 +235,12 @@ class AiTelemetricsReport {
     required this.directorCritique,
     this.facialMicroExpressions = const <FacialMicroExpressionTelemetry>[],
     this.vocalProsodyShifts = const <VocalProsodyShiftTelemetry>[],
+    this.virtualPanel = const <VirtualAcademyJudgeVerdict>[],
+    this.receiptStamps = const <String>[],
+    this.improvementTip =
+        'Hold eye contact 1.5 seconds longer after your climax line and let the vocal drop land.',
+    this.undercoverPillars = const <String, double>{},
+    this.baselineCalibrated = false,
   })  : compositeAiScore = compositeAiScore ?? overallAiScore,
         facialKinesiologyScore =
             facialKinesiologyScore ?? facialExpressionScore,
@@ -157,8 +254,48 @@ class AiTelemetricsReport {
   double get emotionalCommitment => somaticTensionScore;
   double get facialExpressiveness => facialKinesiologyScore;
   double get vocalDynamism => vocalProsodyScore;
-  List<String> get aiReceiptStamps => millisecondProofTimestamps;
+  List<String> get aiReceiptStamps =>
+      receiptStamps.isNotEmpty ? receiptStamps : millisecondProofTimestamps;
   String get directorNote => directorCritique;
+
+  List<VirtualAcademyJudgeVerdict> get resolvedVirtualPanel {
+    if (virtualPanel.length >= 3) return virtualPanel.take(3).toList();
+    final castingScore =
+        ((curveballAdaptationScore * 0.55) + (vocalProsodyScore * 0.45))
+            .clamp(0.0, 100.0);
+    final methodScore =
+        ((facialKinesiologyScore * 0.50) + (somaticTensionScore * 0.50))
+            .clamp(0.0, 100.0);
+    final execScore =
+        ((ocularFidelityScore * 0.50) + (compositeAiScore * 0.50))
+            .clamp(0.0, 100.0);
+    return <VirtualAcademyJudgeVerdict>[
+      VirtualAcademyJudgeVerdict(
+        role: 'The Casting Director',
+        weightPercent: 40,
+        score: castingScore,
+        note: castingScore >= 85.0
+            ? 'Crisp script authority, strong beat timing, and effortless subtext.'
+            : 'Tighten your cue transitions and commit earlier on the opening beat.',
+      ),
+      VirtualAcademyJudgeVerdict(
+        role: 'The Method Acting Coach',
+        weightPercent: 35,
+        score: methodScore,
+        note: methodScore >= 85.0
+            ? 'Authentic micro-expression shifts and grounded physical tension.'
+            : 'Push wider emotional contrast between your baseline and climax beat.',
+      ),
+      VirtualAcademyJudgeVerdict(
+        role: 'The Box Office Executive',
+        weightPercent: 25,
+        score: execScore,
+        note: execScore >= 85.0
+            ? 'Undeniable screen magnetism — audience attention stayed locked.'
+            : 'Lean into the lens on the turning point to amplify star presence.',
+      ),
+    ];
+  }
 
   String get formattedScoringTierBadge {
     switch (scoringTier) {
@@ -185,22 +322,26 @@ class AiTelemetricsReport {
 
   factory AiTelemetricsReport.fromJson(Map<String, dynamic> json) {
     final facialKinesiology =
-        (json['facial_kinesiology_score'] as num?)?.toDouble() ??
+        (json['facialExpressiveness'] as num?)?.toDouble() ??
+            (json['facial_kinesiology_score'] as num?)?.toDouble() ??
             (json['facial_expression_score'] as num?)?.toDouble() ??
             78.0;
     final ocularFidelity =
         (json['ocular_fidelity_score'] as num?)?.toDouble() ??
             facialKinesiology;
     final vocalProsody =
-        (json['vocal_prosody_score'] as num?)?.toDouble() ??
+        (json['vocalDynamism'] as num?)?.toDouble() ??
+            (json['vocal_prosody_score'] as num?)?.toDouble() ??
             (json['vocal_cadence_score'] as num?)?.toDouble() ??
             76.0;
     final somaticTension =
-        (json['somatic_tension_score'] as num?)?.toDouble() ??
+        (json['emotionalCommitment'] as num?)?.toDouble() ??
+            (json['somatic_tension_score'] as num?)?.toDouble() ??
             (json['director_cue_fidelity'] as num?)?.toDouble() ??
             78.0;
     final curveballAdaptation =
-        (json['curveball_adaptation_score'] as num?)?.toDouble() ??
+        (json['lineAccuracy'] as num?)?.toDouble() ??
+            (json['curveball_adaptation_score'] as num?)?.toDouble() ??
             somaticTension;
 
     final fivePillarAverage = (facialKinesiology +
@@ -211,7 +352,8 @@ class AiTelemetricsReport {
         5.0;
 
     final compositeAi =
-        (json['composite_ai_score'] as num?)?.toDouble() ??
+        (json['overallAIScore'] as num?)?.toDouble() ??
+            (json['composite_ai_score'] as num?)?.toDouble() ??
             (json['Composite AiScore'] as num?)?.toDouble() ??
             (json['overall_ai_score'] as num?)?.toDouble() ??
             fivePillarAverage;
@@ -252,6 +394,30 @@ class AiTelemetricsReport {
         }
       }
     }
+    // Also support optional camelCase `microExpressionHighlights` array
+    final rawHighlights = json['microExpressionHighlights'];
+    if (parsedFacialEvents.isEmpty && rawHighlights is List) {
+      int idx = 0;
+      for (final item in rawHighlights.take(5)) {
+        idx += 1;
+        if (item is Map) {
+          parsedFacialEvents.add(
+            FacialMicroExpressionTelemetry.fromJson(
+              Map<String, dynamic>.from(item),
+            ),
+          );
+        } else if (item != null && item.toString().trim().isNotEmpty) {
+          parsedFacialEvents.add(
+            FacialMicroExpressionTelemetry(
+              timestampMs: (idx * 5200).clamp(500, 29000),
+              microExpression: item.toString().trim(),
+              intensity: 0.84,
+              impactOnScore: 'Verified on-device facial telemetry highlight',
+            ),
+          );
+        }
+      }
+    }
 
     final rawVocalEvents = json['vocal_prosody_shifts'];
     final parsedVocalEvents = <VocalProsodyShiftTelemetry>[];
@@ -276,6 +442,57 @@ class AiTelemetricsReport {
                 ? '50-69_FLAT_DELIVERY'
                 : '0-49_LOW_ENERGY_OR_MISSED_CUE';
 
+    final resolvedNote = (json['directorNote']?.toString().trim().isNotEmpty == true
+            ? json['directorNote'].toString().trim()
+            : json['director_critique']?.toString().trim()) ??
+        'Committed emotional arc with crisp vocal projection on the key beat.';
+
+    final rawPanel = json['virtualPanel'] ?? json['virtual_panel'];
+    final parsedPanel = <VirtualAcademyJudgeVerdict>[];
+    if (rawPanel is List) {
+      const defaults = <(String, int)>[
+        ('The Casting Director', 40),
+        ('The Method Acting Coach', 35),
+        ('The Box Office Executive', 25),
+      ];
+      for (int i = 0; i < rawPanel.length && i < 3; i++) {
+        final item = rawPanel[i];
+        if (item is Map) {
+          parsedPanel.add(
+            VirtualAcademyJudgeVerdict.fromJson(
+              Map<String, dynamic>.from(item),
+              fallbackRole: defaults[i].$1,
+              fallbackWeight: defaults[i].$2,
+              fallbackScore: clampedOverall,
+            ),
+          );
+        }
+      }
+    }
+
+    final rawReceipts = json['receiptStamps'] ?? json['receipt_stamps'];
+    final parsedReceipts = <String>[];
+    if (rawReceipts is List) {
+      for (final item in rawReceipts.take(3)) {
+        final txt = item?.toString().trim() ?? '';
+        if (txt.isNotEmpty) parsedReceipts.add(txt);
+      }
+    }
+
+    final resolvedTip =
+        (json['improvementTip'] ?? json['improvement_tip'])?.toString().trim();
+
+    final parsedUndercover = <String, double>{};
+    final rawUndercover =
+        json['undercoverPillars'] ?? json['undercover_pillars'];
+    if (rawUndercover is Map) {
+      rawUndercover.forEach((k, v) {
+        if (v is num) {
+          parsedUndercover[k.toString()] = v.toDouble().clamp(0.0, 20.0);
+        }
+      });
+    }
+
     return AiTelemetricsReport(
       overallAiScore: clampedOverall,
       compositeAiScore: clampedOverall,
@@ -289,25 +506,82 @@ class AiTelemetricsReport {
       curveballAdaptationScore: curveballAdaptation.clamp(0.0, 100.0),
       millisecondProofTimestamps: parsedTimestamps.take(3).toList(),
       scoringTier: (json['scoring_tier'] ?? inferredTier).toString(),
-      directorCritique: json['director_critique']?.toString() ??
-          'Committed emotional arc with crisp vocal projection on the key beat.',
+      directorCritique: resolvedNote,
       facialMicroExpressions: parsedFacialEvents,
       vocalProsodyShifts: parsedVocalEvents,
+      virtualPanel: parsedPanel,
+      receiptStamps: parsedReceipts,
+      improvementTip: (resolvedTip != null && resolvedTip.isNotEmpty)
+          ? resolvedTip
+          : 'Pause half a beat before your turning line and lock eyes into the lens for maximum dramatic punch.',
+      undercoverPillars: parsedUndercover,
+      baselineCalibrated: json['baselineCalibrated'] == true,
     );
   }
 
   /// Anti-Hallucination & Hardware Telemetry Reality Sanitizer:
-  /// Ensures Gemini never hallucinates high scores on silent/aborted takes,
-  /// never cites millisecond timestamps beyond the actual recorded take length,
-  /// and keeps Composite AiScore mathematically grounded to the 5 acting pillars.
+  /// Enforces deterministic anti-cheese caps on ceiling/lens-covered video takes
+  /// and silent audio takes, clamps millisecond timestamps within recorded length,
+  /// and keeps Composite AiScore grounded to the acting pillars.
   AiTelemetricsReport sanitizeAndGround({
     required int recordedDurationMs,
     required double avgDecibels,
     required String mandatoryCue,
+    Map<String, dynamic>? facialTelemetrySummary,
+    Map<String, dynamic>? audioProsodySummary,
+    bool isVoiceOnlyRadioDrama = false,
   }) {
     final safeMaxMs = recordedDurationMs.clamp(1000, 30000);
     final isHardwareSilenceOrAborted =
         recordedDurationMs < 2000 || avgDecibels < -38.0;
+
+    // Anti-Cheese Guardrail #1: Camera-away / zero-variance video take
+    bool isAntiFakeVideoTriggered = false;
+    double detectedFacePresence = 1.0;
+    final bool hasCalibratedBaseline =
+        baselineCalibrated ||
+            facialTelemetrySummary?['baselineCalibrated'] == true;
+    if (!isVoiceOnlyRadioDrama &&
+        facialTelemetrySummary != null &&
+        facialTelemetrySummary['available'] == true) {
+      final sampleCount =
+          (facialTelemetrySummary['sampleCount'] as num?)?.toInt() ?? 0;
+      detectedFacePresence =
+          (facialTelemetrySummary['facePresenceRatio'] as num?)?.toDouble() ??
+              1.0;
+      final smileRange = facialTelemetrySummary['smileRange'];
+      final smileVar = smileRange is Map
+          ? ((smileRange['variance'] as num?)?.toDouble() ?? 0.0)
+          : 0.0;
+      final browVar =
+          (facialTelemetrySummary['browTensionVariance'] as num?)?.toDouble() ??
+              0.0;
+      final mouthActivity =
+          (facialTelemetrySummary['mouthActivityScore'] as num?)?.toDouble() ??
+              0.0;
+      final bool zeroVarianceTake = sampleCount >= 6 &&
+          smileVar < 0.0004 &&
+          browVar < 0.0004 &&
+          mouthActivity < 4.0;
+      if (sampleCount >= 4 &&
+          (detectedFacePresence < 0.25 || zeroVarianceTake)) {
+        isAntiFakeVideoTriggered = true;
+      }
+    }
+
+    // Anti-Cheese Guardrail #2: Silent / lip-sync audio take (`activeSpeechRatio < 0.15`)
+    bool isAntiCheeseSilenceTriggered = false;
+    double detectedSpeechRatio = 1.0;
+    if (audioProsodySummary != null &&
+        audioProsodySummary['available'] == true) {
+      final audioCount =
+          (audioProsodySummary['sampleCount'] as num?)?.toInt() ?? 0;
+      detectedSpeechRatio =
+          (audioProsodySummary['activeSpeechRatio'] as num?)?.toDouble() ?? 1.0;
+      if (audioCount >= 10 && detectedSpeechRatio < 0.15) {
+        isAntiCheeseSilenceTriggered = true;
+      }
+    }
 
     double fk = facialKinesiologyScore.clamp(0.0, 100.0);
     double of = ocularFidelityScore.clamp(0.0, 100.0);
@@ -323,16 +597,32 @@ class AiTelemetricsReport {
       ca = ca.clamp(18.0, 46.0);
     }
 
-    final groundedFivePillarMean = ((fk + of + vp + st + ca) / 5.0).clamp(
-      0.0,
-      100.0,
-    );
+    if (isAntiFakeVideoTriggered) {
+      fk = fk.clamp(12.0, 35.0);
+      of = of.clamp(12.0, 35.0);
+      st = st.clamp(16.0, 38.0);
+    }
+
+    if (isAntiCheeseSilenceTriggered) {
+      ca = ca.clamp(10.0, 25.0);
+      vp = vp.clamp(10.0, 25.0);
+    }
+
+    final groundedFivePillarMean = isVoiceOnlyRadioDrama
+        ? ((ca * 0.40) + (vp * 0.30) + (st * 0.30)).clamp(0.0, 100.0)
+        : ((fk + of + vp + st + ca) / 5.0).clamp(0.0, 100.0);
     final rawComposite = compositeAiScore.clamp(0.0, 100.0);
-    final groundedComposite = isHardwareSilenceOrAborted
+    double groundedComposite = isHardwareSilenceOrAborted
         ? groundedFivePillarMean.clamp(20.0, 48.5)
         : ((rawComposite - groundedFivePillarMean).abs() > 12.0
             ? groundedFivePillarMean
             : rawComposite);
+    if (isAntiFakeVideoTriggered) {
+      groundedComposite = groundedComposite.clamp(15.0, 42.0);
+    }
+    if (isAntiCheeseSilenceTriggered) {
+      groundedComposite = groundedComposite.clamp(12.0, 38.0);
+    }
 
     final groundedTier = groundedComposite >= 90.0
         ? '90-100_OSCAR_LEVEL'
@@ -390,6 +680,39 @@ class AiTelemetricsReport {
       );
     }
 
+    String finalNote = directorCritique.trim().isEmpty
+        ? 'Verified 5-pillar multimodal take against "$mandatoryCue".'
+        : directorCritique.trim();
+    if (isAntiFakeVideoTriggered &&
+        !finalNote.toLowerCase().contains('ceiling') &&
+        !finalNote.toLowerCase().contains('face') &&
+        !finalNote.toLowerCase().contains('lens') &&
+        !finalNote.toLowerCase().contains('frame')) {
+      final pct = (detectedFacePresence * 100.0).toStringAsFixed(0);
+      finalNote =
+          'Nice ceiling fan audition ($pct% face presence in frame) — next take, put your face back in the key light! $finalNote';
+    }
+    if (isAntiCheeseSilenceTriggered &&
+        !finalNote.toLowerCase().contains('silent') &&
+        !finalNote.toLowerCase().contains('speech') &&
+        !finalNote.toLowerCase().contains('mic')) {
+      final speechPct = (detectedSpeechRatio * 100.0).toStringAsFixed(0);
+      finalNote =
+          'Mic check needed: only $speechPct% active speech detected across the take — project your lines cleanly to unlock full scores! $finalNote';
+    }
+
+    final groundedPanel = virtualPanel.map((j) {
+      double capped = j.score;
+      if (isAntiFakeVideoTriggered) capped = capped.clamp(14.0, 42.0);
+      if (isAntiCheeseSilenceTriggered) capped = capped.clamp(12.0, 38.0);
+      return VirtualAcademyJudgeVerdict(
+        role: j.role,
+        weightPercent: j.weightPercent,
+        score: capped,
+        note: j.note,
+      );
+    }).toList();
+
     return AiTelemetricsReport(
       overallAiScore: groundedComposite,
       compositeAiScore: groundedComposite,
@@ -403,11 +726,14 @@ class AiTelemetricsReport {
       curveballAdaptationScore: ca,
       millisecondProofTimestamps: normalizedStamps.take(3).toList(),
       scoringTier: groundedTier,
-      directorCritique: directorCritique.trim().isEmpty
-          ? 'Verified 5-pillar multimodal take against "$mandatoryCue".'
-          : directorCritique.trim(),
+      directorCritique: finalNote,
       facialMicroExpressions: groundedFacialEvents,
       vocalProsodyShifts: groundedVocalEvents,
+      virtualPanel: groundedPanel,
+      receiptStamps: receiptStamps.take(3).toList(),
+      improvementTip: improvementTip,
+      undercoverPillars: undercoverPillars,
+      baselineCalibrated: hasCalibratedBaseline,
     );
   }
 }
@@ -415,15 +741,12 @@ class AiTelemetricsReport {
 class TriModalJudgingEngine extends ChangeNotifier {
   static const String storageBucket = 'performance-loops';
   static const String kPrimaryGeminiModel = 'gemini-2.5-pro';
+  // Post-Dec 1, 2026 Resilient Gemini Model Fallback Order
   static const List<String> kGeminiModelFallbackOrder = <String>[
-    'gemini-4-hydrogen',
     'gemini-3.8-flash',
     'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite',
     'gemini-2.5-flash-lite',
     'gemini-2.5-flash',
-    'gemini-2.5-pro',
-    'gemini-flash-latest',
   ];
   static const List<String> kGeminiModelCascade = <String>[
     'gemini-3.8-flash',
@@ -533,34 +856,42 @@ class TriModalJudgingEngine extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
-  /// Fixture #2: Top 2 millisecond telemetry peak stamps for video loop & Premiere Reel export.
+  /// Top 3 millisecond telemetry receipt stamps for verdict & Premiere Reel export.
   List<String> get millisecondReceiptStamps {
     final r = _aiReport;
     if (r == null) {
       return const <String>[
-        '[00:01.18] 🔥 +8.5 PT VOCAL PEAK (-14.2 dBFS)',
-        '[00:03.90] 🎭 +6.2 PT EMOTIONAL SHIFT (91% INTENSITY)',
+        '[00:04.180] 🔥 VOCAL PEAK (-14.2 dBFS)',
+        '[00:15.420] 🎭 CURVEBALL EMOTIONAL PIVOT',
+        '[00:24.890] 🎬 CLIMAX OCULAR LOCK',
       ];
     }
-    final stamps = <String>[];
+    if (r.receiptStamps.length >= 3) {
+      return r.receiptStamps.take(3).toList();
+    }
+    final stamps = <String>[...r.receiptStamps];
     if (r.vocalProsodyShifts.isNotEmpty) {
       final v = r.vocalProsodyShifts.first;
-      final sec = (v.timestampMs / 1000.0).toStringAsFixed(2).padLeft(5, '0');
+      final ts = AiTelemetricsReport.formatMillisecondTimestamp(v.timestampMs);
       stamps.add(
-        '[00:$sec] 🔥 ${v.impactOnScore.toUpperCase()} VOCAL PEAK (${v.decibelLevelDb.toStringAsFixed(1)} dBFS)',
+        '$ts 🔥 ${v.prosodyShift} (${v.decibelLevelDb.toStringAsFixed(1)} dBFS)',
       );
     }
     if (r.facialMicroExpressions.isNotEmpty) {
       final f = r.facialMicroExpressions.first;
-      final sec = (f.timestampMs / 1000.0).toStringAsFixed(2).padLeft(5, '0');
+      final ts = AiTelemetricsReport.formatMillisecondTimestamp(f.timestampMs);
       stamps.add(
-        '[00:$sec] 🎭 ${f.impactOnScore.toUpperCase()} ${f.microExpression.toUpperCase()}',
+        '$ts 🎭 ${f.microExpression} (${(f.intensity * 100).round()}% intensity)',
       );
     }
-    if (stamps.isEmpty) {
-      stamps.add('[00:01.42] 🔥 +8.0 PT VOCAL PROJECTION LOCK (-15.0 dBFS)');
+    for (final proof in r.millisecondProofTimestamps) {
+      if (stamps.length >= 3) break;
+      stamps.add('$proof 🎬 Verified multimodal delivery beat');
     }
-    return stamps.take(2).toList();
+    while (stamps.length < 3) {
+      stamps.add('[00:15.420] 🎬 Verified soundstage delivery beat');
+    }
+    return stamps.take(3).toList();
   }
 
   /// Fixture #11: AI Co-Star Personalities & Voting Biases in Peer Judging.
@@ -699,38 +1030,43 @@ class TriModalJudgingEngine extends ChangeNotifier {
     return raw.clamp(0.0, 100.0);
   }
 
-  /// Sum of enabled base weights (AI=45, Peer=35 when real peer votes exist, Social=20).
+  /// True when 100% AI Director Mode is active (default app-wide setting).
+  bool get isAiOnlyMode => GameSettingsModal.latestConfig.isAiOnlyMode;
+
+  /// Sum of enabled base weights (AI=50, Peer=35 when real peer votes exist, Social=15).
   int get enabledWeightSum {
     final cfg = GameSettingsModal.latestConfig;
     final peerActive = cfg.peerJudgingEnabled && _peerVotes.isNotEmpty;
-    return (cfg.aiTelemetricsEnabled ? 45 : 0) +
+    final sum = (cfg.aiTelemetricsEnabled ? 50 : 0) +
         (peerActive ? 35 : 0) +
-        (cfg.socialJudgingEnabled ? 20 : 0);
+        (cfg.socialJudgingEnabled ? 15 : 0);
+    return sum <= 0 ? 50 : sum;
   }
 
-  /// Dynamically normalized percentage (0–100) for AI Telemetrics.
+  /// Dynamically normalized percentage (0–100) for AI Telemetrics (100% in AI-Only default).
   double get actualAiWeight {
     final cfg = GameSettingsModal.latestConfig;
+    final peerActive = cfg.peerJudgingEnabled && _peerVotes.isNotEmpty;
+    if (!cfg.aiTelemetricsEnabled && !peerActive && !cfg.socialJudgingEnabled) {
+      return 100.0;
+    }
     final sum = enabledWeightSum;
-    if (sum <= 0) return 45.0;
-    return cfg.aiTelemetricsEnabled ? (45.0 / sum) * 100.0 : 0.0;
+    return cfg.aiTelemetricsEnabled ? (50.0 / sum) * 100.0 : 0.0;
   }
 
-  /// Dynamically normalized percentage (0–100) for Peer Loop Judging (0% until real peer votes are submitted).
+  /// Dynamically normalized percentage (0–100) for Peer Loop Judging (0% when disabled or no votes yet).
   double get actualPeerWeight {
     final cfg = GameSettingsModal.latestConfig;
     final peerActive = cfg.peerJudgingEnabled && _peerVotes.isNotEmpty;
     final sum = enabledWeightSum;
-    if (sum <= 0) return 0.0;
     return peerActive ? (35.0 / sum) * 100.0 : 0.0;
   }
 
-  /// Dynamically normalized percentage (0–100) for Social Viral Judging.
+  /// Dynamically normalized percentage (0–100) for Social Viral Judging (0% when disabled).
   double get actualSocialWeight {
     final cfg = GameSettingsModal.latestConfig;
     final sum = enabledWeightSum;
-    if (sum <= 0) return 20.0;
-    return cfg.socialJudgingEnabled ? (20.0 / sum) * 100.0 : 0.0;
+    return cfg.socialJudgingEnabled ? (15.0 / sum) * 100.0 : 0.0;
   }
 
   /// Dynamically normalizes the enabled judging channels from `GameSettingsModal`
@@ -804,6 +1140,13 @@ class TriModalJudgingEngine extends ChangeNotifier {
   Future<AiTelemetricsReport> evaluatePerformanceWithGemini({
     required ScenePrompt scene,
     required List<TelemetricsFrameSample> samples,
+    Map<String, dynamic>? facialTelemetrySummary,
+    Map<String, dynamic>? audioProsodySummary,
+    Uint8List? takeAudioBytes,
+    String takeAudioMimeType = 'audio/mp4',
+    bool isVoiceOnlyRadioDrama = false,
+    bool stoneFacedNoLaughEnabled = false,
+    String? improvTwistText,
   }) async {
     if (_isDisposed) {
       return const AiTelemetricsReport(
@@ -849,6 +1192,33 @@ class TriModalJudgingEngine extends ChangeNotifier {
         );
       }
 
+      // Offload Channel 1 (Facial Telemetry JSON) & Channel 3 (Audio Prosody JSON) via Dart compute()
+      String facialTelemetryJson =
+          '{"available":false,"note":"Voice-only or web session without on-device ML Kit facial cue telemetry."}';
+      if (facialTelemetrySummary != null && facialTelemetrySummary.isNotEmpty) {
+        try {
+          facialTelemetryJson = await compute(
+            _encodeTelemetryJsonInIsolate,
+            facialTelemetrySummary,
+          );
+        } catch (_) {
+          facialTelemetryJson = jsonEncode(facialTelemetrySummary);
+        }
+      }
+
+      String audioProsodyJson =
+          '{"available":false,"note":"Audio prosody summary unavailable; rely on per-second dBFS timeline."}';
+      if (audioProsodySummary != null && audioProsodySummary.isNotEmpty) {
+        try {
+          audioProsodyJson = await compute(
+            _encodeTelemetryJsonInIsolate,
+            audioProsodySummary,
+          );
+        } catch (_) {
+          audioProsodyJson = jsonEncode(audioProsodySummary);
+        }
+      }
+
       if (AppConfig.geminiApiKey.isEmpty || !OfflineManager.instance.isOnline) {
         throw Exception(
           'Runtime GEMINI_API_KEY unavailable or device is currently offline.',
@@ -857,10 +1227,38 @@ class TriModalJudgingEngine extends ChangeNotifier {
 
       await loadCalibrationStrictnessDelta();
 
+      final String modeRubricDirective;
+      if (isVoiceOnlyRadioDrama) {
+        modeRubricDirective = '''
+MODE-AWARE RUBRIC — VOICE-ONLY RADIO DRAMA (100% AUDIO JUDGING):
+- Camera and facial tracking are intentionally OFF. Do NOT penalize missing face/video frames.
+- Weight overallAIScore as: Line Accuracy & Script Timing (40%) + Vocal Dynamism & Prosody (30%) + Emotional Commitment & Subtext (30%).
+- Set facialExpressiveness / facial_kinesiology_score / ocular_fidelity_score equal to vocalDynamism so composite math stays clean.
+''';
+      } else if (_isLifeIsImprovTake) {
+        modeRubricDirective = '''
+MODE-AWARE RUBRIC — 18+ LIFE IS IMPROV UNDERCOVER DARE (5 PILLARS × 20 PTS = 100):
+- Evaluate this real-world undercover dare on 5 pillars (20 pts each) inside `undercoverPillars`:
+  1. `deadpanCommitment` (0-20): Staying in character with zero smirk/laugh break.
+  2. `openingAndEscalation` (0-20): Delivering the opening line and executing the 15s twist.
+  3. `bystanderReaction` (0-20): Authentic room acoustics & real-world energy.
+  4. `improvisationalRecovery` (0-20): Pivoting naturally off live interruptions.
+  5. `vocalPhysicalConfidence` (0-20): Conversational conviction without sounding rehearsed.
+''';
+      } else {
+        final stoneFacedAddendum = stoneFacedNoLaughEnabled
+            ? '- STONE-FACED METHOD MODE ACTIVE: Check `laughBreakDetected` in facial telemetry! If a sustained laugh break occurred, call out the exact `laughBreakTimestampMs` (-15 pt hazard); if the actor held deadpan, reward with the 1.20x Stone-Faced discipline praise.\n'
+            : '';
+        modeRubricDirective = '''
+MODE-AWARE RUBRIC — STANDARD VIDEO + AUDIO SOUNDSTAGE TAKE:
+- Grade 4-Channel Fusion: (1) Baseline-normalized Facial Telemetry deltas (`smileDeltaRange`, `browTensionDeltaVariance`, `eyeLineLockPercent`, `mouthActivityScore`, `proximityLeanShift`, `curveballReactionLatencyMs`), (2) Audio Prosody (`activeSpeechRatio`, `rmsDynamicRangeDb`, `vocalBurstCount`, `postCurveballVocalShiftDb`), (3) Peak-Delta JPEG keyframes, and (4) Take audio when attached.
+$stoneFacedAddendum''';
+      }
+
       const systemPersonaPrompt = '''
-You are an unforgiving, ruthless A-List Hollywood Casting Director and AI Telemetrics Auditor for "Act Like It".
-You power 45% of the official Tri-Modal Verdict. Do NOT act like a polite or lenient chatbot.
-Watch the 30-second video and audit every facial frame and audio decibel sample with clinical, studio-grade scrutiny.
+You are an unforgiving, ruthless A-List Hollywood Casting Director and AI Telemetrics Auditor leading a 3-Judge Virtual Academy Panel for "Act Like It".
+You power the 100% standalone AI Director verdict. Do NOT act like a polite or lenient chatbot.
+Cross-reference visual JPEG keyframes, compressed take audio (when attached), baseline-normalized on-device ML Kit facial telemetry JSON, and on-device Audio Prosody JSON with clinical, studio-grade scrutiny.
 
 EMPIRICAL EKMAN FACS & ACOUSTIC VOCAL PROSODY RESEARCH ALIGNMENT (MANDATORY):
 Ground all facial and vocal telemetry in peer-reviewed acting & affective computing research (Paul Ekman & Wallace Friesen's Facial Action Coding System — FACS, and Banse & Scherer's acoustic correlates of vocal emotion):
@@ -871,24 +1269,34 @@ Ground all facial and vocal telemetry in peer-reviewed acting & affective comput
 - Cold Authority / Deadpan / Subtext: Controlled Lid Tightener (AU7), minimal facial displacement, steady low F0 floor, deliberate sub-glottal downward inflection, and intentional 1.5s–2.5s dramatic pauses.
 
 ELITE MULTIMODAL 5-PILLAR ACTING ASSESSMENT (GRADE EACH PILLAR OUT OF 100):
-1. Facial Kinesiology (0-100): Duchenne smiles (AU6+AU12), brow furrowing (AU1/AU4), and Ekman FACS micro-expressions matching the scene's target emotion.
-2. Ocular Fidelity (0-100): Eyeline maintenance (AU5/AU7), strategic blinking, and gaze intensity without reading flatly off the teleprompter.
-3. Vocal Prosody (0-100): Pitch dynamics (F0 contour), vocal jitter/shimmer, cadence, volume control (dBFS), and pregnant pauses.
-4. Somatic Tension (0-100): Shoulder posture, breathing rhythm, and camera framing.
-5. Curveball Adaptation (0-100): How flawlessly the actor pivots emotion and FACS/prosody markers at the 15-second mark.
+1. Facial Kinesiology (0-100): Baseline-normalized Duchenne smiles (AU6+AU12), brow furrowing (AU1/AU4), and Ekman FACS micro-expressions matching the scene's target emotion.
+2. Ocular Fidelity (0-100): Eyeline maintenance (AU5/AU7), strategic blinking, and gaze intensity relative to personal neutral baseline without reading flatly off the teleprompter.
+3. Vocal Prosody (0-100): Pitch dynamics (F0 contour), vocal bursts, cadence, volume control (dBFS), and pregnant pauses.
+4. Somatic Tension (0-100): Shoulder posture, breathing rhythm, proximity lean-in, and camera framing.
+5. Curveball Adaptation (0-100): How flawlessly and rapidly (`curveballReactionLatencyMs` and `postCurveballVocalShiftDb`) the actor pivots emotion at the 15-second mark.
+
+3-JUDGE VIRTUAL ACADEMY PANEL (SINGLE CALL):
+Always return `virtualPanel` with exactly 3 distinct studio judges:
+1. "The Casting Director" (weightPercent: 40) — script fidelity, timing, subtext.
+2. "The Method Acting Coach" (weightPercent: 35) — emotional truth, facial/vocal shifts vs personal baseline.
+3. "The Box Office Executive" (weightPercent: 25) — star presence, camera magnetism, entertainment value.
+
+ANTI-CHEESE REALITY CHECK (MANDATORY):
+- In video takes, if `facePresenceRatio < 0.25` OR zero expression variance across all facial metrics, cap `facialExpressiveness <= 35` and `overallAIScore <= 42` with a witty specific roast.
+- If `audioProsody.available == true` and `activeSpeechRatio < 0.15` (silent/muted/lip-sync take), cap `lineAccuracy <= 25`, `vocalDynamism <= 25`, and `overallAIScore <= 38`.
 
 STRICT SCORING DISTRIBUTION MATRIX (MANDATORY):
 - Score 90–100 ("90-100_OSCAR_LEVEL") ONLY for flawless, Oscar-level delivery where facial micro-expressions, vocal prosody shifts, and the Director Cue align with unmistakable conviction.
 - Score 70–89 ("70-89_AVERAGE_ATTEMPT") for competent, average attempts that hit the lines and maintain reasonable projection (-26 dBFS to -12 dBFS) but lack risky emotional subtext or razor-sharp physical blocking.
 - Score 50–69 ("50-69_FLAT_DELIVERY") for flat, hesitant, or one-note line readings where facial expression barely shifts across frames.
-- Score below 50 ("0-49_LOW_ENERGY_OR_MISSED_CUE") for low energy, dead air/silence (mean audio below -38 dBFS), short/aborted takes (< 3 seconds), or completely missed Director Cues.
+- Score below 50 ("0-49_LOW_ENERGY_OR_MISSED_CUE") for low energy, dead air/silence (mean audio below -38 dBFS or activeSpeechRatio < 0.15), short/aborted takes (< 3 seconds), camera-away takes (`facePresenceRatio < 0.25`), or completely missed Director Cues.
 
 MILLISECOND TELEMETRY PROOF REQUIREMENT:
-You MUST return 3 exact millisecond timestamps formatted as "[MM:SS.mmm]" (e.g., "[00:04.180]", "[00:15.420]", "[00:24.890]") proving where you detected a micro-expression or vocal shift, plus detailed `facial_micro_expressions` and `vocal_prosody_shifts` arrays with `timestamp_ms`.
+You MUST cite at least 2 real timestamped moments in `directorNote` / `director_critique` (e.g., "[00:04.180]", "[00:15.420]") referencing real telemetry epochs or `peakMicroEvents`, return 3 exact millisecond receipts in `receiptStamps` and `millisecond_proof_timestamps`, 1 concrete `improvementTip` for the next take, plus detailed `facial_micro_expressions` and `vocal_prosody_shifts` arrays with `timestamp_ms`.
 ''';
 
       final promptText = '''
-WATCH THE 30-SECOND VIDEO TAKE AND AUDIT THIS SOUNDSTAGE SCREEN TEST AGAINST THE SCENE BRIEF:
+AUDIT THIS SOUNDSTAGE SCREEN TEST AGAINST THE SCENE BRIEF (4-CHANNEL MULTIMODAL FUSION):
 - Scene Title: "${scene.title}"
 - Film/Series Parody: ${scene.filmOrSeries} (${scene.releaseYear})
 - Character: ${scene.characterName}
@@ -897,26 +1305,49 @@ WATCH THE 30-SECOND VIDEO TAKE AND AUDIT THIS SOUNDSTAGE SCREEN TEST AGAINST THE
 - Duet Lead B Script: "${scene.duetLeadB}"
 - Mandatory Director Cue: "${scene.directorCue}"
 - Target Emotion: "${scene.emotionalTarget}"
-- Mid-Scene Improv Twist (15-second Curveball): "${scene.improvTwist}"
+- Mid-Scene Improv Twist (15-second Curveball): "${improvTwistText ?? scene.improvTwist}"
+- Mode: ${isVoiceOnlyRadioDrama ? 'Voice-Only Radio Drama' : (_isLifeIsImprovTake ? '18+ Life Is Improv Undercover Dare' : 'Cinema 1080p Video + Audio')}
+- Stone-Faced Method Mode Active: $stoneFacedNoLaughEnabled
 - Sampled Duration: ${samples.length} seconds (${samples.length * 1000}ms)
 - Mean Audio Projection: ${avgDecibels.toStringAsFixed(1)} dBFS (Peak: ${peakDecibels.toStringAsFixed(1)} dBFS)
 - Captured Millisecond Telemetry Timeline:
 ${telemetryTimelineLines.isEmpty ? '  - No frame samples captured (0ms).' : telemetryTimelineLines.join('\n')}
+- CHANNEL 1 — On-Device ML Kit Baseline-Normalized Facial Telemetry Summary (JSON):
+$facialTelemetryJson
+- CHANNEL 3 — On-Device 100ms Audio Prosody Summary (JSON):
+$audioProsodyJson
 
-Grade all 5 acting pillars out of 100:
-1. Facial Kinesiology: Duchenne smiles, brow furrowing, and micro-expressions.
-2. Ocular Fidelity: Eyeline maintenance, strategic blinking, and gaze intensity.
-3. Vocal Prosody: Pitch dynamics, cadence, volume control, and pregnant pauses.
-4. Somatic Tension: Shoulder posture, breathing rhythm, and camera framing.
-5. Curveball Adaptation: How flawlessly the actor pivots emotion at the 15-second mark.
+$modeRubricDirective
 
-ANTI-HALLUCINATION MANDATE:
-- Base your scores strictly on the provided camera frames and decibel samples.
-- Do NOT invent timestamps outside 0ms..${(samples.length * 1000).clamp(1000, 30000)}ms.
-- Apply the STRICT SCORING DISTRIBUTION MATRIX (90-100 ONLY for flawless Oscar-level delivery; 70-89 for average attempts; below 50 for low energy, silence, or missed cues).
+CROSS-REFERENCE DIRECTIVE:
+1. Cross-reference the visual JPEG keyframes and take audio (when attached) with Channel 1 Facial Telemetry deltas (`baselineCalibrated`, `personalBaseline`, `facePresenceRatio`, `eyeLineLockPercent`, `smileDeltaRange`, `browTensionDeltaVariance`, `mouthActivityScore`, `proximityLeanShift`, `curveballReactionLatencyMs`, `laughBreakDetected`, `peakMicroEvents`) and Channel 3 Audio Prosody (`activeSpeechRatio`, `deadAirSeconds`, `rmsDynamicRangeDb`, `vocalBurstCount`, `postCurveballVocalShiftDb`, `peakVocalLabels`).
+2. Enforce both Anti-Cheese Reality Checks cleanly.
+3. Cite at least 2 real timestamped moments in `directorNote` (and `director_critique`) grounded in the captured timeline/epochs/peakMicroEvents.
+4. Do NOT invent timestamps outside 0ms..${(samples.length * 1000).clamp(1000, 30000)}ms.
+5. Apply the STRICT SCORING DISTRIBUTION MATRIX.
 
-Return strict JSON matching this exact schema:
+Return strict JSON matching this exact schema (preserving required top-level camelCase keys, additive Virtual Academy Panel keys, and 5-pillar telemetry keys):
 {
+  "lineAccuracy": <number 0-100>,
+  "emotionalCommitment": <number 0-100>,
+  "facialExpressiveness": <number 0-100>,
+  "vocalDynamism": <number 0-100>,
+  "overallAIScore": <number 0-100>,
+  "directorNote": "<ruthless, specific 2-sentence Hollywood casting director critique citing >=2 real timestamped moments like [00:04.180] and [00:15.420]>",
+  "virtualPanel": [
+    {"role": "The Casting Director", "weightPercent": 40, "score": <number 0-100>, "note": "<1 sharp sentence on script & timing>"},
+    {"role": "The Method Acting Coach", "weightPercent": 35, "score": <number 0-100>, "note": "<1 sharp sentence on emotional/baseline shift>"},
+    {"role": "The Box Office Executive", "weightPercent": 25, "score": <number 0-100>, "note": "<1 sharp sentence on star presence & camera magnetism>"}
+  ],
+  "receiptStamps": [
+    "[00:04.180] <short concrete receipt observation>",
+    "[00:15.420] <short concrete receipt observation>",
+    "[00:24.890] <short concrete receipt observation>"
+  ],
+  "improvementTip": "<1 concrete, actionable coaching adjustment for the very next take>",
+  "microExpressionHighlights": [
+    "<timestamped micro-expression highlight grounded in telemetry>"
+  ],
   "facial_kinesiology_score": <number 0-100>,
   "ocular_fidelity_score": <number 0-100>,
   "vocal_prosody_score": <number 0-100>,
@@ -934,7 +1365,7 @@ Return strict JSON matching this exact schema:
     "[00:24.890]"
   ],
   "scoring_tier": "<90-100_OSCAR_LEVEL | 70-89_AVERAGE_ATTEMPT | 50-69_FLAT_DELIVERY | 0-49_LOW_ENERGY_OR_MISSED_CUE>",
-  "director_critique": "<ruthless, specific 2-sentence Hollywood casting director critique citing exact millisecond timestamps like [00:15.420]>",
+  "director_critique": "<same ruthless 2-sentence Hollywood casting director critique citing >=2 real timestamped moments>",
   "facial_micro_expressions": [
     {
       "timestamp_ms": <exact int millisecond timestamp e.g. 4180>,
@@ -955,10 +1386,19 @@ Return strict JSON matching this exact schema:
 ''';
 
       final parts = <Part>[TextPart(promptText)];
-      for (final sample in samples.take(6)) {
-        if (sample.jpegFrameBytes != null &&
-            sample.jpegFrameBytes!.isNotEmpty) {
-          parts.add(DataPart('image/jpeg', sample.jpegFrameBytes!));
+      // Channel 2: Optional compressed mono take audio (capped <= 1.5 MB)
+      if (takeAudioBytes != null &&
+          takeAudioBytes.isNotEmpty &&
+          takeAudioBytes.lengthInBytes <= 1536 * 1024) {
+        parts.add(DataPart(takeAudioMimeType, takeAudioBytes));
+      }
+      // Channel 4: Up to 6 Peak-Delta JPEG keyframes (skipped in Voice-Only mode)
+      if (!isVoiceOnlyRadioDrama) {
+        for (final sample in samples.take(6)) {
+          if (sample.jpegFrameBytes != null &&
+              sample.jpegFrameBytes!.isNotEmpty) {
+            parts.add(DataPart('image/jpeg', sample.jpegFrameBytes!));
+          }
         }
       }
 
@@ -979,7 +1419,12 @@ Return strict JSON matching this exact schema:
               .generateContent([Content.multi(parts)])
               .timeout(const Duration(seconds: 15));
           final rawText = response.text ?? '{}';
-          final parsed = _extractJsonObject(rawText);
+          Map<String, dynamic> parsed;
+          try {
+            parsed = await compute(_parseGeminiJsonInIsolate, rawText);
+          } catch (_) {
+            parsed = _extractJsonObject(rawText);
+          }
           if (parsed.isNotEmpty) {
             decoded = parsed;
             break;
@@ -998,6 +1443,9 @@ Return strict JSON matching this exact schema:
         recordedDurationMs: samples.length * 1000,
         avgDecibels: avgDecibels,
         mandatoryCue: scene.directorCue,
+        facialTelemetrySummary: facialTelemetrySummary,
+        audioProsodySummary: audioProsodySummary,
+        isVoiceOnlyRadioDrama: isVoiceOnlyRadioDrama,
       );
       return _aiReport!;
     } catch (_) {
@@ -1010,90 +1458,315 @@ Return strict JSON matching this exact schema:
           : samples
               .map((s) => s.audioDecibels)
               .reduce((a, b) => a > b ? a : b);
-      final dynamicRangeDb = (peakDecibels - avgDecibels).clamp(0.0, 30.0);
+      final bool hasAudioProsody = audioProsodySummary != null &&
+          audioProsodySummary['available'] == true &&
+          ((audioProsodySummary['sampleCount'] as num?)?.toInt() ?? 0) >= 5;
+      final double activeSpeechRatio = hasAudioProsody
+          ? ((audioProsodySummary['activeSpeechRatio'] as num?)?.toDouble() ??
+                  0.65)
+              .clamp(0.0, 1.0)
+          : (avgDecibels >= -35.0 ? 0.72 : 0.08);
+      final double dynamicRangeDb = hasAudioProsody
+          ? ((audioProsodySummary['rmsDynamicRangeDb'] as num?)?.toDouble() ??
+                  (peakDecibels - avgDecibels))
+              .clamp(0.0, 36.0)
+          : (peakDecibels - avgDecibels).clamp(0.0, 30.0);
+      final int vocalBurstCount = hasAudioProsody
+          ? ((audioProsodySummary['vocalBurstCount'] as num?)?.toInt() ?? 0)
+          : 0;
+      final List<dynamic> peakVocalLabels =
+          (hasAudioProsody && audioProsodySummary['peakVocalLabels'] is List)
+              ? audioProsodySummary['peakVocalLabels'] as List<dynamic>
+              : const <dynamic>[];
 
-      // Enforce the exact same strict scoring distribution matrix when offline or without API key:
-      // - Below 50 for silence/low energy (<-38 dBFS) or < 2 samples
-      // - 70-89 for average attempts
-      // - 90-100 ONLY for sustained high-commitment delivery with strong vocal dynamic range
+      // Extract real on-device ML Kit facial telemetry metrics when available
+      final bool hasFacialTelemetry = !isVoiceOnlyRadioDrama &&
+          facialTelemetrySummary != null &&
+          facialTelemetrySummary['available'] == true &&
+          ((facialTelemetrySummary['sampleCount'] as num?)?.toInt() ?? 0) >= 3;
+      final bool hasBaselineCalibrated =
+          facialTelemetrySummary?['baselineCalibrated'] == true;
+      final double facePresence = hasFacialTelemetry
+          ? ((facialTelemetrySummary['facePresenceRatio'] as num?)?.toDouble() ??
+                  0.0)
+              .clamp(0.0, 1.0)
+          : 0.85;
+      final double eyeLineLock = hasFacialTelemetry
+          ? ((facialTelemetrySummary['eyeLineLockPercent'] as num?)?.toDouble() ??
+                  0.0)
+              .clamp(0.0, 100.0)
+          : 78.0;
+      final double mouthActivity = hasFacialTelemetry
+          ? ((facialTelemetrySummary['mouthActivityScore'] as num?)?.toDouble() ??
+                  0.0)
+              .clamp(0.0, 100.0)
+          : 72.0;
+      final double browVariance = hasFacialTelemetry
+          ? ((facialTelemetrySummary['browTensionDeltaVariance'] as num?)
+                      ?.toDouble() ??
+                  (facialTelemetrySummary['browTensionVariance'] as num?)
+                      ?.toDouble() ??
+                  0.0)
+              .clamp(0.0, 1.0)
+          : 0.04;
+      final Map<String, dynamic> smileRangeMap = (hasFacialTelemetry &&
+              facialTelemetrySummary['smileDeltaRange'] is Map)
+          ? Map<String, dynamic>.from(
+              facialTelemetrySummary['smileDeltaRange'] as Map,
+            )
+          : ((hasFacialTelemetry && facialTelemetrySummary['smileRange'] is Map)
+              ? Map<String, dynamic>.from(
+                  facialTelemetrySummary['smileRange'] as Map,
+                )
+              : const <String, dynamic>{});
+      final double smileVariance =
+          ((smileRangeMap['variance'] as num?)?.toDouble() ?? 0.03)
+              .clamp(0.0, 1.0);
+      final double leanShift = hasFacialTelemetry
+          ? ((facialTelemetrySummary['proximityLeanShift'] as num?)?.toDouble() ??
+                  0.0)
+              .clamp(0.0, 1.0)
+          : 0.04;
+      final int? curveballLatencyMs = hasFacialTelemetry
+          ? (facialTelemetrySummary['curveballReactionLatencyMs'] as num?)
+              ?.toInt()
+          : null;
+      final bool detectedLaughBreak =
+          stoneFacedNoLaughEnabled &&
+              facialTelemetrySummary?['laughBreakDetected'] == true;
+      final List<dynamic> rawPeaks = hasFacialTelemetry &&
+              facialTelemetrySummary['peakMicroEvents'] is List
+          ? facialTelemetrySummary['peakMicroEvents'] as List<dynamic>
+          : const <dynamic>[];
+
+      final bool isAntiFakeFail = hasFacialTelemetry &&
+          (facePresence < 0.25 ||
+              (smileVariance < 0.0004 &&
+                  browVariance < 0.0004 &&
+                  mouthActivity < 4.0));
+      final bool isAntiCheeseSilenceFail =
+          hasAudioProsody && activeSpeechRatio < 0.15;
+
       final bool isLowEnergyOrSilence =
-          samples.length < 2 || avgDecibels < -38.0;
-      double calibratedScore;
-      String calibratedTier;
-      String calibratedCritique;
-
-      if (isLowEnergyOrSilence) {
-        final lowBase = 34.0 +
-            (samples.length.clamp(0, 5) * 2.0) +
-            ((avgDecibels + 50.0).clamp(0.0, 12.0) * 0.4);
-        calibratedScore = lowBase.clamp(22.0, 48.5);
-        calibratedTier = '0-49_LOW_ENERGY_OR_MISSED_CUE';
-        calibratedCritique =
-            'CASTING AUDIT REJECTED: Mean projection (${avgDecibels.toStringAsFixed(1)} dBFS over ${samples.length * 1000}ms) fell below soundstage floor. At 850ms your eyes stayed locked on the teleprompter without executing "${scene.directorCue}".';
-      } else {
-        final durationFactor = (samples.length.clamp(2, 20) / 20.0) * 11.0;
-        final projectionFactor =
-            (((avgDecibels + 38.0).clamp(0.0, 28.0)) / 28.0) * 10.5;
-        final dynamicsFactor = (dynamicRangeDb / 18.0).clamp(0.0, 1.0) * 6.5;
-        calibratedScore =
-            (68.0 + durationFactor + projectionFactor + dynamicsFactor)
-                .clamp(68.0, 95.0);
-        if (calibratedScore >= 90.0) {
-          calibratedTier = '90-100_OSCAR_LEVEL';
-          calibratedCritique =
-              'OSCAR-CALIBER SCREEN TEST: Razor-sharp ocular intensity at 1120ms and a commanding +${dynamicRangeDb.toStringAsFixed(1)} dB vocal surge at 2640ms nailed "${scene.emotionalTarget}" with ruthless precision.';
-        } else {
-          calibratedTier = '70-89_AVERAGE_ATTEMPT';
-          calibratedCritique =
-              'WORKING ACTOR CALLBACK: Solid vocal projection (${avgDecibels.toStringAsFixed(1)} dBFS) at 1240ms on "${scene.title}", but micro-expression tension flattened after 2890ms—push deeper into "${scene.directorCue}" to break 90.';
-        }
-      }
+          samples.length < 2 || avgDecibels < -38.0 || isAntiCheeseSilenceFail;
 
       final midTimestampMs =
           ((samples.length.clamp(2, 30) * 1000) * 0.42).round();
       final climaxTimestampMs =
           ((samples.length.clamp(2, 30) * 1000) * 0.78).round();
 
-      _aiReport = AiTelemetricsReport(
-        overallAiScore: calibratedScore,
-        compositeAiScore: calibratedScore,
-        facialExpressionScore: (calibratedScore + 1.5).clamp(20.0, 99.0),
-        vocalCadenceScore: (calibratedScore - 1.0).clamp(20.0, 98.0),
-        directorCueFidelity: (calibratedScore + 0.5).clamp(20.0, 99.0),
-        facialKinesiologyScore: (calibratedScore + 1.5).clamp(20.0, 99.0),
-        ocularFidelityScore: (calibratedScore + 0.8).clamp(20.0, 99.0),
-        vocalProsodyScore: (calibratedScore - 1.0).clamp(20.0, 98.0),
-        somaticTensionScore: (calibratedScore + 0.2).clamp(20.0, 99.0),
-        curveballAdaptationScore: (calibratedScore + 0.5).clamp(20.0, 99.0),
-        millisecondProofTimestamps: <String>[
-          AiTelemetricsReport.formatMillisecondTimestamp(4180),
-          '[00:15.420]',
-          AiTelemetricsReport.formatMillisecondTimestamp(climaxTimestampMs),
-        ],
-        scoringTier: calibratedTier,
-        directorCritique: calibratedCritique,
-        facialMicroExpressions: <FacialMicroExpressionTelemetry>[
+      String firstProofStamp =
+          AiTelemetricsReport.formatMillisecondTimestamp(4180);
+      String secondProofStamp = '[00:15.420]';
+      String thirdProofStamp =
+          AiTelemetricsReport.formatMillisecondTimestamp(climaxTimestampMs);
+      if (rawPeaks.isNotEmpty && rawPeaks.first is Map) {
+        final p0 = Map<String, dynamic>.from(rawPeaks.first as Map);
+        final lbl = p0['timestampLabel']?.toString();
+        if (lbl != null && lbl.isNotEmpty) firstProofStamp = lbl;
+      }
+      if (rawPeaks.length >= 2 && rawPeaks[1] is Map) {
+        final p1 = Map<String, dynamic>.from(rawPeaks[1] as Map);
+        final lbl = p1['timestampLabel']?.toString();
+        if (lbl != null && lbl.isNotEmpty) secondProofStamp = lbl;
+      }
+
+      double facialScore;
+      double ocularScore;
+      double vocalScore;
+      double commitmentScore;
+      double curveballScore;
+      double calibratedScore;
+      String calibratedTier;
+      String calibratedCritique;
+
+      if (isAntiFakeFail) {
+        facialScore = (18.0 + (facePresence * 48.0)).clamp(15.0, 36.5);
+        ocularScore = (16.0 + (eyeLineLock * 0.18)).clamp(14.0, 36.0);
+        commitmentScore = (20.0 + (mouthActivity * 0.15)).clamp(16.0, 37.5);
+        vocalScore = (isLowEnergyOrSilence
+                ? 28.0
+                : 54.0 + ((avgDecibels + 38.0).clamp(0.0, 24.0) * 0.8))
+            .clamp(20.0, 74.0);
+        curveballScore = 32.0;
+        calibratedScore = ((facialScore +
+                    ocularScore +
+                    vocalScore +
+                    commitmentScore +
+                    curveballScore) /
+                5.0)
+            .clamp(18.0, 44.0);
+        calibratedTier = '0-49_LOW_ENERGY_OR_MISSED_CUE';
+        calibratedCritique =
+            'ANTI-FAKE CASTING AUDIT: Only ${(facePresence * 100.0).toStringAsFixed(0)}% face presence detected between $firstProofStamp and $secondProofStamp — great audition for the ceiling light, zero facial range for "${scene.title}". Put your face in the frame and commit to "${scene.directorCue}"!';
+      } else if (isLowEnergyOrSilence) {
+        final lowBase = 34.0 +
+            (samples.length.clamp(0, 5) * 2.0) +
+            ((avgDecibels + 50.0).clamp(0.0, 12.0) * 0.4);
+        calibratedScore = lowBase.clamp(22.0, 48.5);
+        facialScore = (calibratedScore + 1.0).clamp(18.0, 48.0);
+        ocularScore = (calibratedScore - 1.0).clamp(18.0, 48.0);
+        vocalScore = (calibratedScore - 3.0).clamp(15.0, 44.0);
+        commitmentScore = calibratedScore.clamp(18.0, 48.0);
+        curveballScore = (calibratedScore - 1.5).clamp(18.0, 46.0);
+        calibratedTier = '0-49_LOW_ENERGY_OR_MISSED_CUE';
+        calibratedCritique =
+            'CASTING AUDIT REJECTED: Mean projection (${avgDecibels.toStringAsFixed(1)} dBFS over ${samples.length * 1000}ms) fell below soundstage floor. At $firstProofStamp and $secondProofStamp vocal energy flatlined without executing "${scene.directorCue}".';
+      } else {
+        final durationFactor = (samples.length.clamp(2, 20) / 20.0) * 10.0;
+        final projectionFactor =
+            (((avgDecibels + 38.0).clamp(0.0, 28.0)) / 28.0) * 11.0;
+        final dynamicsFactor = (dynamicRangeDb / 18.0).clamp(0.0, 1.0) * 7.0;
+
+        if (hasFacialTelemetry) {
+          final exprVarianceBonus = ((math.sqrt(smileVariance) * 28.0) +
+                  (math.sqrt(browVariance) * 32.0) +
+                  (leanShift * 45.0))
+              .clamp(0.0, 22.0);
+          facialScore = (58.0 +
+                  (facePresence * 16.0) +
+                  exprVarianceBonus +
+                  (rawPeaks.length.clamp(0, 4) * 1.6))
+              .clamp(45.0, 98.0);
+          ocularScore =
+              (52.0 + (eyeLineLock * 0.42) + (facePresence * 6.0))
+                  .clamp(44.0, 98.0);
+          vocalScore = (62.0 +
+                  projectionFactor +
+                  dynamicsFactor +
+                  (mouthActivity * 0.14))
+              .clamp(48.0, 97.0);
+          commitmentScore = (58.0 +
+                  durationFactor +
+                  (mouthActivity * 0.18) +
+                  (leanShift * 50.0))
+              .clamp(48.0, 98.0);
+          final double latencyBoost = curveballLatencyMs == null
+              ? 4.0
+              : (curveballLatencyMs <= 1600
+                  ? 12.0
+                  : (curveballLatencyMs <= 3200 ? 7.0 : 2.0));
+          curveballScore =
+              (66.0 + durationFactor + latencyBoost + (rawPeaks.length * 1.5))
+                  .clamp(52.0, 98.0);
+          calibratedScore = ((facialScore +
+                      ocularScore +
+                      vocalScore +
+                      commitmentScore +
+                      curveballScore) /
+                  5.0)
+              .clamp(50.0, 96.5);
+        } else {
+          calibratedScore =
+              (68.0 + durationFactor + projectionFactor + dynamicsFactor)
+                  .clamp(68.0, 95.0);
+          facialScore = (calibratedScore + 1.5).clamp(20.0, 99.0);
+          ocularScore = (calibratedScore + 0.8).clamp(20.0, 99.0);
+          vocalScore = (calibratedScore - 1.0).clamp(20.0, 98.0);
+          commitmentScore = (calibratedScore + 0.2).clamp(20.0, 99.0);
+          curveballScore = (calibratedScore + 0.5).clamp(20.0, 99.0);
+        }
+
+        if (calibratedScore >= 90.0) {
+          calibratedTier = '90-100_OSCAR_LEVEL';
+          calibratedCritique =
+              'OSCAR-CALIBER SCREEN TEST: Razor-sharp ocular lock (${eyeLineLock.toStringAsFixed(0)}%) at $firstProofStamp and a commanding +${dynamicRangeDb.toStringAsFixed(1)} dB vocal surge at $secondProofStamp nailed "${scene.emotionalTarget}" with ruthless precision.';
+        } else {
+          calibratedTier = '70-89_AVERAGE_ATTEMPT';
+          final curveballNote = curveballLatencyMs != null
+              ? ' (curveball pivot in ${curveballLatencyMs}ms)'
+              : '';
+          calibratedCritique =
+              'WORKING ACTOR CALLBACK: Solid vocal projection (${avgDecibels.toStringAsFixed(1)} dBFS) and ${eyeLineLock.toStringAsFixed(0)}% lens lock at $firstProofStamp on "${scene.title}"$curveballNote, but micro-expression contrast dipped by $secondProofStamp—push deeper into "${scene.directorCue}" to break 90.';
+        }
+      }
+
+      final facialEvents = <FacialMicroExpressionTelemetry>[];
+      if (rawPeaks.isNotEmpty) {
+        for (final dynamic item in rawPeaks.take(3)) {
+          if (item is Map) {
+            final p = Map<String, dynamic>.from(item);
+            final ts = (p['timestampMs'] as num?)?.toInt() ?? 1200;
+            final tag = (p['cueTag']?.toString() ?? 'micro_expression_shift')
+                .replaceAll('_', ' ');
+            final inten =
+                ((p['intensity'] as num?)?.toDouble() ?? 0.82).clamp(0.0, 1.0);
+            facialEvents.add(
+              FacialMicroExpressionTelemetry(
+                timestampMs: ts,
+                microExpression: 'On-device FACS peak: $tag',
+                intensity: inten,
+                impactOnScore: isAntiFakeFail
+                    ? '-14.0 pts · Insufficient framing lock'
+                    : '+7.5 pts · Verified on-device ML Kit facial shift',
+              ),
+            );
+          }
+        }
+      }
+      if (facialEvents.isEmpty) {
+        facialEvents.addAll(<FacialMicroExpressionTelemetry>[
           FacialMicroExpressionTelemetry(
             timestampMs: 680,
-            microExpression: isLowEnergyOrSilence
+            microExpression: (isLowEnergyOrSilence || isAntiFakeFail)
                 ? 'Static neutral gaze — minimal brow/orbicularis activation'
                 : 'Asymmetric brow contraction & upper-lid tension lock',
-            intensity: isLowEnergyOrSilence ? 0.28 : 0.86,
-            impactOnScore: isLowEnergyOrSilence
+            intensity: (isLowEnergyOrSilence || isAntiFakeFail) ? 0.24 : 0.86,
+            impactOnScore: (isLowEnergyOrSilence || isAntiFakeFail)
                 ? '-14.0 pts · Missed opening emotional hook'
                 : '+6.5 pts · Established immediate character subtext',
           ),
           FacialMicroExpressionTelemetry(
             timestampMs: midTimestampMs,
-            microExpression: isLowEnergyOrSilence
-                ? 'Brief eye dart toward teleprompter glass'
+            microExpression: (isLowEnergyOrSilence || isAntiFakeFail)
+                ? 'Off-axis gaze / low face framing consistency'
                 : 'Jaw clench & micro-squint matching "${scene.emotionalTarget}"',
-            intensity: isLowEnergyOrSilence ? 0.34 : 0.91,
-            impactOnScore: isLowEnergyOrSilence
+            intensity: (isLowEnergyOrSilence || isAntiFakeFail) ? 0.30 : 0.91,
+            impactOnScore: (isLowEnergyOrSilence || isAntiFakeFail)
                 ? '-9.5 pts · Broke fourth-wall camera immersion'
                 : '+8.0 pts · Sustained Director Cue physicality',
           ),
+        ]);
+      }
+
+      final String vocalReceiptLabel = peakVocalLabels.isNotEmpty
+          ? peakVocalLabels.first.toString()
+          : secondProofStamp;
+      final List<String> fallbackReceipts = <String>[
+        '$firstProofStamp — ${isAntiFakeFail ? "Face dropped out of frame (${(facePresence * 100.0).toStringAsFixed(0)}% presence)" : "Opening gaze & brow lock (${eyeLineLock.toStringAsFixed(0)}% eyeline)"}',
+        '$vocalReceiptLabel — ${isLowEnergyOrSilence ? "Vocal energy below studio floor (${avgDecibels.toStringAsFixed(1)} dBFS)" : "${vocalBurstCount > 0 ? "$vocalBurstCount vocal surges" : "Dynamic delivery"} (+${dynamicRangeDb.toStringAsFixed(1)} dB range)"}',
+        '$thirdProofStamp — ${detectedLaughBreak ? "Stone-Faced break detected (+smile delta burst)" : (curveballLatencyMs != null ? "Curveball pivot captured in ${curveballLatencyMs}ms" : "Climax button at ${peakDecibels.toStringAsFixed(1)} dBFS")}',
+      ];
+      final String fallbackTip = isAntiFakeFail
+          ? 'Center your eyes in the key light and keep your face locked in frame for the entire 30s take.'
+          : (isLowEnergyOrSilence
+              ? 'Project from the diaphragm above -35 dBFS and eliminate dead-air pauses between lines.'
+              : (detectedLaughBreak
+                  ? 'Hold your Stone-Faced neutral jaw through the 15s curveball—exhale through the nose to suppress the smirk.'
+                  : 'Pause half a beat before the final line of "${scene.title}" and lean slightly into the lens on "${scene.directorCue}".'));
+
+      _aiReport = AiTelemetricsReport(
+        overallAiScore: calibratedScore,
+        compositeAiScore: calibratedScore,
+        facialExpressionScore: facialScore,
+        vocalCadenceScore: vocalScore,
+        directorCueFidelity: curveballScore,
+        facialKinesiologyScore: facialScore,
+        ocularFidelityScore: ocularScore,
+        vocalProsodyScore: vocalScore,
+        somaticTensionScore: commitmentScore,
+        curveballAdaptationScore: curveballScore,
+        millisecondProofTimestamps: <String>[
+          firstProofStamp,
+          secondProofStamp,
+          thirdProofStamp,
         ],
+        scoringTier: calibratedTier,
+        directorCritique: calibratedCritique,
+        receiptStamps: fallbackReceipts,
+        improvementTip: fallbackTip,
+        baselineCalibrated: hasBaselineCalibrated,
+        facialMicroExpressions: facialEvents,
         vocalProsodyShifts: <VocalProsodyShiftTelemetry>[
           VocalProsodyShiftTelemetry(
             timestampMs: 1180,
@@ -1535,6 +2208,12 @@ class TriModalJudgingScreen extends StatefulWidget {
   final bool standingOvationCrowdCombo;
   final int? currentPlayerIndex;
   final int? totalLocalPlayers;
+  final Map<String, dynamic>? facialTelemetrySummary;
+  final Map<String, dynamic>? audioProsodySummary;
+  final Uint8List? takeAudioBytes;
+  final String takeAudioMimeType;
+  final bool isVoiceOnlyRadioDrama;
+  final bool baselineCalibrated;
 
   const TriModalJudgingScreen({
     super.key,
@@ -1552,6 +2231,12 @@ class TriModalJudgingScreen extends StatefulWidget {
     this.standingOvationCrowdCombo = false,
     this.currentPlayerIndex,
     this.totalLocalPlayers,
+    this.facialTelemetrySummary,
+    this.audioProsodySummary,
+    this.takeAudioBytes,
+    this.takeAudioMimeType = 'audio/mp4',
+    this.isVoiceOnlyRadioDrama = false,
+    this.baselineCalibrated = false,
   });
 
   @override
@@ -1681,6 +2366,14 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         .evaluatePerformanceWithGemini(
       scene: _scene,
       samples: widget.capturedSamples,
+      facialTelemetrySummary: widget.facialTelemetrySummary,
+      audioProsodySummary: widget.audioProsodySummary,
+      takeAudioBytes: widget.takeAudioBytes,
+      takeAudioMimeType: widget.takeAudioMimeType,
+      isVoiceOnlyRadioDrama:
+          widget.isVoiceOnlyRadioDrama || cfg.voiceOnlyRadioDrama,
+      stoneFacedNoLaughEnabled: cfg.stoneFacedNoLaughHazard,
+      improvTwistText: _scene.improvTwist,
     )
         .then((report) async {
       if (!mounted) return;
@@ -2269,7 +2962,9 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            '1. Gemini AI Telemetrics (${(_engine.normalizedWeights.aiW * 100).round()}%)',
+                            _engine.isAiOnlyMode
+                                ? '1. AI Director Academy Panel (${(_engine.normalizedWeights.aiW * 100).round()}%)'
+                                : '1. Gemini AI Telemetrics (${(_engine.normalizedWeights.aiW * 100).round()}%)',
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -2288,6 +2983,78 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           color: Color(0xFFE11D48),
                         ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (_engine.isAiOnlyMode)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0x26FFD700),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFFFFD700)),
+                          ),
+                          child: const Text(
+                            '🏆 100% AI ACADEMY PANEL',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFFFD700),
+                            ),
+                          ),
+                        ),
+                      if (widget.baselineCalibrated ||
+                          (report?.baselineCalibrated == true))
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0x2610B981),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFF10B981)),
+                          ),
+                          child: const Text(
+                            '🎭 BASELINE CALIBRATED ✓',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF10B981),
+                            ),
+                          ),
+                        ),
+                      if (widget.isVoiceOnlyRadioDrama ||
+                          GameSettingsModal.latestConfig.voiceOnlyRadioDrama)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0x26F59E0B),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFFF59E0B)),
+                          ),
+                          child: const Text(
+                            '🎙️ VOICE-ONLY RADIO DRAMA',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFF59E0B),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -2331,6 +3098,112 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                     ),
                     const SizedBox(height: 12),
                     _buildCellShadedDirectorCritiqueCard(report.directorCritique),
+                    const SizedBox(height: 12),
+                    // 3-Judge Virtual Academy Panel (Single-Call AI Panel)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0B0F17),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0xFFFFD700),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '🎬 3-JUDGE VIRTUAL ACADEMY PANEL',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.8,
+                                color: Color(0xFFFFD700),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final judge in report.resolvedVirtualPanel)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            '${judge.role} (${judge.weightPercent}%)',
+                                            style: const TextStyle(
+                                              fontFamily: 'monospace',
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: Color(0xFFF5DEB3),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '${judge.score.toStringAsFixed(1)}/100',
+                                        style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFF0CB6D4),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '"${judge.note}"',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontStyle: FontStyle.italic,
+                                      color: Color(0xFFCBD5E1),
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          const Divider(color: Color(0xFF1E293B), height: 14),
+                          const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '🎯 NEXT-TAKE COACHING TIP',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF10B981),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            report.improvementTip,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.white,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                     if (_expandedDirectorTelemetryReceipt &&
                         (report.facialMicroExpressions.isNotEmpty ||
                             report.vocalProsodyShifts.isNotEmpty)) ...[
@@ -2545,6 +3418,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                 ],
               ),
             ),
+            if (GameSettingsModal.latestConfig.peerJudgingEnabled) ...[
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(18),
@@ -2689,6 +3563,10 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                                     widget.localRecordedVideoPath ?? '',
                                 peerRatings1To10: _passAndPlayRatings1To10,
                                 socialScore100: _engine.socialScore,
+                                facialTelemetrySummary:
+                                    widget.facialTelemetrySummary,
+                                audioProsodySummary:
+                                    widget.audioProsodySummary,
                               );
                               if (!mounted) return;
                               setState(() {
@@ -2770,6 +3648,8 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                 ],
               ),
             ),
+            ],
+            if (GameSettingsModal.latestConfig.socialJudgingEnabled) ...[
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(18),
@@ -2863,6 +3743,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                 ],
               ),
             ),
+            ],
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(18),

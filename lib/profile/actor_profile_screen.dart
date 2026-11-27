@@ -10,6 +10,8 @@ import '../auth/onboarding_questionnaire.dart';
 import '../match_history_screen.dart';
 import '../monetization/payment_dashboard_screen.dart';
 import '../offline_manager.dart';
+import '../camera/neutral_face_baseline.dart';
+import '../camera/neutral_face_calibration_sheet.dart';
 import '../ui/boondocks_character_rig.dart';
 import '../ui/game_app_bar.dart';
 import '../ui/living_25d_animation_engine.dart';
@@ -64,6 +66,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
   String _selectedStageEntranceFx = 'LEFT FLANK · PAPARAZZI DUO';
   double _fxFrenzyPulse = 0.0;
   bool _velvetVignetteActive = true;
+  NeutralFaceBaseline? _neutralFaceBaseline;
 
   @override
   void initState() {
@@ -73,6 +76,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
     _birthYearCtrl =
         TextEditingController(text: '${profile?.birthYear ?? 1998}');
     AuthService.instance.addListener(_onProfileChanged);
+    unawaited(_loadNeutralBaseline(profile));
     unawaited(
       SoundstageAudioController.instance.enterZone(
         SoundstageZone.starDressingRoom,
@@ -85,6 +89,33 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
     );
   }
 
+  Future<void> _loadNeutralBaseline(ActorProfileState? profile) async {
+    final key = NeutralFaceBaselineStore.resolveProfileKey(profile);
+    final loaded = await NeutralFaceBaselineStore.loadForProfile(key);
+    if (!mounted) return;
+    setState(() {
+      _neutralFaceBaseline = loaded;
+    });
+  }
+
+  Future<void> _openNeutralFaceCalibration(ActorProfileState profile) async {
+    HapticFeedback.mediumImpact();
+    final key = NeutralFaceBaselineStore.resolveProfileKey(profile);
+    final result = await NeutralFaceCalibrationSheet.show(
+      context,
+      profileKey: key,
+      existingBaseline: _neutralFaceBaseline,
+    );
+    if (!mounted) return;
+    if (result != null) {
+      setState(() {
+        _neutralFaceBaseline = result;
+      });
+    } else {
+      await _loadNeutralBaseline(profile);
+    }
+  }
+
   void _onProfileChanged() {
     if (!mounted) return;
     final profile = AuthService.instance.currentProfile;
@@ -92,6 +123,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
       _handleCtrl.text = profile.username;
       _birthYearCtrl.text = '${profile.birthYear}';
     }
+    unawaited(_loadNeutralBaseline(profile));
     setState(() {});
   }
 
@@ -769,6 +801,134 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                 ),
               ),
             ],
+          ),
+
+          const SizedBox(height: 16),
+
+          // Dressing Room 5-Second Neutral Face Baseline Calibration Card
+          Builder(
+            builder: (context) {
+              final baseline = _neutralFaceBaseline;
+              final isCalibrated = baseline?.isCustomCalibrated == true;
+              final accentColor = isCalibrated
+                  ? const Color(0xFF10B981)
+                  : const Color(0xFFFFD700);
+              return Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B0E17),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: accentColor, width: 1.8),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: accentColor.withValues(alpha: 0.16),
+                      blurRadius: 16,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: accentColor),
+                          ),
+                          child: Icon(
+                            isCalibrated
+                                ? Icons.verified_user_rounded
+                                : Icons.face_retouching_natural_rounded,
+                            color: accentColor,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '🎭 NEUTRAL FACE BASELINE (5s AI CALIBRATION)',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFFF5DEB3),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  isCalibrated
+                                      ? 'CALIBRATED ✓ · ${baseline!.formattedCalibratedDate} (${baseline.sampleCount} samples)'
+                                      : 'NOT CALIBRATED · Tap for 5s Setup',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: accentColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Locks in your natural resting smile, eye aperture, brow line, and head angle so the AI Casting Director grades true acting shifts instead of your resting expression.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF94A3B8),
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: accentColor,
+                          foregroundColor: const Color(0xFF05070B),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () => _openNeutralFaceCalibration(profile),
+                        icon: Icon(
+                          isCalibrated
+                              ? Icons.refresh_rounded
+                              : Icons.center_focus_strong_rounded,
+                          size: 18,
+                        ),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            isCalibrated
+                                ? 'RECALIBRATE 5-SECOND BASELINE'
+                                : 'START 5-SECOND NEUTRAL BASELINE SCAN',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
 
           const SizedBox(height: 16),

@@ -14,6 +14,7 @@ import 'package:sqflite/sqflite.dart';
 import 'main.dart';
 import 'lobby.dart';
 import 'judging_engine.dart';
+import 'ui/game_settings_modal.dart';
 
 /// Represents a queued offline Pass-and-Play performance waiting for an active
 /// internet connection so Gemini AI can finalize the Tri-Modal score.
@@ -30,6 +31,8 @@ class QueuedOfflinePerformance {
   final double? finalizedAiScore;
   final double? finalizedCompositeScore;
   final String? finalizedCritique;
+  final Map<String, dynamic>? facialTelemetrySummary;
+  final Map<String, dynamic>? audioProsodySummary;
   final DateTime createdAt;
 
   const QueuedOfflinePerformance({
@@ -45,6 +48,8 @@ class QueuedOfflinePerformance {
     this.finalizedAiScore,
     this.finalizedCompositeScore,
     this.finalizedCritique,
+    this.facialTelemetrySummary,
+    this.audioProsodySummary,
     required this.createdAt,
   });
 
@@ -53,6 +58,8 @@ class QueuedOfflinePerformance {
     double? finalizedAiScore,
     double? finalizedCompositeScore,
     String? finalizedCritique,
+    Map<String, dynamic>? facialTelemetrySummary,
+    Map<String, dynamic>? audioProsodySummary,
   }) {
     return QueuedOfflinePerformance(
       id: id,
@@ -68,6 +75,9 @@ class QueuedOfflinePerformance {
       finalizedCompositeScore:
           finalizedCompositeScore ?? this.finalizedCompositeScore,
       finalizedCritique: finalizedCritique ?? this.finalizedCritique,
+      facialTelemetrySummary:
+          facialTelemetrySummary ?? this.facialTelemetrySummary,
+      audioProsodySummary: audioProsodySummary ?? this.audioProsodySummary,
       createdAt: createdAt,
     );
   }
@@ -85,11 +95,17 @@ class QueuedOfflinePerformance {
         'finalized_ai_score': finalizedAiScore,
         'finalized_composite_score': finalizedCompositeScore,
         'finalized_critique': finalizedCritique,
+        if (facialTelemetrySummary != null)
+          'facial_telemetry_summary': facialTelemetrySummary,
+        if (audioProsodySummary != null)
+          'audio_prosody_summary': audioProsodySummary,
         'created_at': createdAt.toIso8601String(),
       };
 
   factory QueuedOfflinePerformance.fromJson(Map<String, dynamic> json) {
     final rawRatings = (json['peer_ratings_1_to_10'] as List?) ?? const [9];
+    final rawTelemetry = json['facial_telemetry_summary'];
+    final rawAudioProsody = json['audio_prosody_summary'];
     return QueuedOfflinePerformance(
       id: json['id']?.toString() ?? '',
       performerName: json['performer_name']?.toString() ?? 'Local Party Actor',
@@ -107,6 +123,12 @@ class QueuedOfflinePerformance {
       finalizedCompositeScore:
           (json['finalized_composite_score'] as num?)?.toDouble(),
       finalizedCritique: json['finalized_critique']?.toString(),
+      facialTelemetrySummary: rawTelemetry is Map
+          ? Map<String, dynamic>.from(rawTelemetry)
+          : null,
+      audioProsodySummary: rawAudioProsody is Map
+          ? Map<String, dynamic>.from(rawAudioProsody)
+          : null,
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
     );
@@ -701,8 +723,25 @@ class OfflineManager extends ChangeNotifier {
     await _writeSqliteOrPrefs(prefs, _kQueuedPerformancesPrefsKey, encoded);
   }
 
-  /// Enqueues an offline performance (local video path + 1-10 peer scores)
-  /// into local storage. If connectivity is active, immediately processes the queue.
+  double _computeNormalizedCompositeScore({
+    required double aiScore,
+    required double peerScore,
+    required double socialScore,
+  }) {
+    final cfg = GameSettingsModal.latestConfig;
+    if (cfg.isAiOnlyMode) {
+      return aiScore.clamp(0.0, 100.0);
+    }
+    final double aiW = cfg.normalizedAiWeightFraction;
+    final double peerW = cfg.normalizedPeerWeightFraction;
+    final double socialW = cfg.normalizedSocialWeightFraction;
+    return ((aiScore * aiW) + (peerScore * peerW) + (socialScore * socialW))
+        .clamp(0.0, 100.0);
+  }
+
+  /// Enqueues an offline performance (local video path + 1-10 peer scores +
+  /// 4-channel facial/audio telemetry) into local storage. If connectivity is
+  /// active, immediately processes the queue.
   Future<QueuedOfflinePerformance> enqueueOfflinePerformance({
     required String performerName,
     required SceneCategory category,
@@ -710,6 +749,8 @@ class OfflineManager extends ChangeNotifier {
     required String localVideoPath,
     required List<int> peerRatings1To10,
     double socialScore100 = 75.0,
+    Map<String, dynamic>? facialTelemetrySummary,
+    Map<String, dynamic>? audioProsodySummary,
   }) async {
     await ensureInitialized();
 
@@ -729,6 +770,8 @@ class OfflineManager extends ChangeNotifier {
       peerScore100: peerScore100,
       socialScore100: socialScore100,
       status: 'queued_offline',
+      facialTelemetrySummary: facialTelemetrySummary,
+      audioProsodySummary: audioProsodySummary,
       createdAt: DateTime.now().toUtc(),
     );
 
@@ -746,9 +789,11 @@ class OfflineManager extends ChangeNotifier {
       await processQueuedPerformancesWithGemini();
     } else {
       // Queue preliminary MatchHistoryRecord locally during offline Pass-and-Play mode
-      final provisionalComposite =
-          ((86.0 * 0.45) + (peerScore100 * 0.35) + (socialScore100 * 0.20))
-              .clamp(0.0, 100.0);
+      final provisionalComposite = _computeNormalizedCompositeScore(
+        aiScore: 86.0,
+        peerScore: peerScore100,
+        socialScore: socialScore100,
+      );
       await queueOfflineMatchHistoryRecord(
         id: 'mh_${item.id}',
         playerId: performerName,
@@ -791,14 +836,26 @@ class OfflineManager extends ChangeNotifier {
 
         try {
           if (AppConfig.geminiApiKey.isNotEmpty) {
+            final telemetryJsonBlock = item.facialTelemetrySummary != null
+                ? jsonEncode(item.facialTelemetrySummary)
+                : '{"available":false,"note":"No on-device ML Kit facial cue telemetry recorded for this take."}';
+            final audioProsodyJsonBlock = item.audioProsodySummary != null
+                ? jsonEncode(item.audioProsodySummary)
+                : '{"available":false,"note":"No local 100ms audio prosody telemetry recorded for this take."}';
             final promptText = '''
 You are the AI Telemetrics Judge for "Act Like It" processing a queued Store & Forward performance recorded in Offline Local Party Mode.
-Evaluate the performance against the cached scene pack and grade all 5 acting pillars out of 100:
-1. Facial Kinesiology (Duchenne smiles, brow furrowing, micro-expressions)
+Evaluate the performance against the cached scene pack and cross-reference any attached video with the on-device ML Kit baseline-normalized facial cue telemetry and 100ms audio prosody telemetry below.
+Grade all acting pillars out of 100:
+1. Facial Kinesiology (Duchenne smiles, brow furrowing, baseline-delta micro-expressions)
 2. Ocular Fidelity (Eyeline maintenance, strategic blinking, gaze intensity)
 3. Vocal Prosody (Pitch dynamics, cadence, volume control, pregnant pauses)
 4. Somatic Tension (Shoulder posture, breathing rhythm, camera framing)
 5. Curveball Adaptation (Emotional pivot at the 15-second mark)
+
+ANTI-CHEESE & ANTI-FAKE REALITY CHECK:
+- If facial telemetry `available` is true and `facePresenceRatio < 0.25` (actor pointed camera away/covered lens), cap `facialExpressiveness` <= 35 and `overallAIScore` <= 42 with a witty, specific roast in `directorNote` / `director_critique`.
+- If audio prosody `available` is true and `activeSpeechRatio < 0.15` (silent or muted take), cap `vocalDynamism` <= 25, `curveball_adaptation_score` <= 25, and `overallAIScore` <= 38.
+- Cite 3 real millisecond receipt stamps from telemetry epochs, peakMicroEvents, or peakVocalLabels when available.
 
 - Performer: ${item.performerName}
 - Scene Title: ${item.scene.title} (${item.scene.filmOrSeries}, ${item.scene.releaseYear})
@@ -806,9 +863,19 @@ Evaluate the performance against the cached scene pack and grade all 5 acting pi
 - Script Excerpt: "${item.scene.promptScript}"
 - Target Emotion: "${item.scene.emotionalTarget}"
 - Local Room Peer Score (1-10 scale converted to 100): ${item.peerScore100.toStringAsFixed(1)}/100
+- On-Device ML Kit Facial Cue Telemetry JSON:
+$telemetryJsonBlock
+- Local 100ms Audio Prosody Telemetry JSON:
+$audioProsodyJsonBlock
 
 Return strict JSON:
 {
+  "lineAccuracy": <number 0-100>,
+  "emotionalCommitment": <number 0-100>,
+  "facialExpressiveness": <number 0-100>,
+  "vocalDynamism": <number 0-100>,
+  "overallAIScore": <number 0-100>,
+  "directorNote": "<concise 1-2 sentence director feedback citing real timestamped moments>",
   "facial_kinesiology_score": <number 0-100>,
   "ocular_fidelity_score": <number 0-100>,
   "vocal_prosody_score": <number 0-100>,
@@ -821,6 +888,8 @@ Return strict JSON:
   "vocal_cadence_score": <number 0-100>,
   "director_cue_fidelity": <number 0-100>,
   "millisecond_proof_timestamps": ["[00:04.180]", "[00:15.420]", "[00:24.890]"],
+  "receiptStamps": ["[00:04.180] — Opening beat", "[00:15.420] — Mid-scene pivot", "[00:24.890] — Climax button"],
+  "improvementTip": "<1 concrete next-take coaching note>",
   "director_critique": "<concise 1-2 sentence director feedback citing millisecond proof>"
 }
 ''';
@@ -838,8 +907,11 @@ Return strict JSON:
             }
 
             Map<String, dynamic>? decoded;
-            for (final candidateModel
-                in TriModalJudgingEngine.kGeminiModelCascade) {
+            final candidateModels = <String>{
+              ...TriModalJudgingEngine.kGeminiModelFallbackOrder,
+              ...TriModalJudgingEngine.kGeminiModelCascade,
+            };
+            for (final candidateModel in candidateModels) {
               try {
                 final model = GenerativeModel(
                   model: candidateModel,
@@ -881,22 +953,60 @@ Return strict JSON:
               final report = AiTelemetricsReport.fromJson(decoded)
                   .sanitizeAndGround(
                 recordedDurationMs: 30000,
-                avgDecibels: -18.0,
+                avgDecibels: (item.audioProsodySummary?['meanDb'] as num?)
+                        ?.toDouble() ??
+                    -18.0,
                 mandatoryCue: item.scene.directorCue,
+                facialTelemetrySummary: item.facialTelemetrySummary,
+                audioProsodySummary: item.audioProsodySummary,
               );
               aiScore = report.compositeAiScore;
               critique = report.directorCritique;
             }
           }
         } catch (_) {
-          // Deterministic fallback when Gemini key is not yet entered
-          aiScore = (86.0 + (item.peerScore100 * 0.10)).clamp(0.0, 98.0);
+          // Telemetry-aware local fallback when Gemini key is unavailable
+          final summary = item.facialTelemetrySummary;
+          final audioSummary = item.audioProsodySummary;
+          final bool silenceFail = audioSummary != null &&
+              audioSummary['available'] == true &&
+              ((audioSummary['activeSpeechRatio'] as num?)?.toDouble() ?? 1.0) <
+                  0.15;
+          if (silenceFail) {
+            aiScore = 32.0;
+            critique =
+                'Silent take detected (<15% active speech). Project above the studio mic floor on "${item.scene.title}".';
+          } else if (summary != null && summary['available'] == true) {
+            final facePresence =
+                (summary['facePresenceRatio'] as num?)?.toDouble() ?? 0.0;
+            final eyeLock =
+                (summary['eyeLineLockPercent'] as num?)?.toDouble() ?? 0.0;
+            final mouthAct =
+                (summary['mouthActivityScore'] as num?)?.toDouble() ?? 0.0;
+            if (facePresence < 0.25) {
+              aiScore = (26.0 + (facePresence * 35.0)).clamp(20.0, 38.0);
+              critique =
+                  'Camera-shy take detected (${(facePresence * 100).toStringAsFixed(0)}% face presence). Step back into the key light for "${item.scene.title}".';
+            } else {
+              aiScore = (64.0 +
+                      (facePresence * 12.0) +
+                      ((eyeLock / 100.0) * 10.0) +
+                      ((mouthAct / 100.0) * 8.0) +
+                      (item.peerScore100 * 0.04))
+                  .clamp(45.0, 96.0);
+              critique =
+                  'On-device FACS-Lite telemetry locked ${(facePresence * 100).toStringAsFixed(0)}% framing & ${eyeLock.toStringAsFixed(0)}% lens eye-line on "${item.scene.title}".';
+            }
+          } else {
+            aiScore = (86.0 + (item.peerScore100 * 0.10)).clamp(0.0, 98.0);
+          }
         }
 
-        final composite = ((aiScore * 0.45) +
-                (item.peerScore100 * 0.35) +
-                (item.socialScore100 * 0.20))
-            .clamp(0.0, 100.0);
+        final composite = _computeNormalizedCompositeScore(
+          aiScore: aiScore,
+          peerScore: item.peerScore100,
+          socialScore: item.socialScore100,
+        );
 
         _queue[i] = item.copyWith(
           status: 'finalized',

@@ -24,6 +24,7 @@ class ActorProfileState {
   final double vocalProjectionDb;
   final String physicalStyle;
   final int careerXp;
+  final Map<String, dynamic>? facialBaseline;
   final DateTime updatedAt;
 
   const ActorProfileState({
@@ -43,6 +44,7 @@ class ActorProfileState {
     this.vocalProjectionDb = -18.5,
     this.physicalStyle = 'High-Contrast Method',
     this.careerXp = 1250,
+    this.facialBaseline,
     required this.updatedAt,
   });
 
@@ -73,6 +75,7 @@ class ActorProfileState {
     double? vocalProjectionDb,
     String? physicalStyle,
     int? careerXp,
+    Map<String, dynamic>? facialBaseline,
     DateTime? updatedAt,
   }) {
     return ActorProfileState(
@@ -92,6 +95,7 @@ class ActorProfileState {
       vocalProjectionDb: vocalProjectionDb ?? this.vocalProjectionDb,
       physicalStyle: physicalStyle ?? this.physicalStyle,
       careerXp: careerXp ?? this.careerXp,
+      facialBaseline: facialBaseline ?? this.facialBaseline,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -114,6 +118,7 @@ class ActorProfileState {
       'vocal_projection_db': vocalProjectionDb,
       'physical_style': physicalStyle,
       'career_xp': careerXp,
+      if (facialBaseline != null) 'facial_baseline': facialBaseline,
       'updated_at': updatedAt.toIso8601String(),
     };
   }
@@ -192,6 +197,11 @@ class ActorProfileState {
       physicalStyle:
           (json['physical_style'] ?? 'High-Contrast Method').toString(),
       careerXp: parsedCareerXp < 0 ? 0 : parsedCareerXp,
+      facialBaseline: json['facial_baseline'] is Map
+          ? Map<String, dynamic>.from(json['facial_baseline'] as Map)
+          : (json['facialBaseline'] is Map
+              ? Map<String, dynamic>.from(json['facialBaseline'] as Map)
+              : null),
       updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}') ??
           DateTime.now().toUtc(),
     );
@@ -1018,6 +1028,7 @@ class AuthService extends ChangeNotifier {
     double? vocalProjectionDb,
     String? physicalStyle,
     int? careerXp,
+    Map<String, dynamic>? facialBaseline,
   }) async {
     final current = _currentProfile;
     final base = current ??
@@ -1035,6 +1046,7 @@ class AuthService extends ChangeNotifier {
           avatarArchetypeId: avatarArchetypeId ?? 'the_method_actor',
           castingTrack: castingTrack ?? 'track_a_star',
           telemetryOptIn: telemetryOptIn ?? true,
+          facialBaseline: facialBaseline,
           updatedAt: DateTime.now().toUtc(),
         );
     final updated = base.copyWith(
@@ -1049,6 +1061,7 @@ class AuthService extends ChangeNotifier {
       vocalProjectionDb: vocalProjectionDb ?? base.vocalProjectionDb,
       physicalStyle: physicalStyle ?? base.physicalStyle,
       careerXp: careerXp ?? base.careerXp,
+      facialBaseline: facialBaseline ?? base.facialBaseline,
       updatedAt: DateTime.now().toUtc(),
     );
     await persistProfileToSupabaseAndCache(updated);
@@ -1089,6 +1102,8 @@ class AuthService extends ChangeNotifier {
         'avatar_archetype': profile.avatarArchetypeId,
         'casting_track': profile.castingTrack,
         'telemetry_opt_in': profile.telemetryOptIn,
+        if (profile.facialBaseline != null)
+          'facial_baseline': profile.facialBaseline,
       }).timeout(const Duration(seconds: 5));
     } catch (_) {
       try {

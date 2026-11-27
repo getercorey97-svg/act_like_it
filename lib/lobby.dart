@@ -1394,10 +1394,63 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cfg.isAiOnlyMode
+                                    ? const Color(0x26FFD700)
+                                    : const Color(0x260CB6D4),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: cfg.isAiOnlyMode
+                                      ? const Color(0xFFFFD700)
+                                      : const Color(0xFF0CB6D4),
+                                ),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '🎯 ${cfg.judgingModeSummaryLabel}',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    color: cfg.isAiOnlyMode
+                                        ? const Color(0xFFFFD700)
+                                        : const Color(0xFF0CB6D4),
+                                  ),
+                                ),
+                              ),
+                            ),
                             Wrap(
                               spacing: 6,
                               runSpacing: 6,
                               children: [
+                                FilterChip(
+                                  selected: cfg.voiceOnlyRadioDrama,
+                                  selectedColor: const Color(0x33F59E0B),
+                                  checkmarkColor: const Color(0xFFF59E0B),
+                                  label: const Text(
+                                    '🎙️ Voice-Only Radio Drama',
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  onSelected: (v) {
+                                    HapticFeedback.selectionClick();
+                                    setState(() {
+                                      GameSettingsModal.latestConfig = cfg
+                                          .copyWith(voiceOnlyRadioDrama: v);
+                                    });
+                                  },
+                                ),
                                 FilterChip(
                                   selected: cfg.stoneFacedNoLaughHazard,
                                   selectedColor: const Color(0x3310B981),

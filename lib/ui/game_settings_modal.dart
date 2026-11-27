@@ -22,13 +22,14 @@ class GameSettingsConfig {
   final bool cleanBroadcastScreenShareMode;
   final bool lifeIsImprovMode;
   final bool speakeasyDoubleOrNothingSubtext;
+  final bool voiceOnlyRadioDrama;
   final int roundsCount;
   final String turnMode; // 'pass_and_play' | 'cross_internet_live'
 
   const GameSettingsConfig({
     this.aiTelemetricsEnabled = true,
-    this.peerJudgingEnabled = true,
-    this.socialJudgingEnabled = true,
+    this.peerJudgingEnabled = false,
+    this.socialJudgingEnabled = false,
     this.improvRouletteWildcard = false,
     this.screenTestDuetMode = false,
     this.stoneFacedNoLaughHazard = false,
@@ -37,9 +38,13 @@ class GameSettingsConfig {
     this.cleanBroadcastScreenShareMode = false,
     this.lifeIsImprovMode = false,
     this.speakeasyDoubleOrNothingSubtext = false,
+    this.voiceOnlyRadioDrama = false,
     this.roundsCount = 3,
     this.turnMode = 'cross_internet_live',
   });
+
+  bool get isAiOnlyMode =>
+      aiTelemetricsEnabled && !peerJudgingEnabled && !socialJudgingEnabled;
 
   GameSettingsConfig copyWith({
     bool? aiTelemetricsEnabled,
@@ -53,6 +58,7 @@ class GameSettingsConfig {
     bool? cleanBroadcastScreenShareMode,
     bool? lifeIsImprovMode,
     bool? speakeasyDoubleOrNothingSubtext,
+    bool? voiceOnlyRadioDrama,
     int? roundsCount,
     String? turnMode,
   }) {
@@ -74,28 +80,41 @@ class GameSettingsConfig {
       lifeIsImprovMode: lifeIsImprovMode ?? this.lifeIsImprovMode,
       speakeasyDoubleOrNothingSubtext:
           speakeasyDoubleOrNothingSubtext ?? this.speakeasyDoubleOrNothingSubtext,
+      voiceOnlyRadioDrama: voiceOnlyRadioDrama ?? this.voiceOnlyRadioDrama,
       roundsCount: roundsCount ?? this.roundsCount,
       turnMode: turnMode ?? this.turnMode,
     );
   }
 
   /// Dynamic Judging Weight Normalization:
-  /// Base weights: AI = 45, Peer = 35, Social = 20.
+  /// Base weights: AI = 50, Peer = 35, Social = 15 (default: 100% AI Director Only).
   int get enabledWeightSum {
-    final sum = (aiTelemetricsEnabled ? 45 : 0) +
+    final sum = (aiTelemetricsEnabled ? 50 : 0) +
         (peerJudgingEnabled ? 35 : 0) +
-        (socialJudgingEnabled ? 20 : 0);
-    return sum <= 0 ? 45 : sum;
+        (socialJudgingEnabled ? 15 : 0);
+    return sum <= 0 ? 50 : sum;
   }
 
-  double get actualAiWeight =>
-      aiTelemetricsEnabled ? (45.0 / enabledWeightSum) * 100.0 : 0.0;
+  double get actualAiWeight => !aiTelemetricsEnabled &&
+          !peerJudgingEnabled &&
+          !socialJudgingEnabled
+      ? 100.0
+      : (aiTelemetricsEnabled ? (50.0 / enabledWeightSum) * 100.0 : 0.0);
 
   double get actualPeerWeight =>
       peerJudgingEnabled ? (35.0 / enabledWeightSum) * 100.0 : 0.0;
 
   double get actualSocialWeight =>
-      socialJudgingEnabled ? (20.0 / enabledWeightSum) * 100.0 : 0.0;
+      socialJudgingEnabled ? (15.0 / enabledWeightSum) * 100.0 : 0.0;
+
+  String get judgingModeSummaryLabel {
+    if (isAiOnlyMode) return 'JUDGING MODE: AI DIRECTOR ONLY (100%)';
+    final parts = <String>[];
+    if (aiTelemetricsEnabled) parts.add('AI ${actualAiWeight.round()}%');
+    if (peerJudgingEnabled) parts.add('PEER ${actualPeerWeight.round()}%');
+    if (socialJudgingEnabled) parts.add('SOCIAL ${actualSocialWeight.round()}%');
+    return 'JUDGING: ${parts.join(" · ")}';
+  }
 }
 
 /// "The Call Sheet" Pre-Game Settings Modal designed for `showModalBottomSheet`.
@@ -143,6 +162,8 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
       GameSettingsModal.latestConfig.bigScreenPremiereHostView;
   bool _cleanBroadcastScreenShareMode =
       GameSettingsModal.latestConfig.cleanBroadcastScreenShareMode;
+  bool _voiceOnlyRadioDrama =
+      GameSettingsModal.latestConfig.voiceOnlyRadioDrama;
   int _roundsCount = GameSettingsModal.latestConfig.roundsCount;
   String _turnMode = GameSettingsModal.latestConfig.turnMode;
 
@@ -160,23 +181,26 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
     final isAiEnabled = _aiTelemetricsEnabled;
     final isPeerEnabled = _peerJudgingEnabled;
     final isSocialEnabled = _socialJudgingEnabled;
-    final enabledWeightSum = (isAiEnabled ? 45 : 0) +
+    final enabledWeightSum = (isAiEnabled ? 50 : 0) +
         (isPeerEnabled ? 35 : 0) +
-        (isSocialEnabled ? 20 : 0);
-    return enabledWeightSum <= 0 ? 45 : enabledWeightSum;
+        (isSocialEnabled ? 15 : 0);
+    return enabledWeightSum <= 0 ? 50 : enabledWeightSum;
   }
 
   double get _actualAiWeight => !_aiTelemetricsEnabled &&
           !_peerJudgingEnabled &&
           !_socialJudgingEnabled
       ? 100.0
-      : (_aiTelemetricsEnabled ? (45.0 / _enabledWeightSum) * 100.0 : 0.0);
+      : (_aiTelemetricsEnabled ? (50.0 / _enabledWeightSum) * 100.0 : 0.0);
 
   double get _actualPeerWeight =>
       _peerJudgingEnabled ? (35.0 / _enabledWeightSum) * 100.0 : 0.0;
 
   double get _actualSocialWeight =>
-      _socialJudgingEnabled ? (20.0 / _enabledWeightSum) * 100.0 : 0.0;
+      _socialJudgingEnabled ? (15.0 / _enabledWeightSum) * 100.0 : 0.0;
+
+  bool get _isAiOnlySelected =>
+      _aiTelemetricsEnabled && !_peerJudgingEnabled && !_socialJudgingEnabled;
 
   @override
   void initState() {
@@ -237,6 +261,7 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
       lifeIsImprovMode: GameSettingsModal.latestConfig.lifeIsImprovMode,
       speakeasyDoubleOrNothingSubtext:
           GameSettingsModal.latestConfig.speakeasyDoubleOrNothingSubtext,
+      voiceOnlyRadioDrama: _voiceOnlyRadioDrama,
       roundsCount: _threeActBlockbusterTournament ? 3 : _roundsCount,
       turnMode: _turnMode,
     );
@@ -382,22 +407,27 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
                             ),
               const SizedBox(height: 28),
 
-              // Section Label: Studio Judging Faders
+              // Section Label: Studio Judging Faders (100% AI Default)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Expanded(
-                    child: Text(
-                      'TRI-MODAL JUDGING SOUNDBOARD',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.4,
-                        color: Color(0xFFF5DEB3),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'JUDGING SOUNDBOARD · DYNAMIC NORMALIZATION',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                          color: Color(0xFFF5DEB3),
+                        ),
                       ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -409,7 +439,7 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
                       border: Border.all(color: const Color(0xFF10B981)),
                     ),
                     child: Text(
-                      'NORMALIZED: ${(_actualAiWeight + _actualPeerWeight + _actualSocialWeight).round()}% TOTAL',
+                      '${(_actualAiWeight + _actualPeerWeight + _actualSocialWeight).round()}% TOTAL',
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 9.5,
@@ -420,15 +450,63 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: _isAiOnlySelected
+                      ? const Color(0x26FFD700)
+                      : const Color(0x260CB6D4),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: _isAiOnlySelected
+                        ? const Color(0xFFFFD700)
+                        : const Color(0xFF0CB6D4),
+                    width: 1.2,
+                  ),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    children: [
+                      Icon(
+                        _isAiOnlySelected
+                            ? Icons.auto_awesome_rounded
+                            : Icons.tune_rounded,
+                        size: 15,
+                        color: _isAiOnlySelected
+                            ? const Color(0xFFFFD700)
+                            : const Color(0xFF0CB6D4),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _isAiOnlySelected
+                            ? 'JUDGING MODE: AI DIRECTOR ONLY (100%)'
+                            : 'JUDGING MODE: AI ${_actualAiWeight.round()}% · PEER ${_actualPeerWeight.round()}% · SOCIAL ${_actualSocialWeight.round()}%',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          color: _isAiOnlySelected
+                              ? const Color(0xFFFFD700)
+                              : const Color(0xFF0CB6D4),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(height: 16),
 
-              // Studio Toggle 1: AI Telemetrics
+              // Studio Toggle 1: AI Telemetrics (Default ON — 100% standalone)
               _buildStudioSoundboardToggle(
                 channelCode: _aiTelemetricsEnabled
-                    ? 'CH 01 · ${_actualAiWeight.toStringAsFixed(1)}% NORMALIZED WEIGHT (BASE 45%)'
-                    : 'CH 01 · 0.0% WEIGHT (BYPASSED)',
-                title: 'AI Telemetrics (${_actualAiWeight.round()}%)',
-                subtitle: 'Gemini facial micro-expressions & vocal prosody scan',
+                    ? 'CH 01 · ${_actualAiWeight.round()}% WEIGHT (BASE 50%)'
+                    : 'CH 01 · OFF · 0%',
+                title: 'AI Director Telemetrics (${_actualAiWeight.round()}%)',
+                subtitle:
+                    '3-Judge Virtual Academy Panel · facial cues, audio prosody & keyframes',
                 icon: Icons.psychology_alt_rounded,
                 neonColor: const Color(0xFFE11342),
                 value: _aiTelemetricsEnabled,
@@ -439,6 +517,7 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
                     if (!_aiTelemetricsEnabled &&
                         !_peerJudgingEnabled &&
                         !_socialJudgingEnabled) {
+                      HapticFeedback.heavyImpact();
                       _aiTelemetricsEnabled = true;
                     }
                   });
@@ -446,11 +525,11 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
               ),
               const SizedBox(height: 20),
 
-              // Studio Toggle 2: Peer Judging
+              // Studio Toggle 2: Peer Judging (Default OFF — optional multiplayer blend)
               _buildStudioSoundboardToggle(
                 channelCode: _peerJudgingEnabled
-                    ? 'CH 02 · ${_actualPeerWeight.toStringAsFixed(1)}% NORMALIZED WEIGHT (BASE 35%)'
-                    : 'CH 02 · 0.0% WEIGHT (BYPASSED)',
+                    ? 'CH 02 · ${_actualPeerWeight.round()}% WEIGHT (BASE 35%)'
+                    : 'CH 02 · OFF · 0%',
                 title: 'Peer Judging (${_actualPeerWeight.round()}%)',
                 subtitle: 'Screening Room loop replay & 1–10 ensemble vote',
                 icon: Icons.thumbs_up_down_rounded,
@@ -463,6 +542,7 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
                     if (!_aiTelemetricsEnabled &&
                         !_peerJudgingEnabled &&
                         !_socialJudgingEnabled) {
+                      HapticFeedback.heavyImpact();
                       _aiTelemetricsEnabled = true;
                     }
                   });
@@ -470,11 +550,11 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
               ),
               const SizedBox(height: 20),
 
-              // Studio Toggle 3: Social Judging
+              // Studio Toggle 3: Social Judging (Default OFF — optional crowd blend)
               _buildStudioSoundboardToggle(
                 channelCode: _socialJudgingEnabled
-                    ? 'CH 03 · ${_actualSocialWeight.toStringAsFixed(1)}% NORMALIZED WEIGHT (BASE 20%)'
-                    : 'CH 03 · 0.0% WEIGHT (BYPASSED)',
+                    ? 'CH 03 · ${_actualSocialWeight.round()}% WEIGHT (BASE 15%)'
+                    : 'CH 03 · OFF · 0%',
                 title: 'Social Judging (${_actualSocialWeight.round()}%)',
                 subtitle: 'External clip shares & crowd reaction multiplier',
                 icon: Icons.share_arrival_time_rounded,
@@ -487,6 +567,7 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
                     if (!_aiTelemetricsEnabled &&
                         !_peerJudgingEnabled &&
                         !_socialJudgingEnabled) {
+                      HapticFeedback.heavyImpact();
                       _aiTelemetricsEnabled = true;
                     }
                   });
@@ -496,7 +577,7 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
 
               // Section Label: Improv Roulette Wildcard
               const Text(
-                'STAGE MODIFIER · IMPROV ROULETTE',
+                'STAGE MODIFIER · PERFORMANCE FORMAT',
                 style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 11,
@@ -509,6 +590,24 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
 
               // Improv Roulette Wildcard Toggle
               _buildImprovWildcardCard(),
+              const SizedBox(height: 18),
+
+              // Voice-Only Radio Drama Mode Toggle
+              _buildStudioSoundboardToggle(
+                channelCode: _voiceOnlyRadioDrama
+                    ? 'RADIO DRAMA · AUDIO-ONLY (CAMERA & ML KIT BYPASSED)'
+                    : 'CINEMA 1080P · VIDEO + AUDIO + SILENT AI CUE SCAN',
+                title: 'Voice-Only Radio Drama Mode',
+                subtitle:
+                    'Camera OFF — graded 100% on vocal delivery, timing & emotional arc',
+                icon: Icons.mic_external_on_rounded,
+                neonColor: const Color(0xFFF59E0B),
+                value: _voiceOnlyRadioDrama,
+                onChanged: (val) {
+                  HapticFeedback.mediumImpact();
+                  setState(() => _voiceOnlyRadioDrama = val);
+                },
+              ),
               const SizedBox(height: 18),
 
               // Screen Test Duet (2-Player Co-Star / Versus Mode) Toggle
