@@ -29,6 +29,7 @@ import 'services/system_health_service.dart';
 import 'ui/system_health_table.dart';
 import 'ui/founder_command_dashboard.dart';
 import 'platform/cross_platform_runtime.dart';
+import 'story/dashboard_solo_hub_cards.dart';
 
 export 'ui/brand_logo.dart';
 export 'ui/living_25d_animation_engine.dart';
@@ -916,6 +917,13 @@ class _LivingMarqueeDashboardScreenState
                                           _triggerPaparazziFrenzy,
                                       trailingControls:
                                           _buildPaparazziPremiereHeader(),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    // Headline Solo Hub: Story Mode ("Hollywood Rise · Season 1") + 1-Tap Quick Play
+                                    DashboardSoloHubCards(
+                                      onBeforeNavigate:
+                                          _pauseMusicBeforeNavigation,
+                                      onAfterReturn: _refreshVipHudState,
                                     ),
                                     const SizedBox(height: 12),
                                     // Fixture #3: Daily Cattle Call — Global 24-Hour Challenge Banner

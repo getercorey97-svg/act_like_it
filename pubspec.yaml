@@ -61,3 +61,8 @@ flutter:
     - assets/characters/
     - assets/living_25d/
     - assets/videos/
+    - assets/story_mode/stills/
+    - assets/story_mode/loops/
+    - assets/story_mode/cutscenes/
+    - assets/master_assets_manifest.json
+

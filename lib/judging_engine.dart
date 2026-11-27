@@ -31,6 +31,7 @@ import 'ui/living_25d_animation_engine.dart';
 import 'ui/soundstage_audio_controller.dart';
 import 'ui/tutorial_overlay.dart';
 import 'auth/auth_service.dart';
+import 'story/quick_play_controller.dart';
 
 /// Top-level isolate helper for off-thread JSON encoding of facial telemetry.
 String _encodeTelemetryJsonInIsolate(Map<String, dynamic> data) =>
@@ -2214,6 +2215,8 @@ class TriModalJudgingScreen extends StatefulWidget {
   final String takeAudioMimeType;
   final bool isVoiceOnlyRadioDrama;
   final bool baselineCalibrated;
+  final bool isQuickPlayMode;
+  final String? storyEpisodeId;
 
   const TriModalJudgingScreen({
     super.key,
@@ -2237,6 +2240,8 @@ class TriModalJudgingScreen extends StatefulWidget {
     this.takeAudioMimeType = 'audio/mp4',
     this.isVoiceOnlyRadioDrama = false,
     this.baselineCalibrated = false,
+    this.isQuickPlayMode = false,
+    this.storyEpisodeId,
   });
 
   @override
@@ -3851,9 +3856,133 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
             const SizedBox(height: 16),
             _buildHollywoodCriticsScorecard(report),
             const SizedBox(height: 18),
-            // Official Match Finalization or Pass-and-Play Turn Rotation Button
+            // Official Match Finalization, Story Mode Progression, or Quick Play Instant Next Scene
             Builder(
               builder: (context) {
+                if (widget.storyEpisodeId != null) {
+                  final scoreVal = _engine.compositeTriModalScore;
+                  return ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFD700),
+                      foregroundColor: const Color(0xFF05070B),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 18,
+                        horizontal: 16,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    onPressed: () {
+                      if (_hasAdvancedFromJudging) return;
+                      _hasAdvancedFromJudging = true;
+                      HapticFeedback.heavyImpact();
+                      _verdictStingPlayer?.stop();
+                      _engine.loopController?.pause();
+                      Navigator.of(context).pop<double?>(scoreVal);
+                    },
+                    icon: const Icon(Icons.movie_filter_rounded, size: 22),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '🎬 CONTINUE STORY · LOCK VERDICT (${scoreVal.toStringAsFixed(1)} / 100)',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.7,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
+                if (widget.isQuickPlayMode) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFFFD700),
+                          foregroundColor: const Color(0xFF05070B),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 17,
+                            horizontal: 16,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
+                        onPressed: () async {
+                          if (_hasAdvancedFromJudging) return;
+                          _hasAdvancedFromJudging = true;
+                          HapticFeedback.heavyImpact();
+                          _verdictStingPlayer?.stop();
+                          _engine.loopController?.pause();
+                          final launched =
+                              await QuickPlayController.launchInstantQuickPlay(
+                            context: context,
+                            excludeSceneId: _scene.id,
+                            replaceCurrentRoute: true,
+                          );
+                          if (!launched && mounted) {
+                            _hasAdvancedFromJudging = false;
+                          }
+                        },
+                        icon: const Icon(Icons.bolt_rounded, size: 22),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '⚡ NEXT QUICK PLAY SCENE',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFF5DEB3),
+                          side: const BorderSide(
+                            color: Color(0xFFF5DEB3),
+                            width: 1.5,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                            horizontal: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () {
+                          HapticFeedback.mediumImpact();
+                          _verdictStingPlayer?.stop();
+                          _engine.loopController?.pause();
+                          Navigator.of(context).popUntil((r) => r.isFirst);
+                        },
+                        icon: const Icon(Icons.home_rounded, size: 18),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'RETURN TO RED CARPET',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }
+
                 final effectivePlayerIndex = widget.currentPlayerIndex ??
                     widget.lobbySession.currentPlayerIndex;
                 final effectiveTotalPlayers = widget.totalLocalPlayers ??

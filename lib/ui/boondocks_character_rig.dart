@@ -229,12 +229,33 @@ const List<BoondocksAvatarArchetype> kFourteenAvatarArchetypes =
   ),
 ];
 
+/// Tier 5 Season 1 Finale Reward Archetype ("24K OSCAR TITAN" — unlocked FREE upon beating Act V).
+const BoondocksAvatarArchetype kOscarTitanRewardArchetype =
+    BoondocksAvatarArchetype(
+  id: 'oscar_titan',
+  name: '24K OSCAR TITAN',
+  roleBadge: 'TIER V ACADEMY LEGEND',
+  catchphrase: '"Silence in the hall — 24-karat history is rolling."',
+  redCarpetActivity:
+      'Liquid-gold tuxedo armor & glowing Academy aura, hoisting a radiant 24K golden statuette',
+  primaryInkColor: Color(0xFFFFD700),
+  rimAccentColor: Color(0xFFFFF59D),
+  shadowBlockColor: Color(0xFF2B1E02),
+  signatureIcon: Icons.emoji_events_rounded,
+  silhouetteStyle: 0,
+);
+
 /// Resolves any archetype ID, display name, or alias to its `BoondocksAvatarArchetype`.
 BoondocksAvatarArchetype resolveAvatarArchetype(String? id) {
   if (id == null || id.trim().isEmpty) {
     return kFourteenAvatarArchetypes[3]; // Default: Julian Vane
   }
   final normalized = id.trim().toLowerCase();
+  if (normalized == 'oscar_titan' ||
+      normalized.contains('oscar_titan') ||
+      normalized.contains('24k oscar titan')) {
+    return kOscarTitanRewardArchetype;
+  }
   for (final arch in kFourteenAvatarArchetypes) {
     if (arch.id.toLowerCase() == normalized ||
         arch.name.toLowerCase() == normalized) {

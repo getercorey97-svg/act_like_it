@@ -1159,6 +1159,8 @@ class LiveKitSoundstageScreen extends StatefulWidget {
   final String localDisplayName;
   final String? openCoStarChallengeTakeId;
   final String? openCoStarLeadAHandle;
+  final bool isQuickPlayMode;
+  final String? storyEpisodeId;
 
   const LiveKitSoundstageScreen({
     super.key,
@@ -1167,6 +1169,8 @@ class LiveKitSoundstageScreen extends StatefulWidget {
     required this.localDisplayName,
     this.openCoStarChallengeTakeId,
     this.openCoStarLeadAHandle,
+    this.isQuickPlayMode = false,
+    this.storyEpisodeId,
   });
 
   @override
@@ -1465,6 +1469,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         audioProsodySummary: audioProsodySummary,
         isVoiceOnlyRadioDrama: GameSettingsModal.latestConfig.voiceOnlyRadioDrama,
         baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline,
+        isQuickPlayMode: widget.isQuickPlayMode,
+        storyEpisodeId: widget.storyEpisodeId,
       ),
     );
     if (mounted) {
@@ -1756,7 +1762,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     }
 
     if (!mounted) return;
-    await BespokeTransitionEngine.navigate<void>(
+    final double? storyReturnScore = await BespokeTransitionEngine.navigate<double?>(
       context: context,
       type: BespokeTransitionType.vintageFlashbulbPop,
       destination: TriModalJudgingScreen(
@@ -1781,9 +1787,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         takeAudioBytes: compactAudioBytes,
         isVoiceOnlyRadioDrama: GameSettingsModal.latestConfig.voiceOnlyRadioDrama,
         baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline,
+        isQuickPlayMode: widget.isQuickPlayMode,
+        storyEpisodeId: widget.storyEpisodeId,
       ),
     );
     if (!mounted) return;
+    if (widget.storyEpisodeId != null && storyReturnScore != null) {
+      Navigator.of(context).pop<double?>(storyReturnScore);
+      return;
+    }
     _isNavigatingToVerdict = false;
     setState(() {
       _improvTwistTriggered = false;

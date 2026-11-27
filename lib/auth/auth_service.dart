@@ -25,6 +25,7 @@ class ActorProfileState {
   final String physicalStyle;
   final int careerXp;
   final Map<String, dynamic>? facialBaseline;
+  final Map<String, dynamic>? storyProgress;
   final DateTime updatedAt;
 
   const ActorProfileState({
@@ -45,6 +46,7 @@ class ActorProfileState {
     this.physicalStyle = 'High-Contrast Method',
     this.careerXp = 1250,
     this.facialBaseline,
+    this.storyProgress,
     required this.updatedAt,
   });
 
@@ -76,6 +78,7 @@ class ActorProfileState {
     String? physicalStyle,
     int? careerXp,
     Map<String, dynamic>? facialBaseline,
+    Map<String, dynamic>? storyProgress,
     DateTime? updatedAt,
   }) {
     return ActorProfileState(
@@ -96,6 +99,7 @@ class ActorProfileState {
       physicalStyle: physicalStyle ?? this.physicalStyle,
       careerXp: careerXp ?? this.careerXp,
       facialBaseline: facialBaseline ?? this.facialBaseline,
+      storyProgress: storyProgress ?? this.storyProgress,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -119,6 +123,7 @@ class ActorProfileState {
       'physical_style': physicalStyle,
       'career_xp': careerXp,
       if (facialBaseline != null) 'facial_baseline': facialBaseline,
+      if (storyProgress != null) 'story_progress': storyProgress,
       'updated_at': updatedAt.toIso8601String(),
     };
   }
@@ -201,6 +206,11 @@ class ActorProfileState {
           ? Map<String, dynamic>.from(json['facial_baseline'] as Map)
           : (json['facialBaseline'] is Map
               ? Map<String, dynamic>.from(json['facialBaseline'] as Map)
+              : null),
+      storyProgress: json['story_progress'] is Map
+          ? Map<String, dynamic>.from(json['story_progress'] as Map)
+          : (json['storyProgress'] is Map
+              ? Map<String, dynamic>.from(json['storyProgress'] as Map)
               : null),
       updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}') ??
           DateTime.now().toUtc(),
@@ -1029,6 +1039,7 @@ class AuthService extends ChangeNotifier {
     String? physicalStyle,
     int? careerXp,
     Map<String, dynamic>? facialBaseline,
+    Map<String, dynamic>? storyProgress,
   }) async {
     final current = _currentProfile;
     final base = current ??
@@ -1047,6 +1058,7 @@ class AuthService extends ChangeNotifier {
           castingTrack: castingTrack ?? 'track_a_star',
           telemetryOptIn: telemetryOptIn ?? true,
           facialBaseline: facialBaseline,
+          storyProgress: storyProgress,
           updatedAt: DateTime.now().toUtc(),
         );
     final updated = base.copyWith(
@@ -1062,6 +1074,7 @@ class AuthService extends ChangeNotifier {
       physicalStyle: physicalStyle ?? base.physicalStyle,
       careerXp: careerXp ?? base.careerXp,
       facialBaseline: facialBaseline ?? base.facialBaseline,
+      storyProgress: storyProgress ?? base.storyProgress,
       updatedAt: DateTime.now().toUtc(),
     );
     await persistProfileToSupabaseAndCache(updated);
@@ -1104,6 +1117,8 @@ class AuthService extends ChangeNotifier {
         'telemetry_opt_in': profile.telemetryOptIn,
         if (profile.facialBaseline != null)
           'facial_baseline': profile.facialBaseline,
+        if (profile.storyProgress != null)
+          'story_progress': profile.storyProgress,
       }).timeout(const Duration(seconds: 5));
     } catch (_) {
       try {
@@ -1215,6 +1230,16 @@ class AuthService extends ChangeNotifier {
     final packs = _currentProfile?.unlockedScenePacks ?? const <String>[];
     if (packs.contains('all_era_bundle')) return true;
     return packs.contains(packKey);
+  }
+
+  /// True when the active user holds Unlimited VIP Studio Pass or active Founder God Mode.
+  bool get isVipUnlimitedActive {
+    if (isGodModeActive) return true;
+    final packs = _currentProfile?.unlockedScenePacks ?? const <String>[];
+    return packs.contains('vip_studio_pass') ||
+        packs.contains('vip_unlimited_pass') ||
+        packs.contains('studio_vip_monthly') ||
+        packs.contains('all_era_bundle');
   }
 
   Future<void> signOut() async {
