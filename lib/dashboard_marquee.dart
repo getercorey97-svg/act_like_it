@@ -28,6 +28,7 @@ import 'monetization/payment_dashboard_screen.dart';
 import 'services/system_health_service.dart';
 import 'ui/system_health_table.dart';
 import 'ui/founder_command_dashboard.dart';
+import 'platform/cross_platform_runtime.dart';
 
 export 'ui/brand_logo.dart';
 export 'ui/living_25d_animation_engine.dart';
@@ -242,6 +243,20 @@ class _LivingMarqueeDashboardScreenState
         _detectedClipboardCode = clipCode;
         _telemetricsTokens = tokens;
       });
+      final pendingInviteRoom = CrossPlatformRuntime.peekPendingRoomCode();
+      if (pendingInviteRoom != null && pendingInviteRoom.length == 6) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (CrossPlatformRuntime.peekPendingRoomCode() == null) return;
+          unawaited(
+            Navigator.of(context).push(
+              StageSharedTransitionRoute(
+                page: const LobbyMatchmakingScreen(startInJoinMode: true),
+              ),
+            ),
+          );
+        });
+      }
     }
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../platform/cross_platform_runtime.dart';
 import '../ui/soundstage_audio_controller.dart';
 import 'facial_telemetry.dart';
 import 'neutral_face_baseline.dart';
@@ -74,9 +75,7 @@ class _NeutralFaceCalibrationSheetState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (!kIsWeb) {
-      unawaited(_initializeFrontMirror());
-    }
+    unawaited(_initializeFrontMirror());
   }
 
   @override
@@ -89,22 +88,24 @@ class _NeutralFaceCalibrationSheetState
   }
 
   Future<void> _initializeFrontMirror() async {
-    if (kIsWeb || _isInitializingCamera) return;
+    if (_isInitializingCamera) return;
     setState(() {
       _isInitializingCamera = true;
       _errorMessage = null;
     });
 
     try {
-      final camStatus = await Permission.camera.request();
-      if (!camStatus.isGranted) {
-        if (!mounted) return;
-        setState(() {
-          _isInitializingCamera = false;
-          _errorMessage =
-              'Camera access is required to calibrate your 5-second neutral baseline.';
-        });
-        return;
+      if (!kIsWeb) {
+        final camStatus = await Permission.camera.request();
+        if (!camStatus.isGranted) {
+          if (!mounted) return;
+          setState(() {
+            _isInitializingCamera = false;
+            _errorMessage =
+                'Camera access is required to calibrate your 5-second neutral baseline.';
+          });
+          return;
+        }
       }
 
       final cameras = await hw_cam.availableCameras();
@@ -112,7 +113,9 @@ class _NeutralFaceCalibrationSheetState
         if (!mounted) return;
         setState(() {
           _isInitializingCamera = false;
-          _errorMessage = 'No front camera detected on this device.';
+          _errorMessage = kIsWeb
+              ? 'No browser webcam detected — tap below to activate the Web Studio Baseline.'
+              : 'No front camera detected on this device.';
         });
         return;
       }
@@ -123,16 +126,21 @@ class _NeutralFaceCalibrationSheetState
       );
       _frontCamera = front;
 
-      final imageFormat = defaultTargetPlatform == TargetPlatform.android
-          ? hw_cam.ImageFormatGroup.nv21
-          : hw_cam.ImageFormatGroup.bgra8888;
-
-      final controller = hw_cam.CameraController(
-        front,
-        hw_cam.ResolutionPreset.high,
-        enableAudio: false,
-        imageFormatGroup: imageFormat,
-      );
+      final hw_cam.CameraController controller = kIsWeb
+          ? hw_cam.CameraController(
+              front,
+              hw_cam.ResolutionPreset.high,
+              enableAudio: false,
+            )
+          : hw_cam.CameraController(
+              front,
+              hw_cam.ResolutionPreset.high,
+              enableAudio: false,
+              imageFormatGroup:
+                  defaultTargetPlatform == TargetPlatform.android
+                      ? hw_cam.ImageFormatGroup.nv21
+                      : hw_cam.ImageFormatGroup.bgra8888,
+            );
       await controller.initialize();
       if (!mounted) {
         await controller.dispose();
@@ -175,38 +183,45 @@ class _NeutralFaceCalibrationSheetState
       });
     }
 
-    try {
-      if (controller.value.isStreamingImages) {
-        await controller.stopImageStream();
+    if (!kIsWeb) {
+      try {
+        if (controller.value.isStreamingImages) {
+          await controller.stopImageStream();
+        }
+        await controller.startImageStream((hw_cam.CameraImage image) {
+          if (!_isScanning || _isComplete) return;
+          unawaited(
+            _telemetryEngine.analyzeCameraImage(
+              image,
+              camDesc,
+              _scanElapsedMs,
+            ),
+          );
+        });
+      } catch (_) {
+        // If image stream fails on an exotic device, allow fallback activation
+        if (!mounted) return;
+        setState(() {
+          _isScanning = false;
+          _errorMessage =
+              'Live frame stream unavailable on this sensor. Tap below to activate the studio baseline.';
+        });
+        return;
       }
-      await controller.startImageStream((hw_cam.CameraImage image) {
-        if (!_isScanning || _isComplete) return;
-        unawaited(
-          _telemetryEngine.analyzeCameraImage(
-            image,
-            camDesc,
-            _scanElapsedMs,
-          ),
-        );
-      });
-    } catch (_) {
-      // If image stream fails on an exotic device, allow fallback activation
-      if (!mounted) return;
-      setState(() {
-        _isScanning = false;
-        _errorMessage =
-            'Live frame stream unavailable on this sensor. Tap below to activate the studio baseline.';
-      });
-      return;
     }
 
     _tickTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
       if (!mounted || !_isScanning || _isComplete) return;
       _scanElapsedMs += 100;
-      final status = _telemetryEngine.calibrationStatusNotifier.value;
-      if (status.faceLocked) {
+      if (kIsWeb) {
         _accumulatedLockedMs =
             (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs);
+      } else {
+        final status = _telemetryEngine.calibrationStatusNotifier.value;
+        if (status.faceLocked) {
+          _accumulatedLockedMs =
+              (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs);
+        }
       }
       setState(() {});
 
@@ -378,15 +393,32 @@ class _NeutralFaceCalibrationSheetState
               ),
               const SizedBox(height: 20),
 
-              if (kIsWeb && !_isComplete)
-                _buildWebStudioReadyCard()
-              else if (_isComplete && _completedBaseline != null)
+              if (_isComplete && _completedBaseline != null)
                 _buildCompletedSummaryCard(_completedBaseline!)
+              else if (kIsWeb &&
+                  (_cameraController == null ||
+                      !_cameraController!.value.isInitialized) &&
+                  !_isInitializingCamera)
+                _buildWebStudioReadyCard()
               else
                 _buildMobileMirrorScanner(
                   progress: progress,
                   remainingSec: remainingSec,
                 ),
+              if (kIsWeb && !_isComplete && _cameraController != null) ...[
+                const SizedBox(height: 10),
+                Center(
+                  child: Text(
+                    'LIVE ${CrossPlatformRuntime.platformDisplayLabel.toUpperCase()} WEBCAM MIRROR ACTIVE',
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF0CB6D4),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

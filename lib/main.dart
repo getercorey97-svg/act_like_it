@@ -14,6 +14,7 @@ import 'qa/qa_overlay.dart';
 import 'qa/qa_web_portal.dart';
 import 'auth/nda_tester_gate.dart';
 import 'services/system_health_service.dart';
+import 'platform/cross_platform_runtime.dart';
 
 /// Captures startup, plugin, and widget build exceptions in Release APKs so the
 /// app never fails silently with a blank white screen on Android devices.
@@ -367,12 +368,24 @@ Future<void> main() async {
         );
       };
 
-      // 4. Safely configure portrait orientation without blocking boot on failure
+      // 4. Capture universal deep-link room code (?room=XXXXXX) and allow free
+      //    orientation on Computer, Web, iPad, and Samsung DeX while keeping
+      //    compact portrait lock on narrow handheld phones.
+      CrossPlatformRuntime.captureInitialDeepLinkRoomCode();
       try {
-        await SystemChrome.setPreferredOrientations([
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-        ]).timeout(const Duration(seconds: 2));
+        if (CrossPlatformRuntime.shouldAllowFreeOrientation()) {
+          await SystemChrome.setPreferredOrientations([
+            DeviceOrientation.portraitUp,
+            DeviceOrientation.portraitDown,
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ]).timeout(const Duration(seconds: 2));
+        } else {
+          await SystemChrome.setPreferredOrientations([
+            DeviceOrientation.portraitUp,
+            DeviceOrientation.portraitDown,
+          ]).timeout(const Duration(seconds: 2));
+        }
       } catch (e, st) {
         SafeBootDiagnostics.recordException(
           e,

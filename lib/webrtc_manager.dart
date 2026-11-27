@@ -25,6 +25,7 @@ import 'social/cutting_room_feed.dart';
 import 'camera/facial_telemetry.dart';
 import 'camera/neutral_face_baseline.dart';
 import 'camera/audio_prosody_sampler.dart';
+import 'platform/cross_platform_runtime.dart';
 
 enum SfuParticipantRole {
   activePerformer,
@@ -153,8 +154,18 @@ class WebRtcStageManager extends ChangeNotifier {
     return currentRoom.remoteParticipants.values.take(7).toList();
   }
 
+  bool get needsBrowserAudioUnlock =>
+      kIsWeb && _room != null && _room!.canPlaybackAudio == false;
+
+  Future<void> unlockBrowserStageAudio() async {
+    try {
+      await _room?.startAudio();
+    } catch (_) {}
+    _safeNotifyListeners();
+  }
+
   Future<bool> requestMediaPermissions() async {
-    if (kIsWeb) {
+    if (kIsWeb || CrossPlatformRuntime.isNativeDesktop) {
       return true;
     }
     if (_isRequestingPermissions) {
@@ -181,7 +192,7 @@ class WebRtcStageManager extends ChangeNotifier {
         final permanentlyDenied =
             camStatus.isPermanentlyDenied || micStatus.isPermanentlyDenied;
         _errorMessage = permanentlyDenied
-            ? 'Camera/microphone permissions are permanently denied. Please enable them in Android Settings.'
+            ? 'Camera/microphone permissions are permanently denied. Please enable them in Device Settings.'
             : 'Camera and microphone permissions are required for the Soundstage.';
         _safeNotifyListeners();
         return false;
@@ -708,6 +719,11 @@ class WebRtcStageManager extends ChangeNotifier {
               ),
               defaultVideoPublishOptions: const VideoPublishOptions(
                 simulcast: true,
+                videoCodec: 'h264',
+                backupVideoCodec: BackupVideoCodec(
+                  enabled: true,
+                  codec: 'vp8',
+                ),
                 videoEncoding: VideoEncoding(
                   maxBitrate: 2500 * 1000,
                   maxFramerate: 30,
@@ -2922,6 +2938,57 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 ),
               ),
             ),
+          // iOS Safari / Desktop Browser Audio Autoplay Unlock Pill (shown ONLY when browser blocks remote audio)
+          if (_stageManager.needsBrowserAudioUnlock && !_stealthDimmedHudMode)
+            Positioned(
+              top: 86,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.mediumImpact();
+                    unawaited(_stageManager.unlockBrowserStageAudio());
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFE11342), Color(0xFF991B1B)],
+                      ),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: const Color(0xFFFFD700),
+                        width: 1.8,
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.volume_up_rounded,
+                          size: 16,
+                          color: Color(0xFFFFD700),
+                        ),
+                        SizedBox(width: 6),
+                        Text(
+                          'TAP TO UNLOCK LIVE STAGE AUDIO',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           // 10-Second Pre-Roll Compact Top/Bottom HUD Overlay (Leaves 80%+ center viewfinder completely unobstructed)
           if (_isPreRolling && !_isRulesBriefingActive && !_stealthDimmedHudMode)
             _buildPreRollClapperboardOverlay(scene),
@@ -2934,12 +3001,37 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       autofocus: true,
       onKeyEvent: (event) {
         if (event is! KeyDownEvent) return;
-        if (event.logicalKey == LogicalKeyboardKey.space) {
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.space) {
           if (_isPreRolling) {
             _skipPreRollAndRollCamera();
           } else {
             _triggerImprovTwist();
           }
+        } else if (key == LogicalKeyboardKey.keyM) {
+          unawaited(_stageManager.toggleMicrophone());
+        } else if (key == LogicalKeyboardKey.keyC) {
+          unawaited(_stageManager.toggleCamera());
+        } else if (key == LogicalKeyboardKey.keyL) {
+          unawaited(_stageManager.toggleStudioLight());
+        } else if (key == LogicalKeyboardKey.digit1) {
+          _panoramicPageController.animateToPage(
+            0,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+          );
+        } else if (key == LogicalKeyboardKey.digit2) {
+          _panoramicPageController.animateToPage(
+            1,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+          );
+        } else if (key == LogicalKeyboardKey.digit3) {
+          _panoramicPageController.animateToPage(
+            2,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+          );
         }
       },
       child: Scaffold(
@@ -3649,7 +3741,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    'Keyboard Shortcuts: [SPACE] Roll / Curveball · [1–0] Peer Vote',
+                    'Desktop / DeX Shortcuts: [SPACE] Roll / Curveball · [M] Mic · [C] Cam · [L] Light · [1/2/3] Tabs',
                     style: TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 10,

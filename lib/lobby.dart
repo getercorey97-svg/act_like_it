@@ -19,8 +19,10 @@ import 'ui/parody_scenes_catalog.dart';
 import 'ui/boondocks_character_rig.dart';
 import 'ui/living_25d_animation_engine.dart';
 import 'ui/soundstage_audio_controller.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'auth/auth_service.dart';
 import 'auth/onboarding_flow.dart';
+import 'platform/cross_platform_runtime.dart';
 
 export 'ui/lobby_models_and_realtime.dart';
 export 'ui/premiere_doors_marquee.dart';
@@ -71,6 +73,7 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
   String? _savedActiveRoomCode;
   int _telemetricsTokens = 25;
   bool _isNavigatingToStage = false;
+  bool _iosPwaHintDismissed = false;
 
   @override
   void initState() {
@@ -128,6 +131,18 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
       });
     }
     await _checkClipboardForSixDigitCode();
+    final deepLinkRoom = CrossPlatformRuntime.consumePendingRoomCode();
+    if (mounted && deepLinkRoom != null && deepLinkRoom.length == 6) {
+      setState(() {
+        _isJoinMode = true;
+        _codeController.text = deepLinkRoom;
+      });
+      await _lobbyManager.joinLobbyByCode(
+        roomCode: deepLinkRoom,
+        displayName: _nameController.text,
+      );
+      return;
+    }
     if (mounted && widget.autoCreateOnInit && !widget.startInJoinMode) {
       await _lobbyManager.createLobby(
         displayName: _nameController.text,
@@ -375,6 +390,57 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
                       LobbyRealtimeManager.clearActiveRoomSession();
                       setState(() => _savedActiveRoomCode = null);
                     },
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (CrossPlatformRuntime.shouldShowIosPwaInstallHint &&
+                    !_iosPwaHintDismissed) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0E1626),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFF0CB6D4),
+                        width: 1.4,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.ios_share_rounded,
+                          size: 18,
+                          color: Color(0xFF0CB6D4),
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'iPhone / iPad Tip: Tap Share → "Add to Home Screen" for full-screen Soundstage app mode.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.3,
+                              color: Color(0xFFF5DEB3),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          onPressed: () {
+                            setState(() => _iosPwaHintDismissed = true);
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -1091,13 +1157,12 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
 
   Future<void> _shareVipSetPass(LobbySession session) async {
     HapticFeedback.mediumImpact();
-    final joinUrl =
-        'https://act-like-it.vercel.app/join?room=${session.roomCode}';
+    final joinUrl = CrossPlatformRuntime.buildUniversalJoinUrl(session.roomCode);
     final passMessage = '🎬 VIP SET PASS · ACT LIKE IT\n'
-        'Step onto my Hollywood Soundstage!\n'
+        'Join my live cross-platform Soundstage on Android, iPhone/iPad, or Computer!\n'
         '6-Digit Room Code: ${session.roomCode}\n'
         'Featured Reel: ${session.selectedCategory.label}\n'
-        'Join online or in-app: $joinUrl';
+        'Instant Join Link: $joinUrl';
     await Clipboard.setData(ClipboardData(text: session.roomCode));
     try {
       await SharePlus.instance.share(
@@ -1116,6 +1181,123 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
         ),
       );
     }
+  }
+
+  Future<void> _showRoomQrInviteDialog(LobbySession session) async {
+    HapticFeedback.mediumImpact();
+    final joinUrl = CrossPlatformRuntime.buildUniversalJoinUrl(session.roomCode);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF0B0E17),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Color(0xFFFFD700), width: 2.0),
+          ),
+          title: const Column(
+            children: [
+              Text(
+                'SCAN TO JOIN SOUNDSTAGE',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.2,
+                  color: Color(0xFFFFD700),
+                ),
+              ),
+              SizedBox(height: 4),
+              Text(
+                'Works on iPhone · Android · Mac · Windows · Chromebook',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFF0CB6D4),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFFFD700), width: 3),
+                ),
+                child: QrImageView(
+                  data: joinUrl,
+                  version: QrVersions.auto,
+                  size: 204,
+                  backgroundColor: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'ROOM #${session.roomCode}',
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 24,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 4,
+                  color: Color(0xFFF5DEB3),
+                ),
+              ),
+              const SizedBox(height: 4),
+              SelectableText(
+                joinUrl,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 10.5,
+                  color: Color(0xFF94A3B8),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: joinUrl));
+                Navigator.of(dialogCtx).pop();
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Copied universal join link: $joinUrl'),
+                  ),
+                );
+              },
+              child: const Text(
+                'COPY LINK',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF0CB6D4),
+                ),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFD700),
+                foregroundColor: const Color(0xFF07090E),
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text(
+                'DONE',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Widget _buildSynchronizedLobbyView(LobbySession session) {
@@ -1228,24 +1410,58 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
                       const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
                 ),
                 const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF59E0B),
-                      foregroundColor: const Color(0xFF05070B),
-                    ),
-                    onPressed: () => _shareVipSetPass(session),
-                    icon: const Icon(Icons.ios_share_rounded, size: 18),
-                    label: const Text(
-                      'SHARE VIP SET PASS',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.0,
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFF59E0B),
+                          foregroundColor: const Color(0xFF05070B),
+                        ),
+                        onPressed: () => _shareVipSetPass(session),
+                        icon: const Icon(Icons.ios_share_rounded, size: 18),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'SHARE VIP SET PASS',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF0CB6D4),
+                          side: const BorderSide(
+                            color: Color(0xFF0CB6D4),
+                            width: 1.6,
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () => _showRoomQrInviteDialog(session),
+                        icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'QR PASS',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1882,7 +2098,7 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
                       subtitle: Text(
                         isGenericPassAndPlaySlot
                             ? 'Couch Pass & Play Slot · Tap to open LocalCastRosterBottomSheet'
-                            : '${player.isSupportingRole ? 'Supporting Actor Cue' : (player.isHost ? 'Executive Producer (Lead)' : 'Featured Ensemble (Lead)')} · ${playerArchetype.name}',
+                            : '${player.isSupportingRole ? 'Supporting Actor Cue' : (player.isHost ? 'Executive Producer (Lead)' : 'Featured Ensemble (Lead)')} · ${playerArchetype.name} · ${CrossPlatformRuntime.formatBadgeForDisplay(isLocalUser ? CrossPlatformRuntime.presenceBadgeLabel : player.platformBadge)}',
                         style: TextStyle(
                           fontSize: 12,
                           color: isGenericPassAndPlaySlot

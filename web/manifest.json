@@ -1,0 +1,28 @@
+{
+  "name": "ACT LIKE IT — Virtual Soundstage",
+  "short_name": "ACT LIKE IT",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#07090E",
+  "theme_color": "#07090E",
+  "description": "Real-time cross-platform multiplayer acting game across Android, iOS, and Computer with LiveKit WebRTC and 100% AI Judging.",
+  "orientation": "any",
+  "prefer_related_applications": false,
+  "categories": ["games", "entertainment", "social"],
+  "icons": [
+    {
+      "src": "assets/assets/app_logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/assets/app_logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

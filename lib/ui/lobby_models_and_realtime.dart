@@ -9,6 +9,7 @@ import '../auth/auth_service.dart';
 import 'game_settings_modal.dart';
 import 'intro_cinematic.dart';
 import 'parody_scenes_catalog.dart';
+import '../platform/cross_platform_runtime.dart';
 export 'parody_scenes_catalog.dart';
 
 enum SceneCategory {
@@ -319,6 +320,7 @@ class LobbyPlayer {
   final bool isHost;
   final bool isReady;
   final bool isSupportingRole;
+  final String platformBadge;
   final double aiTelemetricsScore;
   final double peerScore;
   final double socialScore;
@@ -332,6 +334,7 @@ class LobbyPlayer {
     required this.isHost,
     required this.isReady,
     this.isSupportingRole = false,
+    this.platformBadge = '',
     this.aiTelemetricsScore = 0,
     this.peerScore = 0,
     this.socialScore = 0,
@@ -345,6 +348,7 @@ class LobbyPlayer {
     String? avatarArchetypeId,
     bool? isReady,
     bool? isSupportingRole,
+    String? platformBadge,
     double? aiTelemetricsScore,
     double? peerScore,
     double? socialScore,
@@ -358,6 +362,7 @@ class LobbyPlayer {
       isHost: isHost,
       isReady: isReady ?? this.isReady,
       isSupportingRole: isSupportingRole ?? this.isSupportingRole,
+      platformBadge: platformBadge ?? this.platformBadge,
       aiTelemetricsScore: aiTelemetricsScore ?? this.aiTelemetricsScore,
       peerScore: peerScore ?? this.peerScore,
       socialScore: socialScore ?? this.socialScore,
@@ -385,6 +390,9 @@ class LobbyPlayer {
         : (json['avatar_archetype']?.toString() ??
             profileMap?['avatar_archetype']?.toString() ??
             AuthService.instance.currentUserAvatar);
+    final resolvedPlatformBadge = isLocalActor
+        ? CrossPlatformRuntime.presenceBadgeLabel
+        : (json['platform_badge']?.toString() ?? '');
 
     return LobbyPlayer(
       id: json['id']?.toString() ?? '',
@@ -395,6 +403,7 @@ class LobbyPlayer {
       isHost: resolvedIsHost,
       isReady: json['is_ready'] == true,
       isSupportingRole: json['is_supporting_role'] == true,
+      platformBadge: resolvedPlatformBadge,
       aiTelemetricsScore:
           (json['ai_telemetrics_score'] as num?)?.toDouble() ?? 0,
       peerScore: (json['peer_score'] as num?)?.toDouble() ?? 0,
@@ -411,6 +420,7 @@ class LobbyPlayer {
         'is_host': isHost,
         'is_ready': isReady,
         'is_supporting_role': isSupportingRole,
+        if (platformBadge.isNotEmpty) 'platform_badge': platformBadge,
         'ai_telemetrics_score': aiTelemetricsScore,
         'peer_score': peerScore,
         'social_score': socialScore,
@@ -1486,6 +1496,10 @@ class LobbyRealtimeManager extends ChangeNotifier {
             isReady: p['is_ready'] is bool
                 ? p['is_ready'] as bool
                 : existing.isReady,
+            isSupportingRole: existing.isSupportingRole,
+            platformBadge: isLocal
+                ? CrossPlatformRuntime.presenceBadgeLabel
+                : (p['platform_badge']?.toString() ?? existing.platformBadge),
             aiTelemetricsScore: existing.aiTelemetricsScore,
             peerScore: existing.peerScore,
             socialScore: existing.socialScore,
@@ -1510,6 +1524,7 @@ class LobbyRealtimeManager extends ChangeNotifier {
                   kFourteenAvatarArchetypes.first.id,
               isHost: p['is_host'] == true,
               isReady: p['is_ready'] is bool ? p['is_ready'] as bool : true,
+              platformBadge: p['platform_badge']?.toString() ?? '',
             ),
           );
           addedRemotePlayer = true;
@@ -1633,6 +1648,7 @@ class LobbyRealtimeManager extends ChangeNotifier {
                 'user_id': _localUserId,
                 'display_name': localDisplayName,
                 'avatar_archetype': AuthService.instance.currentUserAvatar,
+                'platform_badge': CrossPlatformRuntime.presenceBadgeLabel,
                 'is_host': isHost,
                 'is_ready': true,
               });
@@ -1640,6 +1656,7 @@ class LobbyRealtimeManager extends ChangeNotifier {
           }
         });
 
+    CrossPlatformRuntime.syncBrowserUrlRoomCode(lobby.roomCode);
     _realtimeChannel = channel;
   }
 
@@ -1663,6 +1680,7 @@ class LobbyRealtimeManager extends ChangeNotifier {
     _realtimeChannel = null;
     _session = null;
     _players = [];
+    CrossPlatformRuntime.syncBrowserUrlRoomCode(null);
     unawaited(clearActiveRoomSession());
     _notifySafely();
   }

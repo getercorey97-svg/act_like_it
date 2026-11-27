@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="ACT LIKE IT — Real-time cross-platform multiplayer acting & screen test game powered by LiveKit WebRTC, Supabase Realtime, and 100% AI Judging across Android, iOS, and Desktop.">
+  <meta name="theme-color" content="#07090E">
+
+  <!-- iOS Safari Standalone PWA & Home Screen App Meta -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ACT LIKE IT">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="apple-touch-icon" href="assets/assets/app_logo.png">
+
+  <!-- OpenGraph / Social Room Invite Preview -->
+  <meta property="og:title" content="ACT LIKE IT — Live Multiplayer Soundstage">
+  <meta property="og:description" content="Step onto the virtual soundstage on iPhone, Android, or Computer. Join a 6-digit room for live 50/50 Screen Test Duets and 100% AI Director Judging.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://act-like-it.vercel.app">
+
+  <link rel="icon" type="image/png" href="assets/assets/app_logo.png">
+  <link rel="manifest" href="manifest.json">
+
+  <title>ACT LIKE IT — Virtual Soundstage</title>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #07090E;
+      color: #F5DEB3;
+      overflow: hidden;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+    video {
+      object-fit: cover;
+    }
+    #premiere-boot-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, #2A050D 0%, #07090E 72%);
+      z-index: 9999;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      transition: opacity 0.35s ease;
+    }
+    #premiere-boot-splash .badge {
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1.5px solid #FFD700;
+      color: #FFD700;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      margin-bottom: 12px;
+      background: rgba(7, 9, 14, 0.85);
+    }
+    #premiere-boot-splash .title {
+      font-size: 32px;
+      font-weight: 900;
+      letter-spacing: 4px;
+      color: #F5DEB3;
+    }
+    #premiere-boot-splash .sub {
+      margin-top: 8px;
+      font-size: 11px;
+      color: #0CB6D4;
+      letter-spacing: 1.4px;
+    }
+  </style>
+</head>
+<body>
+  <div id="premiere-boot-splash" aria-label="Loading ACT LIKE IT Soundstage">
+    <div class="badge">MIDNIGHT PREMIERE · LIVE SOUNDSTAGE</div>
+    <div class="title">ACT LIKE IT</div>
+    <div class="sub">LOADING CROSS-PLATFORM STAGE...</div>
+  </div>
+
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('premiere-boot-splash');
+      if (splash) {
+        splash.style.opacity = '0';
+        setTimeout(function () {
+          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+        }, 380);
+      }
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
