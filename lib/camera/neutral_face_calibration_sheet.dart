@@ -215,12 +215,12 @@ class _NeutralFaceCalibrationSheetState
       _scanElapsedMs += 100;
       if (kIsWeb) {
         _accumulatedLockedMs =
-            (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs);
+            (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs).toInt();
       } else {
         final status = _telemetryEngine.calibrationStatusNotifier.value;
         if (status.faceLocked) {
           _accumulatedLockedMs =
-              (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs);
+              (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs).toInt();
         }
       }
       setState(() {});
@@ -310,10 +310,12 @@ class _NeutralFaceCalibrationSheetState
 
   @override
   Widget build(BuildContext context) {
-    final progress =
-        (_accumulatedLockedMs / _kRequiredLockedMs).clamp(0.0, 1.0);
-    final remainingSec =
-        ((_kRequiredLockedMs - _accumulatedLockedMs) / 1000.0).clamp(0.0, 5.0);
+    final double progress =
+        (_accumulatedLockedMs / _kRequiredLockedMs).clamp(0.0, 1.0).toDouble();
+    final double remainingSec =
+        ((_kRequiredLockedMs - _accumulatedLockedMs) / 1000.0)
+            .clamp(0.0, 5.0)
+            .toDouble();
 
     return SafeArea(
       child: Container(

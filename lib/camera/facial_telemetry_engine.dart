@@ -219,7 +219,7 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
     if (raw is! Map) continue;
     final sample = Map<String, dynamic>.from(raw);
     final elapsedMs = (sample['elapsedMs'] as num?)?.toInt() ?? 0;
-    final bucketIdx = (elapsedMs ~/ 3000).clamp(0, 19);
+    final int bucketIdx = (elapsedMs ~/ 3000).clamp(0, 19).toInt();
     buckets.putIfAbsent(bucketIdx, () => <Map<String, dynamic>>[]).add(sample);
 
     final detected = sample['faceDetected'] == true;
@@ -234,43 +234,53 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
       eyeLockCount += 1;
     }
 
-    final smile =
-        ((sample['smileProb'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0);
+    final double smile = ((sample['smileProb'] as num?)?.toDouble() ?? 0.0)
+        .clamp(0.0, 1.0)
+        .toDouble();
     if (smile < smileMin) smileMin = smile;
     if (smile > smileMax) smileMax = smile;
     smileSum += smile;
     smileSqSum += smile * smile;
 
-    final sDelta =
-        ((sample['smileDelta'] as num?)?.toDouble() ?? 0.0).clamp(-1.0, 1.0);
+    final double sDelta = ((sample['smileDelta'] as num?)?.toDouble() ?? 0.0)
+        .clamp(-1.0, 1.0)
+        .toDouble();
     if (sDelta < smileDeltaMin) smileDeltaMin = sDelta;
     if (sDelta > smileDeltaMax) smileDeltaMax = sDelta;
     smileDeltaSum += sDelta;
     smileDeltaSqSum += sDelta * sDelta;
 
-    final brow = ((sample['browTensionIndex'] as num?)?.toDouble() ?? 0.5)
-        .clamp(0.0, 1.0);
+    final double brow =
+        ((sample['browTensionIndex'] as num?)?.toDouble() ?? 0.5)
+            .clamp(0.0, 1.0)
+            .toDouble();
     browSum += brow;
     browSqSum += brow * brow;
 
-    final bDelta = ((sample['browTensionDelta'] as num?)?.toDouble() ?? 0.0)
-        .clamp(-1.0, 1.0);
+    final double bDelta =
+        ((sample['browTensionDelta'] as num?)?.toDouble() ?? 0.0)
+            .clamp(-1.0, 1.0)
+            .toDouble();
     browDeltaSum += bDelta;
     browDeltaSqSum += bDelta * bDelta;
 
-    final mouth =
-        ((sample['mouthAperture'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0);
-    final mouthDelta =
+    final double mouth = ((sample['mouthAperture'] as num?)?.toDouble() ?? 0.0)
+        .clamp(0.0, 1.0)
+        .toDouble();
+    final double mouthDelta =
         ((sample['mouthApertureDelta'] as num?)?.toDouble() ?? mouth)
-            .clamp(-1.0, 1.0);
+            .clamp(-1.0, 1.0)
+            .toDouble();
     mouthSum += mouth;
     mouthSqSum += mouth * mouth;
     if (mouth >= 0.085 || mouthDelta >= 0.055) {
       mouthActiveFrames += 1;
     }
 
-    final scale =
-        ((sample['faceScaleRatio'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0);
+    final double scale =
+        ((sample['faceScaleRatio'] as num?)?.toDouble() ?? 0.0)
+            .clamp(0.0, 1.0)
+            .toDouble();
     if (scale < scaleMin) scaleMin = scale;
     if (scale > scaleMax) scaleMax = scale;
 
@@ -279,14 +289,15 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
     if (leanDelta > maxAbsLeanDelta) maxAbsLeanDelta = leanDelta;
   }
 
-  final facePresenceRatio =
-      (detectedCount / math.max(1, totalSamples)).clamp(0.0, 1.0);
-  final eyeLineLockPercent = detectedCount == 0
+  final double facePresenceRatio =
+      (detectedCount / math.max(1, totalSamples)).clamp(0.0, 1.0).toDouble();
+  final double eyeLineLockPercent = detectedCount == 0
       ? 0.0
-      : ((eyeLockCount / detectedCount) * 100.0).clamp(0.0, 100.0);
+      : ((eyeLockCount / detectedCount) * 100.0).clamp(0.0, 100.0).toDouble();
 
   final durationMinutes = math.max(takeDurationMs / 60000.0, 1.0 / 60.0);
-  final blinksPerMinute = (blinkCount / durationMinutes).clamp(0.0, 120.0);
+  final double blinksPerMinute =
+      (blinkCount / durationMinutes).clamp(0.0, 120.0).toDouble();
 
   double smileVariance = 0.0;
   double smileDeltaVariance = 0.0;
@@ -322,7 +333,8 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
     final activeMouthRatio = mouthActiveFrames / detectedCount;
     mouthActivityScore =
         ((activeMouthRatio * 68.0) + (math.sqrt(mouthVar) * 165.0))
-            .clamp(0.0, 100.0);
+            .clamp(0.0, 100.0)
+            .toDouble();
 
     proximityLeanShift =
         math.max(math.max(0.0, scaleMax - scaleMin), maxAbsLeanDelta);
@@ -532,9 +544,12 @@ class FacialTelemetryEngine {
     double trimmedMean(List<double> values, double fallback) {
       if (values.isEmpty) return fallback;
       final sorted = List<double>.of(values)..sort();
+      if (sorted.isEmpty) return fallback;
       final trim = (sorted.length * 0.10).floor();
-      final start = trim.clamp(0, math.max(0, sorted.length - 1));
-      final end = (sorted.length - trim).clamp(start + 1, sorted.length);
+      final int start =
+          trim.clamp(0, math.max(0, sorted.length - 1)).toInt();
+      final int end =
+          (sorted.length - trim).clamp(start + 1, sorted.length).toInt();
       double sum = 0.0;
       for (int i = start; i < end; i++) {
         sum += sorted[i];
@@ -546,39 +561,39 @@ class FacialTelemetryEngine {
       restingSmileProb: trimmedMean(
         _calibrationSamples.map((s) => s.smileProb).toList(),
         0.08,
-      ).clamp(0.0, 1.0),
+      ).clamp(0.0, 1.0).toDouble(),
       restingLeftEyeOpen: trimmedMean(
         _calibrationSamples.map((s) => s.leftEyeOpen).toList(),
         0.90,
-      ).clamp(0.2, 1.0),
+      ).clamp(0.2, 1.0).toDouble(),
       restingRightEyeOpen: trimmedMean(
         _calibrationSamples.map((s) => s.rightEyeOpen).toList(),
         0.90,
-      ).clamp(0.2, 1.0),
+      ).clamp(0.2, 1.0).toDouble(),
       restingBrowGap: trimmedMean(
         _calibrationSamples.map((s) => s.browGapRatio).toList(),
         0.32,
-      ).clamp(0.10, 0.75),
+      ).clamp(0.10, 0.75).toDouble(),
       restingMouthAperture: trimmedMean(
         _calibrationSamples.map((s) => s.mouthAperture).toList(),
         0.04,
-      ).clamp(0.0, 0.50),
+      ).clamp(0.0, 0.50).toDouble(),
       restingHeadPitch: trimmedMean(
         _calibrationSamples.map((s) => s.headPitch).toList(),
         0.0,
-      ).clamp(-35.0, 35.0),
+      ).clamp(-35.0, 35.0).toDouble(),
       restingHeadYaw: trimmedMean(
         _calibrationSamples.map((s) => s.headYaw).toList(),
         0.0,
-      ).clamp(-35.0, 35.0),
+      ).clamp(-35.0, 35.0).toDouble(),
       restingHeadRoll: trimmedMean(
         _calibrationSamples.map((s) => s.headRoll).toList(),
         0.0,
-      ).clamp(-35.0, 35.0),
+      ).clamp(-35.0, 35.0).toDouble(),
       restingFaceWidthRatio: trimmedMean(
         _calibrationSamples.map((s) => s.faceWidthRatio).toList(),
         0.42,
-      ).clamp(0.10, 0.90),
+      ).clamp(0.10, 0.90).toDouble(),
       calibratedAtIso: DateTime.now().toUtc().toIso8601String(),
       sampleCount: _calibrationSamples.length,
       isCustomCalibrated: true,
@@ -667,9 +682,13 @@ class FacialTelemetryEngine {
           ? elapsedTakeMs
           : (_takeStartEpochMs > 0 ? math.max(0, nowMs - _takeStartEpochMs) : 0);
 
-      // Adjust logical image dimensions when sensor rotation is 90/270 deg
+      // Adjust logical image dimensions ONLY on Android when sensor rotation is
+      // 90/270 deg. On iOS, AVFoundation already delivers pre-oriented portrait
+      // BGRA8888 frames, so swapping width/height on iOS distorts framing math.
       final bool isRotated90Or270 =
-          camera.sensorOrientation == 90 || camera.sensorOrientation == 270;
+          defaultTargetPlatform == TargetPlatform.android &&
+              (camera.sensorOrientation == 90 ||
+                  camera.sensorOrientation == 270);
       final double logicalW =
           (isRotated90Or270 ? image.height : image.width).toDouble();
       final double logicalH =
@@ -799,14 +818,18 @@ class FacialTelemetryEngine {
       }
     }
 
-    // iOS BGRA8888 native path
+    // iOS BGRA8888 native path: AVFoundation already delivers upright buffers,
+    // so iOS MUST pass InputImageRotation.rotation0deg to prevent 90-deg
+    // rotated bounding boxes and zero-face detection failures on iPhone/iPad.
     if (defaultTargetPlatform == TargetPlatform.iOS ||
         image.format.group == hw_cam.ImageFormatGroup.bgra8888) {
       return InputImage.fromBytes(
         bytes: image.planes.first.bytes,
         metadata: InputImageMetadata(
           size: size,
-          rotation: rotation,
+          rotation: defaultTargetPlatform == TargetPlatform.iOS
+              ? InputImageRotation.rotation0deg
+              : rotation,
           format: InputImageFormat.bgra8888,
           bytesPerRow: image.planes.first.bytesPerRow,
         ),
@@ -931,7 +954,8 @@ class FacialTelemetryEngine {
           guidanceText: 'ALIGN YOUR FACE IN THE MIRROR',
           validSamples: _calibrationSamples.length,
           progress: (_calibrationSamples.length / _kTargetCalibrationSamples)
-              .clamp(0.0, 1.0),
+              .clamp(0.0, 1.0)
+              .toDouble(),
         );
       }
       if (_isRecordingTake) {
@@ -972,12 +996,16 @@ class FacialTelemetryEngine {
     }
 
     final box = primary.boundingBox;
-    final faceScaleRatio = (largestArea / (safeW * safeH)).clamp(0.0, 1.0);
-    final faceWidthRatio = (box.width / safeW).clamp(0.05, 1.0);
-    final normCx = ((box.left + (box.width * 0.5)) / safeW).clamp(0.0, 1.0);
-    final normCy = ((box.top + (box.height * 0.5)) / safeH).clamp(0.0, 1.0);
-    final offsetX = (normCx - 0.5).clamp(-0.5, 0.5);
-    final offsetY = (normCy - 0.5).clamp(-0.5, 0.5);
+    final double faceScaleRatio =
+        (largestArea / (safeW * safeH)).clamp(0.0, 1.0).toDouble();
+    final double faceWidthRatio =
+        (box.width / safeW).clamp(0.05, 1.0).toDouble();
+    final double normCx =
+        ((box.left + (box.width * 0.5)) / safeW).clamp(0.0, 1.0).toDouble();
+    final double normCy =
+        ((box.top + (box.height * 0.5)) / safeH).clamp(0.0, 1.0).toDouble();
+    final double offsetX = (normCx - 0.5).clamp(-0.5, 0.5).toDouble();
+    final double offsetY = (normCy - 0.5).clamp(-0.5, 0.5).toDouble();
 
     // Update Pre-Roll framing readiness status
     final FacialFramingStatus framing;
@@ -991,12 +1019,18 @@ class FacialTelemetryEngine {
     framingStatusNotifier.value = framing;
 
     // Extract raw FACS-Lite measurements
-    final smileProb = (primary.smilingProbability ?? 0.08).clamp(0.0, 1.0);
-    final leftEye = (primary.leftEyeOpenProbability ?? 0.85).clamp(0.0, 1.0);
-    final rightEye = (primary.rightEyeOpenProbability ?? 0.85).clamp(0.0, 1.0);
-    final headPitch = (primary.headEulerAngleX ?? 0.0).clamp(-90.0, 90.0);
-    final headYaw = (primary.headEulerAngleY ?? 0.0).clamp(-90.0, 90.0);
-    final headRoll = (primary.headEulerAngleZ ?? 0.0).clamp(-90.0, 90.0);
+    final double smileProb =
+        (primary.smilingProbability ?? 0.08).clamp(0.0, 1.0).toDouble();
+    final double leftEye =
+        (primary.leftEyeOpenProbability ?? 0.85).clamp(0.0, 1.0).toDouble();
+    final double rightEye =
+        (primary.rightEyeOpenProbability ?? 0.85).clamp(0.0, 1.0).toDouble();
+    final double headPitch =
+        (primary.headEulerAngleX ?? 0.0).clamp(-90.0, 90.0).toDouble();
+    final double headYaw =
+        (primary.headEulerAngleY ?? 0.0).clamp(-90.0, 90.0).toDouble();
+    final double headRoll =
+        (primary.headEulerAngleZ ?? 0.0).clamp(-90.0, 90.0).toDouble();
 
     // Inter-ocular distance normalization for brow gap & mouth aperture
     final leftEyeLm = primary.landmarks[FaceLandmarkType.leftEye]?.position;
@@ -1054,7 +1088,8 @@ class FacialTelemetryEngine {
         guidanceText: guidance,
         validSamples: _calibrationSamples.length,
         progress: (_calibrationSamples.length / _kTargetCalibrationSamples)
-            .clamp(0.0, 1.0),
+            .clamp(0.0, 1.0)
+            .toDouble(),
       );
       return;
     }
@@ -1068,21 +1103,24 @@ class FacialTelemetryEngine {
     final baselineBrowTension = _browGapToTensionIndex(base.restingBrowGap);
     final avgEyeOpen = (leftEye + rightEye) * 0.5;
 
-    final smileDelta = (smileProb - base.restingSmileProb).clamp(-1.0, 1.0);
-    final browTensionDelta =
-        (browTensionIndex - baselineBrowTension).clamp(-1.0, 1.0);
-    final eyeOpenDelta =
-        (avgEyeOpen - base.restingEyeOpenAvg).clamp(-1.0, 1.0);
-    final mouthApertureDelta =
-        (mouthAperture - base.restingMouthAperture).clamp(-1.0, 1.0);
-    final proximityLeanDelta =
-        (faceWidthRatio - base.restingFaceWidthRatio).clamp(-0.5, 0.5);
+    final double smileDelta =
+        (smileProb - base.restingSmileProb).clamp(-1.0, 1.0).toDouble();
+    final double browTensionDelta =
+        (browTensionIndex - baselineBrowTension).clamp(-1.0, 1.0).toDouble();
+    final double eyeOpenDelta =
+        (avgEyeOpen - base.restingEyeOpenAvg).clamp(-1.0, 1.0).toDouble();
+    final double mouthApertureDelta =
+        (mouthAperture - base.restingMouthAperture).clamp(-1.0, 1.0).toDouble();
+    final double proximityLeanDelta =
+        (faceWidthRatio - base.restingFaceWidthRatio)
+            .clamp(-0.5, 0.5)
+            .toDouble();
 
     // Baseline-adjusted blink transition detection
-    final blinkCloseThreshold =
-        (base.restingEyeOpenAvg * 0.35).clamp(0.15, 0.35);
-    final blinkOpenThreshold =
-        (base.restingEyeOpenAvg * 0.72).clamp(0.45, 0.75);
+    final double blinkCloseThreshold =
+        (base.restingEyeOpenAvg * 0.35).clamp(0.15, 0.35).toDouble();
+    final double blinkOpenThreshold =
+        (base.restingEyeOpenAvg * 0.72).clamp(0.45, 0.75).toDouble();
     if (_wasEyeOpen && avgEyeOpen < blinkCloseThreshold) {
       _blinkCount += 1;
       _wasEyeOpen = false;
@@ -1093,7 +1131,8 @@ class FacialTelemetryEngine {
     // Baseline-adjusted Stone-Faced No-Laugh Break Detector:
     // Protects resting smilers by requiring a sustained surge above personal baseline.
     if (_stoneFacedMode) {
-      final laughThreshold = (base.restingSmileProb + 0.45).clamp(0.65, 0.92);
+      final double laughThreshold =
+          (base.restingSmileProb + 0.45).clamp(0.65, 0.92).toDouble();
       if (smileProb > laughThreshold) {
         _consecutiveLaughFrames += 1;
         if (_consecutiveLaughFrames >= 2 && !_laughBreakDetected) {
@@ -1180,26 +1219,31 @@ class FacialTelemetryEngine {
         cueTag = (frameSmileDelta >= 0 && sample.smileDelta >= 0)
             ? 'smile_burst'
             : 'expression_drop';
-        intensity =
-            math.max(frameSmileDelta.abs(), sample.smileDelta.abs()).clamp(0.0, 1.0);
+        intensity = math
+            .max(frameSmileDelta.abs(), sample.smileDelta.abs())
+            .clamp(0.0, 1.0)
+            .toDouble();
       } else if (frameBrowDelta >= 0.20 ||
           sample.browTensionDelta.abs() >= 0.26) {
         cueTag = 'brow_tension_spike';
         intensity =
             (math.max(frameBrowDelta, sample.browTensionDelta.abs()) * 2.2)
-                .clamp(0.0, 1.0);
+                .clamp(0.0, 1.0)
+                .toDouble();
       } else if (frameMouthDelta >= 0.16 || sample.mouthApertureDelta >= 0.24) {
         cueTag = 'vocal_crescendo_jaw';
         intensity =
             (math.max(frameMouthDelta, sample.mouthApertureDelta) * 2.5)
-                .clamp(0.0, 1.0);
+                .clamp(0.0, 1.0)
+                .toDouble();
       } else if (headTurnDelta >= 14.0) {
         cueTag = 'dramatic_head_pivot';
-        intensity = (headTurnDelta / 30.0).clamp(0.0, 1.0);
+        intensity = (headTurnDelta / 30.0).clamp(0.0, 1.0).toDouble();
       } else if (leanDelta >= 0.055 || sample.proximityLeanDelta >= 0.08) {
         cueTag = 'camera_lean_in';
         intensity = (math.max(leanDelta, sample.proximityLeanDelta) * 7.5)
-            .clamp(0.0, 1.0);
+            .clamp(0.0, 1.0)
+            .toDouble();
       }
 
       if (cueTag != null) {
@@ -1249,12 +1293,12 @@ class FacialTelemetryEngine {
     }
 
     if (pairs == 0) return 0.32;
-    return (sumNormalizedGap / pairs).clamp(0.10, 0.75);
+    return (sumNormalizedGap / pairs).clamp(0.10, 0.75).toDouble();
   }
 
   double _browGapToTensionIndex(double browGapRatio) {
     // Tight/furrowed brow yields ~0.16..0.22; raised/relaxed brow ~0.34..0.46
-    return (1.0 - ((browGapRatio - 0.14) / 0.34)).clamp(0.0, 1.0);
+    return (1.0 - ((browGapRatio - 0.14) / 0.34)).clamp(0.0, 1.0).toDouble();
   }
 
   double _computeMouthAperture(Face face, double iod) {
@@ -1266,7 +1310,7 @@ class FacialTelemetryEngine {
     final upperMid = upper[upper.length ~/ 2];
     final lowerMid = lower[lower.length ~/ 2];
     final dy = (lowerMid.y - upperMid.y).abs().toDouble();
-    return (dy / (iod * 0.65)).clamp(0.0, 1.0);
+    return (dy / (iod * 0.65)).clamp(0.0, 1.0).toDouble();
   }
 
   double _meanY(List<math.Point<int>> pts) {

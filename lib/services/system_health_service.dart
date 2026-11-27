@@ -116,7 +116,7 @@ class SystemHealthService extends ChangeNotifier {
 
   int get healthPercent {
     final rawTotal = _checks.fold<int>(0, (sum, item) => sum + item.score);
-    return rawTotal.clamp(0, 100);
+    return rawTotal.clamp(0, 100).toInt();
   }
 
   /// Green (100%), Yellow/Amber (75-99%), Red (<75%).

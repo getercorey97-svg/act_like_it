@@ -544,15 +544,16 @@ test('Gameplay Video Audit Upgrades: UI Collision Resolution, Universal Multi-Pr
   assert.ok(lobbyDart.includes('LocalCastRosterBottomSheet.show'));
   assert.ok(profileDart.includes('LocalCastRosterBottomSheet.show'));
 
-  // 3. Elite Multimodal AI Acting Assessment System (Gemini 2.5 Pro / 3.8 Flash Cascade + Anti-Hallucination Grounding + 5 Pillars)
+  // 3. Elite Multimodal AI Acting Assessment System (Nov/Dec 2026 Direct v1beta REST Cascade + Anti-Hallucination Grounding + 5 Pillars)
   const offlineManagerDart = fs.readFileSync('lib/offline_manager.dart', 'utf8');
   const lobbyRealtimeDart = fs.readFileSync('lib/ui/lobby_models_and_realtime.dart', 'utf8');
-  assert.ok(judgingDart.includes("kPrimaryGeminiModel = 'gemini-2.5-pro'"));
-  assert.ok(judgingDart.includes("'gemini-3.8-flash'"));
+  assert.ok(judgingDart.includes("kPrimaryGeminiModel = 'gemini-3.8-flash'"));
+  assert.ok(judgingDart.includes("'gemini-3.6-flash'"));
+  assert.ok(judgingDart.includes("'gemini-3.5-flash-lite'"));
   assert.ok(judgingDart.includes("'gemini-2.5-flash'"));
-  assert.ok(judgingDart.includes("'gemini-flash-latest'"));
+  assert.ok(judgingDart.includes('callGeminiV1BetaRest('));
   assert.ok(judgingDart.includes('sanitizeAndGround('));
-  assert.ok(offlineManagerDart.includes('TriModalJudgingEngine.kGeminiModelCascade'));
+  assert.ok(offlineManagerDart.includes('TriModalJudgingEngine.callGeminiV1BetaRest('));
   assert.ok(offlineManagerDart.includes('.sanitizeAndGround('));
   assert.ok(lobbyRealtimeDart.includes('_ensurePersistentDeviceUuid()'));
   assert.ok(judgingDart.includes('Facial Kinesiology'));

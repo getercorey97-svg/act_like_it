@@ -126,8 +126,8 @@ class StoryStateManager extends ChangeNotifier {
     final now = DateTime.now().toUtc();
     final nextMidnight = DateTime.utc(now.year, now.month, now.day + 1);
     final diff = nextMidnight.difference(now);
-    final hours = diff.inHours.clamp(0, 23).toString().padLeft(2, '0');
-    final mins = (diff.inMinutes % 60).clamp(0, 59).toString().padLeft(2, '0');
+    final hours = diff.inHours.clamp(0, 23).toInt().toString().padLeft(2, '0');
+    final mins = (diff.inMinutes % 60).clamp(0, 59).toInt().toString().padLeft(2, '0');
     return '${hours}h ${mins}m';
   }
 
@@ -179,7 +179,7 @@ class StoryStateManager extends ChangeNotifier {
     required double finalScore,
   }) async {
     await ensureLoaded();
-    final safeScore = finalScore.isFinite ? finalScore.clamp(0.0, 100.0) : 72.0;
+    final double safeScore = finalScore.isFinite ? finalScore.clamp(0.0, 100.0).toDouble() : 72.0;
 
     final discovered = <String>{..._state.discoveredEpisodeIds, episode.id};
     final completed = <String>{..._state.completedEpisodeIds};
@@ -321,9 +321,9 @@ class StoryStateManager extends ChangeNotifier {
       currentAct: target.actNumber,
       currentEpisodeId: target.id,
       discoveredEpisodeIds: discovered.toList(growable: false),
-      indieCred: (_state.indieCred + option.indieCredDelta).clamp(0, 999),
-      tabloidHeat: (_state.tabloidHeat + option.tabloidHeatDelta).clamp(0, 999),
-      rivalHeat: (_state.rivalHeat + option.rivalHeatDelta).clamp(0, 999),
+      indieCred: (_state.indieCred + option.indieCredDelta).clamp(0, 999).toInt(),
+      tabloidHeat: (_state.tabloidHeat + option.tabloidHeatDelta).clamp(0, 999).toInt(),
+      rivalHeat: (_state.rivalHeat + option.rivalHeatDelta).clamp(0, 999).toInt(),
       careerBoxOfficeDollars:
           _state.careerBoxOfficeDollars + option.boxOfficeDeltaDollars,
       updatedAt: DateTime.now().toUtc(),

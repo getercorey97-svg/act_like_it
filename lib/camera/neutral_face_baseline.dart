@@ -56,7 +56,7 @@ class NeutralFaceBaseline {
   }
 
   double get restingEyeOpenAvg =>
-      ((restingLeftEyeOpen + restingRightEyeOpen) * 0.5).clamp(0.2, 1.0);
+      ((restingLeftEyeOpen + restingRightEyeOpen) * 0.5).clamp(0.2, 1.0).toDouble();
 
   String get formattedCalibratedDate {
     if (calibratedAtIso.isEmpty) return 'Not Calibrated';
@@ -76,7 +76,7 @@ class NeutralFaceBaseline {
         'Nov',
         'Dec',
       ];
-      final m = months[(dt.month - 1).clamp(0, 11)];
+      final m = months[(dt.month - 1).clamp(0, 11).toInt()];
       return '$m ${dt.day}, ${dt.year}';
     } catch (_) {
       return 'Calibrated';
@@ -87,15 +87,15 @@ class NeutralFaceBaseline {
     double r3(double v) => double.parse(v.toStringAsFixed(3));
     double r1(double v) => double.parse(v.toStringAsFixed(1));
     return <String, dynamic>{
-      'restingSmileProb': r3(restingSmileProb.clamp(0.0, 1.0)),
-      'restingLeftEyeOpen': r3(restingLeftEyeOpen.clamp(0.0, 1.0)),
-      'restingRightEyeOpen': r3(restingRightEyeOpen.clamp(0.0, 1.0)),
-      'restingBrowGap': r3(restingBrowGap.clamp(0.0, 1.0)),
-      'restingMouthAperture': r3(restingMouthAperture.clamp(0.0, 1.0)),
-      'restingHeadPitch': r1(restingHeadPitch.clamp(-45.0, 45.0)),
-      'restingHeadYaw': r1(restingHeadYaw.clamp(-45.0, 45.0)),
-      'restingHeadRoll': r1(restingHeadRoll.clamp(-45.0, 45.0)),
-      'restingFaceWidthRatio': r3(restingFaceWidthRatio.clamp(0.05, 1.0)),
+      'restingSmileProb': r3(restingSmileProb.clamp(0.0, 1.0).toDouble()),
+      'restingLeftEyeOpen': r3(restingLeftEyeOpen.clamp(0.0, 1.0).toDouble()),
+      'restingRightEyeOpen': r3(restingRightEyeOpen.clamp(0.0, 1.0).toDouble()),
+      'restingBrowGap': r3(restingBrowGap.clamp(0.0, 1.0).toDouble()),
+      'restingMouthAperture': r3(restingMouthAperture.clamp(0.0, 1.0).toDouble()),
+      'restingHeadPitch': r1(restingHeadPitch.clamp(-45.0, 45.0).toDouble()),
+      'restingHeadYaw': r1(restingHeadYaw.clamp(-45.0, 45.0).toDouble()),
+      'restingHeadRoll': r1(restingHeadRoll.clamp(-45.0, 45.0).toDouble()),
+      'restingFaceWidthRatio': r3(restingFaceWidthRatio.clamp(0.05, 1.0).toDouble()),
       'calibratedAtIso': calibratedAtIso,
       'sampleCount': sampleCount,
       'isCustomCalibrated': isCustomCalibrated,
@@ -110,16 +110,16 @@ class NeutralFaceBaseline {
     }
 
     return NeutralFaceBaseline(
-      restingSmileProb: numOr('restingSmileProb', 0.08).clamp(0.0, 1.0),
-      restingLeftEyeOpen: numOr('restingLeftEyeOpen', 0.90).clamp(0.0, 1.0),
-      restingRightEyeOpen: numOr('restingRightEyeOpen', 0.90).clamp(0.0, 1.0),
-      restingBrowGap: numOr('restingBrowGap', 0.32).clamp(0.0, 1.0),
-      restingMouthAperture: numOr('restingMouthAperture', 0.04).clamp(0.0, 1.0),
-      restingHeadPitch: numOr('restingHeadPitch', 0.0).clamp(-45.0, 45.0),
-      restingHeadYaw: numOr('restingHeadYaw', 0.0).clamp(-45.0, 45.0),
-      restingHeadRoll: numOr('restingHeadRoll', 0.0).clamp(-45.0, 45.0),
+      restingSmileProb: numOr('restingSmileProb', 0.08).clamp(0.0, 1.0).toDouble(),
+      restingLeftEyeOpen: numOr('restingLeftEyeOpen', 0.90).clamp(0.0, 1.0).toDouble(),
+      restingRightEyeOpen: numOr('restingRightEyeOpen', 0.90).clamp(0.0, 1.0).toDouble(),
+      restingBrowGap: numOr('restingBrowGap', 0.32).clamp(0.0, 1.0).toDouble(),
+      restingMouthAperture: numOr('restingMouthAperture', 0.04).clamp(0.0, 1.0).toDouble(),
+      restingHeadPitch: numOr('restingHeadPitch', 0.0).clamp(-45.0, 45.0).toDouble(),
+      restingHeadYaw: numOr('restingHeadYaw', 0.0).clamp(-45.0, 45.0).toDouble(),
+      restingHeadRoll: numOr('restingHeadRoll', 0.0).clamp(-45.0, 45.0).toDouble(),
       restingFaceWidthRatio:
-          numOr('restingFaceWidthRatio', 0.42).clamp(0.05, 1.0),
+          numOr('restingFaceWidthRatio', 0.42).clamp(0.05, 1.0).toDouble(),
       calibratedAtIso: (json['calibratedAtIso'] ?? '').toString(),
       sampleCount: (json['sampleCount'] as num?)?.toInt() ?? 0,
       isCustomCalibrated: json['isCustomCalibrated'] == true ||

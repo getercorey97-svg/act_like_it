@@ -79,54 +79,54 @@ const List<InstructionStorySlide> kInstructionStorySlides = [
     badgeLabel: 'MODE 01 · SOLO & MULTIPLAYER CORE LOOP',
     title: 'Core Soundstage & Tri-Modal Judging',
     subtitle:
-        'Step onto the 35mm soundstage, study your script during the 10-second Pre-Roll, deliver a 30-second performance, and get scored by AI + Peers + Crowd.',
+        'Step onto the 35mm soundstage, calibrate your 5-second Neutral Face Baseline, deliver a 30-second take, and get scored by our 100% AI Director (or blend 50/35/15 Tri-Modal).',
     heroIcon: Icons.movie_filter_rounded,
     neonAccent: Color(0xFFF59E0B),
     points: [
       InstructionHighlightPoint(
         icon: Icons.timer_outlined,
-        heading: '10-Second Pre-Roll Slate & 30-Second Take',
+        heading: '10s Pre-Roll Slate, 5s Baseline & 30s Take',
         detail:
-            'Camera & Mic permissions lock in before countdown starts. Read your Character, Emotional Target, and Director Cue while 80% of your viewfinder stays clear, or tap "SKIP & ROLL NOW".',
-      ),
-      InstructionHighlightPoint(
-        icon: Icons.bolt_rounded,
-        heading: '15-Second Director Curveball (+5.0 Bonus)',
-        detail:
-            'At 00:15, a high-contrast gold megaphone directive flashes across the top of the lens. Pivot your vocal delivery and emotion immediately to claim +5.0 Twist Bonus points.',
+            'Calibrate your 5-Second Neutral Face Baseline in the Dressing Room so resting expressions are never misjudged. Study your script during Pre-Roll, then nail the 15s Director Curveball (+5.0 Bonus) — Academy Winner threshold is 85.0+.',
       ),
       InstructionHighlightPoint(
         icon: Icons.equalizer_rounded,
-        heading: 'Normalized Tri-Modal Verdict (Always 100%)',
+        heading: '100% AI Director Default (Dynamic 50/35/15 Normalization)',
         detail:
-            'Default blend: 45% Gemini 2.5 Flash AI Telemetrics (Facial + Vocal dB + Cue Fidelity) + 35% Live Peer Cast Sliders + 20% Social Crowd Hype.',
+            'Every Call Sheet defaults to 100% Standalone AI Director (3-Judge Virtual Academy Panel: Casting Director 40%, Method Coach 35%, Box Office Exec 25%). Toggle Peer (35) or Social (15) ON and active weights dynamically normalize to 100%.',
+      ),
+      InstructionHighlightPoint(
+        icon: Icons.auto_stories_rounded,
+        heading: 'Solo Quick Play (2 Free/Day) & 35-Episode Story Mode',
+        detail:
+            'Roll instant Solo takes via 1-Tap Quick Play (2 Free daily takes, then 1 AI Token) or climb 5 branching Acts in "HOLLYWOOD RISE — SEASON 1" (35 episodes, Episodes 1–2 Free, 1 AI Token/ep, VIP & Founder Unlimited).',
       ),
     ],
     rulesTable: [
       ModeRulebookTableRow(
-        phaseOrMetric: 'Pre-Roll Slate (10s)',
-        mechanicsAndCue: 'Study character, script & emotional target',
-        multiplierOrWeight: 'Camera Ready',
+        phaseOrMetric: 'AI Director (Default)',
+        mechanicsAndCue: '3-Judge Virtual Panel · 4-Channel Facial/Audio Fusion',
+        multiplierOrWeight: '100% (50 Base)',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'AI Telemetrics',
-        mechanicsAndCue: 'Facial micro-expression + Vocal dB + Pace',
-        multiplierOrWeight: '45% Weight',
+        phaseOrMetric: 'Optional Peer Judging',
+        mechanicsAndCue: '1–10 Star Cast Sliders (dynamically re-weighted)',
+        multiplierOrWeight: '35 Base Weight',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Live Peer Judging',
-        mechanicsAndCue: '1–10 Star Cast Sliders during video replay',
-        multiplierOrWeight: '35% Weight',
-      ),
-      ModeRulebookTableRow(
-        phaseOrMetric: 'Social Crowd Hype',
+        phaseOrMetric: 'Optional Social Hype',
         mechanicsAndCue: 'Golden Roses, Ovations & Cutting Room Stars',
-        multiplierOrWeight: '20% Weight',
+        multiplierOrWeight: '15 Base Weight',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: '15s Director Curveball',
-        mechanicsAndCue: 'Mid-scene emotional/genre pivot at 00:15',
-        multiplierOrWeight: '+5.0 Bonus Pts',
+        phaseOrMetric: 'Academy Winner / Twist',
+        mechanicsAndCue: 'Win at 85.0+ · 15s Curveball (+5.0) · 5s Baseline',
+        multiplierOrWeight: '85.0+ Win / +5.0',
+      ),
+      ModeRulebookTableRow(
+        phaseOrMetric: 'Quick Play & Story Mode',
+        mechanicsAndCue: '2 Free Quick Plays/day · 35-Ep Hollywood Rise',
+        multiplierOrWeight: '100% AI Judged',
       ),
     ],
     interactiveTip:

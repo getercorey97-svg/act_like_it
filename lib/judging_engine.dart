@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:google_generative_ai/google_generative_ai.dart';
+import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -72,6 +72,54 @@ Map<String, dynamic> _parseGeminiJsonInIsolate(String raw) {
   throw const FormatException('Gemini response was not a JSON object.');
 }
 
+/// Top-level isolate helper that parses a raw Gemini `v1beta` REST response body.
+/// Explicitly skips any reasoning/thinking parts where `part['thought'] == true`,
+/// concatenates remaining `part['text']` segments, strips Markdown code fences,
+/// and decodes the JSON verdict object off the UI thread.
+Map<String, dynamic> _parseGeminiRestEnvelopeInIsolate(String responseBody) {
+  final envelope = jsonDecode(responseBody);
+  if (envelope is! Map) {
+    throw const FormatException('Gemini v1beta envelope was not a JSON object.');
+  }
+  final candidates = envelope['candidates'];
+  if (candidates is! List || candidates.isEmpty) {
+    throw const FormatException('Gemini v1beta response contained no candidates.');
+  }
+  final firstCandidate = candidates.first;
+  if (firstCandidate is! Map) {
+    throw const FormatException('Gemini candidate entry was malformed.');
+  }
+  final content = firstCandidate['content'];
+  if (content is! Map) {
+    throw const FormatException('Gemini candidate contained no content object.');
+  }
+  final parts = content['parts'];
+  if (parts is! List || parts.isEmpty) {
+    throw const FormatException('Gemini content contained no parts.');
+  }
+
+  final buffer = StringBuffer();
+  for (final dynamic rawPart in parts) {
+    if (rawPart is! Map) continue;
+    // CRITICAL Gemini 3.x Thinking Model Guard:
+    // Explicitly skip internal chain-of-thought parts so only final JSON text is parsed.
+    if (rawPart['thought'] == true) continue;
+    final text = rawPart['text'];
+    if (text is String && text.trim().isNotEmpty) {
+      if (buffer.isNotEmpty) buffer.write('\n');
+      buffer.write(text);
+    }
+  }
+
+  final joined = buffer.toString().trim();
+  if (joined.isEmpty) {
+    throw const FormatException(
+      'Gemini v1beta candidate parts contained no non-thought text.',
+    );
+  }
+  return _parseGeminiJsonInIsolate(joined);
+}
+
 class FacialMicroExpressionTelemetry {
   final int timestampMs;
   final String microExpression;
@@ -94,7 +142,7 @@ class FacialMicroExpressionTelemetry {
               json['detected_expression'] ??
               'Focused brow furrow & ocular lock')
           .toString(),
-      intensity: rawIntensity.clamp(0.0, 1.0),
+      intensity: rawIntensity.clamp(0.0, 1.0).toDouble(),
       impactOnScore: (json['impact_on_score'] ??
               'Verified emotional commitment on key dramatic beat')
           .toString(),
@@ -584,45 +632,45 @@ class AiTelemetricsReport {
       }
     }
 
-    double fk = facialKinesiologyScore.clamp(0.0, 100.0);
-    double of = ocularFidelityScore.clamp(0.0, 100.0);
-    double vp = vocalProsodyScore.clamp(0.0, 100.0);
-    double st = somaticTensionScore.clamp(0.0, 100.0);
-    double ca = curveballAdaptationScore.clamp(0.0, 100.0);
+    double fk = facialKinesiologyScore.clamp(0.0, 100.0).toDouble();
+    double of = ocularFidelityScore.clamp(0.0, 100.0).toDouble();
+    double vp = vocalProsodyScore.clamp(0.0, 100.0).toDouble();
+    double st = somaticTensionScore.clamp(0.0, 100.0).toDouble();
+    double ca = curveballAdaptationScore.clamp(0.0, 100.0).toDouble();
 
     if (isHardwareSilenceOrAborted) {
-      fk = fk.clamp(18.0, 48.0);
-      of = of.clamp(18.0, 48.0);
-      vp = vp.clamp(15.0, 44.0);
-      st = st.clamp(18.0, 48.0);
-      ca = ca.clamp(18.0, 46.0);
+      fk = fk.clamp(18.0, 48.0).toDouble();
+      of = of.clamp(18.0, 48.0).toDouble();
+      vp = vp.clamp(15.0, 44.0).toDouble();
+      st = st.clamp(18.0, 48.0).toDouble();
+      ca = ca.clamp(18.0, 46.0).toDouble();
     }
 
     if (isAntiFakeVideoTriggered) {
-      fk = fk.clamp(12.0, 35.0);
-      of = of.clamp(12.0, 35.0);
-      st = st.clamp(16.0, 38.0);
+      fk = fk.clamp(12.0, 35.0).toDouble();
+      of = of.clamp(12.0, 35.0).toDouble();
+      st = st.clamp(16.0, 38.0).toDouble();
     }
 
     if (isAntiCheeseSilenceTriggered) {
-      ca = ca.clamp(10.0, 25.0);
-      vp = vp.clamp(10.0, 25.0);
+      ca = ca.clamp(10.0, 25.0).toDouble();
+      vp = vp.clamp(10.0, 25.0).toDouble();
     }
 
-    final groundedFivePillarMean = isVoiceOnlyRadioDrama
-        ? ((ca * 0.40) + (vp * 0.30) + (st * 0.30)).clamp(0.0, 100.0)
-        : ((fk + of + vp + st + ca) / 5.0).clamp(0.0, 100.0);
-    final rawComposite = compositeAiScore.clamp(0.0, 100.0);
+    final double groundedFivePillarMean = isVoiceOnlyRadioDrama
+        ? ((ca * 0.40) + (vp * 0.30) + (st * 0.30)).clamp(0.0, 100.0).toDouble()
+        : ((fk + of + vp + st + ca) / 5.0).clamp(0.0, 100.0).toDouble();
+    final double rawComposite = compositeAiScore.clamp(0.0, 100.0).toDouble();
     double groundedComposite = isHardwareSilenceOrAborted
-        ? groundedFivePillarMean.clamp(20.0, 48.5)
+        ? groundedFivePillarMean.clamp(20.0, 48.5).toDouble()
         : ((rawComposite - groundedFivePillarMean).abs() > 12.0
             ? groundedFivePillarMean
             : rawComposite);
     if (isAntiFakeVideoTriggered) {
-      groundedComposite = groundedComposite.clamp(15.0, 42.0);
+      groundedComposite = groundedComposite.clamp(15.0, 42.0).toDouble();
     }
     if (isAntiCheeseSilenceTriggered) {
-      groundedComposite = groundedComposite.clamp(12.0, 38.0);
+      groundedComposite = groundedComposite.clamp(12.0, 38.0).toDouble();
     }
 
     final groundedTier = groundedComposite >= 90.0
@@ -636,9 +684,9 @@ class AiTelemetricsReport {
     final groundedFacialEvents = facialMicroExpressions
         .map(
           (e) => FacialMicroExpressionTelemetry(
-            timestampMs: e.timestampMs.clamp(200, safeMaxMs),
+            timestampMs: e.timestampMs.clamp(200, safeMaxMs).toInt(),
             microExpression: e.microExpression,
-            intensity: e.intensity.clamp(0.0, 1.0),
+            intensity: e.intensity.clamp(0.0, 1.0).toDouble(),
             impactOnScore: e.impactOnScore,
           ),
         )
@@ -647,9 +695,9 @@ class AiTelemetricsReport {
     final groundedVocalEvents = vocalProsodyShifts
         .map(
           (e) => VocalProsodyShiftTelemetry(
-            timestampMs: e.timestampMs.clamp(250, safeMaxMs),
+            timestampMs: e.timestampMs.clamp(250, safeMaxMs).toInt(),
             prosodyShift: e.prosodyShift,
-            decibelLevelDb: e.decibelLevelDb.clamp(-60.0, 6.0),
+            decibelLevelDb: e.decibelLevelDb.clamp(-60.0, 6.0).toDouble(),
             impactOnScore: e.impactOnScore,
           ),
         )
@@ -663,18 +711,17 @@ class AiTelemetricsReport {
         final mins = int.tryParse(match.group(1)!) ?? 0;
         final secs = int.tryParse(match.group(2)!) ?? 0;
         final ms = int.tryParse(match.group(3)!) ?? 0;
-        final totalMs = ((mins * 60000) + (secs * 1000) + ms).clamp(
-          200,
-          safeMaxMs,
-        );
+        final int totalMs = ((mins * 60000) + (secs * 1000) + ms)
+            .clamp(200, safeMaxMs)
+            .toInt();
         normalizedStamps.add(formatMillisecondTimestamp(totalMs));
       }
     }
     while (normalizedStamps.length < 3) {
       final fallbackOffsets = <int>[
-        (safeMaxMs * 0.18).round().clamp(200, safeMaxMs),
-        15420.clamp(200, safeMaxMs),
-        (safeMaxMs * 0.82).round().clamp(200, safeMaxMs),
+        (safeMaxMs * 0.18).round().clamp(200, safeMaxMs).toInt(),
+        15420.clamp(200, safeMaxMs).toInt(),
+        (safeMaxMs * 0.82).round().clamp(200, safeMaxMs).toInt(),
       ];
       normalizedStamps.add(
         formatMillisecondTimestamp(fallbackOffsets[normalizedStamps.length]),
@@ -704,8 +751,10 @@ class AiTelemetricsReport {
 
     final groundedPanel = virtualPanel.map((j) {
       double capped = j.score;
-      if (isAntiFakeVideoTriggered) capped = capped.clamp(14.0, 42.0);
-      if (isAntiCheeseSilenceTriggered) capped = capped.clamp(12.0, 38.0);
+      if (isAntiFakeVideoTriggered) capped = capped.clamp(14.0, 42.0).toDouble();
+      if (isAntiCheeseSilenceTriggered) {
+        capped = capped.clamp(12.0, 38.0).toDouble();
+      }
       return VirtualAcademyJudgeVerdict(
         role: j.role,
         weightPercent: j.weightPercent,
@@ -741,24 +790,121 @@ class AiTelemetricsReport {
 
 class TriModalJudgingEngine extends ChangeNotifier {
   static const String storageBucket = 'performance-loops';
-  static const String kPrimaryGeminiModel = 'gemini-2.5-pro';
-  // Post-Dec 1, 2026 Resilient Gemini Model Fallback Order
+  static const String kPrimaryGeminiModel = 'gemini-3.8-flash';
+  static const String kGeminiV1BetaEndpointBase =
+      'https://generativelanguage.googleapis.com/v1beta/models';
+  // Locked Nov/Dec 2026 Resilient Gemini Model Fallback Router
   static const List<String> kGeminiModelFallbackOrder = <String>[
     'gemini-3.8-flash',
+    'gemini-3.6-flash',
     'gemini-3.5-flash-lite',
-    'gemini-2.5-flash-lite',
     'gemini-2.5-flash',
   ];
-  static const List<String> kGeminiModelCascade = <String>[
-    'gemini-3.8-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-2.5-flash-lite',
-    'gemini-2.5-flash',
-    'gemini-2.5-pro',
-    'gemini-4-hydrogen',
-    'gemini-3.1-flash-lite',
-    'gemini-flash-latest',
-  ];
+  static const List<String> kGeminiModelCascade = kGeminiModelFallbackOrder;
+
+  /// Direct `v1beta` REST transport for Gemini 3.x / 2.5 Flash multimodal judging.
+  /// Sends `x-goog-api-key` header (never logged), supports `systemInstruction`,
+  /// inline JPEG keyframes + compressed take audio (`inlineData`), forces
+  /// `responseMimeType: 'application/json'`, parses the response off-thread via
+  /// `compute()` while explicitly skipping `part['thought'] == true`, and steps
+  /// cleanly across `kGeminiModelFallbackOrder` on 404/429/5xx or timeout.
+  static Future<Map<String, dynamic>> callGeminiV1BetaRest({
+    required String apiKey,
+    required String promptText,
+    String? systemInstruction,
+    List<({String mimeType, Uint8List bytes})> inlineMedia =
+        const <({String mimeType, Uint8List bytes})>[],
+    double temperature = 0.35,
+    Duration timeout = const Duration(seconds: 22),
+    List<String> modelOrder = kGeminiModelFallbackOrder,
+  }) async {
+    final trimmedKey = apiKey.trim();
+    if (trimmedKey.isEmpty) {
+      throw Exception('Runtime GEMINI_API_KEY is empty.');
+    }
+
+    final requestParts = <Map<String, dynamic>>[
+      <String, dynamic>{'text': promptText},
+    ];
+    for (final media in inlineMedia) {
+      if (media.bytes.isEmpty) continue;
+      requestParts.add(<String, dynamic>{
+        'inlineData': <String, dynamic>{
+          'mimeType': media.mimeType,
+          'data': base64Encode(media.bytes),
+        },
+      });
+    }
+
+    final payloadMap = <String, dynamic>{
+      if (systemInstruction != null && systemInstruction.trim().isNotEmpty)
+        'systemInstruction': <String, dynamic>{
+          'parts': <Map<String, dynamic>>[
+            <String, dynamic>{'text': systemInstruction},
+          ],
+        },
+      'contents': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'role': 'user',
+          'parts': requestParts,
+        },
+      ],
+      'generationConfig': <String, dynamic>{
+        'responseMimeType': 'application/json',
+        'temperature': temperature,
+      },
+    };
+    final encodedBody = jsonEncode(payloadMap);
+
+    Object? lastError;
+    for (final candidateModel in modelOrder) {
+      try {
+        final uri = Uri.parse(
+          '$kGeminiV1BetaEndpointBase/$candidateModel:generateContent',
+        );
+        final response = await http
+            .post(
+              uri,
+              headers: <String, String>{
+                'Content-Type': 'application/json; charset=utf-8',
+                'x-goog-api-key': trimmedKey,
+              },
+              body: encodedBody,
+            )
+            .timeout(timeout);
+
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          Map<String, dynamic> parsed;
+          try {
+            parsed = await compute(
+              _parseGeminiRestEnvelopeInIsolate,
+              response.body,
+            );
+          } catch (_) {
+            parsed = _parseGeminiRestEnvelopeInIsolate(response.body);
+          }
+          if (parsed.isNotEmpty) {
+            return parsed;
+          }
+          lastError = FormatException(
+            'Gemini model $candidateModel returned empty JSON payload.',
+          );
+          continue;
+        }
+
+        // Automatically cascade to next model on 404, 429, 5xx, or model-scoped errors
+        lastError = Exception(
+          'Gemini model $candidateModel HTTP ${response.statusCode}',
+        );
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    throw lastError ??
+        Exception('All Gemini v1beta model candidates failed to return JSON.');
+  }
+
   static final RegExp _uuidRegex = RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
   );
@@ -796,7 +942,8 @@ class TriModalJudgingEngine extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       calibrationStrictnessDelta =
           (prefs.getDouble(_kCalibrationDeltaPrefsKey) ?? 0.0)
-              .clamp(-5.0, 5.0);
+              .clamp(-5.0, 5.0)
+              .toDouble();
     } catch (_) {}
     return calibrationStrictnessDelta;
   }
@@ -807,13 +954,13 @@ class TriModalJudgingEngine extends ChangeNotifier {
     await loadCalibrationStrictnessDelta();
     if (ratingLabel.contains('Too Lenient')) {
       calibrationStrictnessDelta =
-          (calibrationStrictnessDelta - 1.25).clamp(-5.0, 5.0);
+          (calibrationStrictnessDelta - 1.25).clamp(-5.0, 5.0).toDouble();
     } else if (ratingLabel.contains('Too Harsh')) {
       calibrationStrictnessDelta =
-          (calibrationStrictnessDelta + 1.25).clamp(-5.0, 5.0);
+          (calibrationStrictnessDelta + 1.25).clamp(-5.0, 5.0).toDouble();
     } else {
       calibrationStrictnessDelta =
-          (calibrationStrictnessDelta * 0.85).clamp(-5.0, 5.0);
+          (calibrationStrictnessDelta * 0.85).clamp(-5.0, 5.0).toDouble();
     }
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -901,11 +1048,14 @@ class TriModalJudgingEngine extends ChangeNotifier {
     final facial = _aiReport?.facialExpressionScore ?? 86.0;
     final vocal = _aiReport?.vocalCadenceScore ?? 85.0;
     final cue = _aiReport?.directorCueFidelity ?? 86.0;
-    final criticScore = ((cue * 0.65) + (facial * 0.35)).clamp(55.0, 99.0);
-    final stuntScore =
+    final double criticScore =
+        ((cue * 0.65) + (facial * 0.35)).clamp(55.0, 99.0).toDouble();
+    final double stuntScore =
         ((vocal * 0.65) + (_improvBonus > 0 ? 95.0 : 78.0) * 0.35)
-            .clamp(55.0, 99.0);
-    final divaScore = ((facial * 0.70) + (vocal * 0.30)).clamp(55.0, 99.0);
+            .clamp(55.0, 99.0)
+            .toDouble();
+    final double divaScore =
+        ((facial * 0.70) + (vocal * 0.30)).clamp(55.0, 99.0).toDouble();
     return [
       (
         name: 'The Veteran Film Critic',
@@ -944,29 +1094,32 @@ class TriModalJudgingEngine extends ChangeNotifier {
       (
         pillar: '1. Deadpan Commitment (No-Break / No-Smirk)',
         pointsOutOf20: (_characterBrokenPenalty ? (f - 4.5) : (f + 1.2))
-            .clamp(8.0, 20.0),
+            .clamp(8.0, 20.0)
+            .toDouble(),
         note: _characterBrokenPenalty
             ? 'Caught a smirk mid-dare (-15 pt hazard)'
             : 'Zero character breaks under live pressure',
       ),
       (
         pillar: '2. Opening Line & 15s Escalation Execution',
-        pointsOutOf20: (c + (_improvBonus > 0 ? 1.5 : 0.4)).clamp(10.0, 20.0),
+        pointsOutOf20:
+            (c + (_improvBonus > 0 ? 1.5 : 0.4)).clamp(10.0, 20.0).toDouble(),
         note: 'Delivered the classified opening line & 15s double-tap twist',
       ),
       (
         pillar: '3. Live Room / Bystander Reaction',
-        pointsOutOf20: ((peerScore / 5.0) + 0.8).clamp(10.0, 20.0),
+        pointsOutOf20: ((peerScore / 5.0) + 0.8).clamp(10.0, 20.0).toDouble(),
         note: 'Authentic room acoustics & unscripted bystander energy',
       ),
       (
         pillar: '4. Improvisational Recovery',
-        pointsOutOf20: ((c + v) / 2.0 + 0.9).clamp(10.0, 20.0),
+        pointsOutOf20:
+            ((c + v) / 2.0 + 0.9).clamp(10.0, 20.0).toDouble(),
         note: 'Pivoted cleanly off real-world interruptions',
       ),
       (
         pillar: '5. Vocal & Physical Confidence',
-        pointsOutOf20: (v + 1.0).clamp(10.0, 20.0),
+        pointsOutOf20: (v + 1.0).clamp(10.0, 20.0).toDouble(),
         note: 'Natural conversational cadence without reading tone',
       ),
     ];
@@ -1014,21 +1167,22 @@ class TriModalJudgingEngine extends ChangeNotifier {
 
   double get aiScore =>
       ((_aiReport?.overallAiScore ?? 86.0) + calibrationStrictnessDelta)
-          .clamp(0.0, 100.0);
+          .clamp(0.0, 100.0)
+          .toDouble();
 
   double get peerScore {
     if (_peerVotes.isEmpty) return 0.0;
     final sum = _peerVotes.fold<double>(0.0, (acc, v) => acc + v);
-    return (sum / _peerVotes.length).clamp(0.0, 100.0);
+    return (sum / _peerVotes.length).clamp(0.0, 100.0).toDouble();
   }
 
   double get socialScore {
     final weightedEngagement =
         (_externalShares * 6) + (_externalReactions * 3) + _loopCompletions;
     // Baseline studio crowd reaction (78.0) + viral share boost so unshared rounds
-    // are never penalized by 0 * 0.20 weight.
+    // are never penalized by 0 * 0.15 weight.
     final raw = 76.0 + 8.5 * math.log(1 + weightedEngagement);
-    return raw.clamp(0.0, 100.0);
+    return raw.clamp(0.0, 100.0).toDouble();
   }
 
   /// True when 100% AI Director Mode is active (default app-wide setting).
@@ -1102,7 +1256,7 @@ class TriModalJudgingEngine extends ChangeNotifier {
         cfg.speakeasyDoubleOrNothingSubtext) {
       score *= 1.25;
     }
-    return score.clamp(0.0, 100.0);
+    return score.clamp(0.0, 100.0).toDouble();
   }
 
   ({String title, String subtitle, Color accent}) get showstopperArchetype {
@@ -1184,10 +1338,11 @@ class TriModalJudgingEngine extends ChangeNotifier {
       final telemetryTimelineLines = <String>[];
       for (var i = 0; i < samples.length; i++) {
         final s = samples[i];
-        final offsetMs = i == 0
+        final int offsetMs = i == 0
             ? 0
             : (s.capturedAt.millisecondsSinceEpoch - baseEpochMs)
-                .clamp(i * 800, (i + 1) * 1500);
+                .clamp(i * 800, (i + 1) * 1500)
+                .toInt();
         telemetryTimelineLines.add(
           '  - Frame #${i + 1} @ ${offsetMs}ms: audio_level=${s.audioDecibels.toStringAsFixed(1)} dBFS, frame_bytes=${s.jpegFrameBytes?.length ?? 0}B',
         );
@@ -1386,59 +1541,34 @@ Return strict JSON matching this exact schema (preserving required top-level cam
 }
 ''';
 
-      final parts = <Part>[TextPart(promptText)];
+      final inlineMedia = <({String mimeType, Uint8List bytes})>[];
       // Channel 2: Optional compressed mono take audio (capped <= 1.5 MB)
       if (takeAudioBytes != null &&
           takeAudioBytes.isNotEmpty &&
           takeAudioBytes.lengthInBytes <= 1536 * 1024) {
-        parts.add(DataPart(takeAudioMimeType, takeAudioBytes));
+        inlineMedia.add((mimeType: takeAudioMimeType, bytes: takeAudioBytes));
       }
       // Channel 4: Up to 6 Peak-Delta JPEG keyframes (skipped in Voice-Only mode)
       if (!isVoiceOnlyRadioDrama) {
         for (final sample in samples.take(6)) {
           if (sample.jpegFrameBytes != null &&
               sample.jpegFrameBytes!.isNotEmpty) {
-            parts.add(DataPart('image/jpeg', sample.jpegFrameBytes!));
+            inlineMedia.add(
+              (mimeType: 'image/jpeg', bytes: sample.jpegFrameBytes!),
+            );
           }
         }
       }
 
-      Map<String, dynamic>? decoded;
-      Object? lastModelError;
-      for (final candidateModel in kGeminiModelCascade) {
-        try {
-          final model = GenerativeModel(
-            model: candidateModel,
-            apiKey: AppConfig.geminiApiKey,
-            systemInstruction: Content.system(systemPersonaPrompt),
-            generationConfig: GenerationConfig(
-              responseMimeType: 'application/json',
-              temperature: 0.2,
-            ),
-          );
-          final response = await model
-              .generateContent([Content.multi(parts)])
-              .timeout(const Duration(seconds: 15));
-          final rawText = response.text ?? '{}';
-          Map<String, dynamic> parsed;
-          try {
-            parsed = await compute(_parseGeminiJsonInIsolate, rawText);
-          } catch (_) {
-            parsed = _extractJsonObject(rawText);
-          }
-          if (parsed.isNotEmpty) {
-            decoded = parsed;
-            break;
-          }
-        } catch (err) {
-          lastModelError = err;
-        }
-      }
-
-      if (decoded == null || decoded.isEmpty) {
-        throw lastModelError ??
-            Exception('All Gemini model candidates returned empty payload.');
-      }
+      final decoded = await callGeminiV1BetaRest(
+        apiKey: AppConfig.geminiApiKey,
+        promptText: promptText,
+        systemInstruction: systemPersonaPrompt,
+        inlineMedia: inlineMedia,
+        temperature: 0.35,
+        timeout: const Duration(seconds: 22),
+        modelOrder: kGeminiModelFallbackOrder,
+      );
 
       _aiReport = AiTelemetricsReport.fromJson(decoded).sanitizeAndGround(
         recordedDurationMs: samples.length * 1000,
@@ -1466,12 +1596,14 @@ Return strict JSON matching this exact schema (preserving required top-level cam
           ? ((audioProsodySummary['activeSpeechRatio'] as num?)?.toDouble() ??
                   0.65)
               .clamp(0.0, 1.0)
+              .toDouble()
           : (avgDecibels >= -35.0 ? 0.72 : 0.08);
       final double dynamicRangeDb = hasAudioProsody
           ? ((audioProsodySummary['rmsDynamicRangeDb'] as num?)?.toDouble() ??
                   (peakDecibels - avgDecibels))
               .clamp(0.0, 36.0)
-          : (peakDecibels - avgDecibels).clamp(0.0, 30.0);
+              .toDouble()
+          : (peakDecibels - avgDecibels).clamp(0.0, 30.0).toDouble();
       final int vocalBurstCount = hasAudioProsody
           ? ((audioProsodySummary['vocalBurstCount'] as num?)?.toInt() ?? 0)
           : 0;
@@ -1491,16 +1623,19 @@ Return strict JSON matching this exact schema (preserving required top-level cam
           ? ((facialTelemetrySummary['facePresenceRatio'] as num?)?.toDouble() ??
                   0.0)
               .clamp(0.0, 1.0)
+              .toDouble()
           : 0.85;
       final double eyeLineLock = hasFacialTelemetry
           ? ((facialTelemetrySummary['eyeLineLockPercent'] as num?)?.toDouble() ??
                   0.0)
               .clamp(0.0, 100.0)
+              .toDouble()
           : 78.0;
       final double mouthActivity = hasFacialTelemetry
           ? ((facialTelemetrySummary['mouthActivityScore'] as num?)?.toDouble() ??
                   0.0)
               .clamp(0.0, 100.0)
+              .toDouble()
           : 72.0;
       final double browVariance = hasFacialTelemetry
           ? ((facialTelemetrySummary['browTensionDeltaVariance'] as num?)
@@ -1509,6 +1644,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
                       ?.toDouble() ??
                   0.0)
               .clamp(0.0, 1.0)
+              .toDouble()
           : 0.04;
       final Map<String, dynamic> smileRangeMap = (hasFacialTelemetry &&
               facialTelemetrySummary['smileDeltaRange'] is Map)
@@ -1522,11 +1658,13 @@ Return strict JSON matching this exact schema (preserving required top-level cam
               : const <String, dynamic>{});
       final double smileVariance =
           ((smileRangeMap['variance'] as num?)?.toDouble() ?? 0.03)
-              .clamp(0.0, 1.0);
+              .clamp(0.0, 1.0)
+              .toDouble();
       final double leanShift = hasFacialTelemetry
           ? ((facialTelemetrySummary['proximityLeanShift'] as num?)?.toDouble() ??
                   0.0)
               .clamp(0.0, 1.0)
+              .toDouble()
           : 0.04;
       final int? curveballLatencyMs = hasFacialTelemetry
           ? (facialTelemetrySummary['curveballReactionLatencyMs'] as num?)
@@ -1552,9 +1690,9 @@ Return strict JSON matching this exact schema (preserving required top-level cam
           samples.length < 2 || avgDecibels < -38.0 || isAntiCheeseSilenceFail;
 
       final midTimestampMs =
-          ((samples.length.clamp(2, 30) * 1000) * 0.42).round();
+          ((samples.length.clamp(2, 30).toInt() * 1000) * 0.42).round();
       final climaxTimestampMs =
-          ((samples.length.clamp(2, 30) * 1000) * 0.78).round();
+          ((samples.length.clamp(2, 30).toInt() * 1000) * 0.78).round();
 
       String firstProofStamp =
           AiTelemetricsReport.formatMillisecondTimestamp(4180);
@@ -1582,66 +1720,82 @@ Return strict JSON matching this exact schema (preserving required top-level cam
       String calibratedCritique;
 
       if (isAntiFakeFail) {
-        facialScore = (18.0 + (facePresence * 48.0)).clamp(15.0, 36.5);
-        ocularScore = (16.0 + (eyeLineLock * 0.18)).clamp(14.0, 36.0);
-        commitmentScore = (20.0 + (mouthActivity * 0.15)).clamp(16.0, 37.5);
+        facialScore =
+            (18.0 + (facePresence * 48.0)).clamp(12.0, 35.0).toDouble();
+        ocularScore =
+            (16.0 + (eyeLineLock * 0.18)).clamp(12.0, 35.0).toDouble();
+        commitmentScore =
+            (20.0 + (mouthActivity * 0.15)).clamp(16.0, 37.5).toDouble();
         vocalScore = (isLowEnergyOrSilence
-                ? 28.0
+                ? 24.0
                 : 54.0 + ((avgDecibels + 38.0).clamp(0.0, 24.0) * 0.8))
-            .clamp(20.0, 74.0);
-        curveballScore = 32.0;
+            .clamp(15.0, 74.0)
+            .toDouble();
+        curveballScore = isAntiCheeseSilenceFail ? 24.0 : 32.0;
         calibratedScore = ((facialScore +
                     ocularScore +
                     vocalScore +
                     commitmentScore +
                     curveballScore) /
                 5.0)
-            .clamp(18.0, 44.0);
+            .clamp(15.0, 42.0)
+            .toDouble();
         calibratedTier = '0-49_LOW_ENERGY_OR_MISSED_CUE';
         calibratedCritique =
             'ANTI-FAKE CASTING AUDIT: Only ${(facePresence * 100.0).toStringAsFixed(0)}% face presence detected between $firstProofStamp and $secondProofStamp — great audition for the ceiling light, zero facial range for "${scene.title}". Put your face in the frame and commit to "${scene.directorCue}"!';
       } else if (isLowEnergyOrSilence) {
-        final lowBase = 34.0 +
-            (samples.length.clamp(0, 5) * 2.0) +
-            ((avgDecibels + 50.0).clamp(0.0, 12.0) * 0.4);
-        calibratedScore = lowBase.clamp(22.0, 48.5);
-        facialScore = (calibratedScore + 1.0).clamp(18.0, 48.0);
-        ocularScore = (calibratedScore - 1.0).clamp(18.0, 48.0);
-        vocalScore = (calibratedScore - 3.0).clamp(15.0, 44.0);
-        commitmentScore = calibratedScore.clamp(18.0, 48.0);
-        curveballScore = (calibratedScore - 1.5).clamp(18.0, 46.0);
+        final lowBase = 30.0 +
+            (samples.length.clamp(0, 5).toInt() * 1.8) +
+            ((avgDecibels + 50.0).clamp(0.0, 12.0) * 0.35);
+        calibratedScore = lowBase
+            .clamp(15.0, isAntiCheeseSilenceFail ? 38.0 : 48.5)
+            .toDouble();
+        facialScore = (calibratedScore + 1.0).clamp(18.0, 48.0).toDouble();
+        ocularScore = (calibratedScore - 1.0).clamp(18.0, 48.0).toDouble();
+        vocalScore = (calibratedScore - 4.0)
+            .clamp(12.0, isAntiCheeseSilenceFail ? 25.0 : 44.0)
+            .toDouble();
+        commitmentScore = calibratedScore.clamp(18.0, 48.0).toDouble();
+        curveballScore = (calibratedScore - 3.0)
+            .clamp(12.0, isAntiCheeseSilenceFail ? 25.0 : 46.0)
+            .toDouble();
         calibratedTier = '0-49_LOW_ENERGY_OR_MISSED_CUE';
         calibratedCritique =
-            'CASTING AUDIT REJECTED: Mean projection (${avgDecibels.toStringAsFixed(1)} dBFS over ${samples.length * 1000}ms) fell below soundstage floor. At $firstProofStamp and $secondProofStamp vocal energy flatlined without executing "${scene.directorCue}".';
+            'CASTING AUDIT REJECTED: Mean projection (${avgDecibels.toStringAsFixed(1)} dBFS over ${samples.length * 1000}ms, ${(activeSpeechRatio * 100.0).toStringAsFixed(0)}% active speech) fell below soundstage floor. At $firstProofStamp and $secondProofStamp vocal energy flatlined without executing "${scene.directorCue}".';
       } else {
-        final durationFactor = (samples.length.clamp(2, 20) / 20.0) * 10.0;
+        final durationFactor = (samples.length.clamp(2, 20).toInt() / 20.0) * 10.0;
         final projectionFactor =
             (((avgDecibels + 38.0).clamp(0.0, 28.0)) / 28.0) * 11.0;
         final dynamicsFactor = (dynamicRangeDb / 18.0).clamp(0.0, 1.0) * 7.0;
 
         if (hasFacialTelemetry) {
-          final exprVarianceBonus = ((math.sqrt(smileVariance) * 28.0) +
+          final double exprVarianceBonus = ((math.sqrt(smileVariance) * 28.0) +
                   (math.sqrt(browVariance) * 32.0) +
                   (leanShift * 45.0))
-              .clamp(0.0, 22.0);
+              .clamp(0.0, 22.0)
+              .toDouble();
           facialScore = (58.0 +
                   (facePresence * 16.0) +
                   exprVarianceBonus +
-                  (rawPeaks.length.clamp(0, 4) * 1.6))
-              .clamp(45.0, 98.0);
+                  (rawPeaks.length.clamp(0, 4).toInt() * 1.6))
+              .clamp(45.0, 98.0)
+              .toDouble();
           ocularScore =
               (52.0 + (eyeLineLock * 0.42) + (facePresence * 6.0))
-                  .clamp(44.0, 98.0);
+                  .clamp(44.0, 98.0)
+                  .toDouble();
           vocalScore = (62.0 +
                   projectionFactor +
                   dynamicsFactor +
                   (mouthActivity * 0.14))
-              .clamp(48.0, 97.0);
+              .clamp(48.0, 97.0)
+              .toDouble();
           commitmentScore = (58.0 +
                   durationFactor +
                   (mouthActivity * 0.18) +
                   (leanShift * 50.0))
-              .clamp(48.0, 98.0);
+              .clamp(48.0, 98.0)
+              .toDouble();
           final double latencyBoost = curveballLatencyMs == null
               ? 4.0
               : (curveballLatencyMs <= 1600
@@ -1649,23 +1803,27 @@ Return strict JSON matching this exact schema (preserving required top-level cam
                   : (curveballLatencyMs <= 3200 ? 7.0 : 2.0));
           curveballScore =
               (66.0 + durationFactor + latencyBoost + (rawPeaks.length * 1.5))
-                  .clamp(52.0, 98.0);
+                  .clamp(52.0, 98.0)
+                  .toDouble();
           calibratedScore = ((facialScore +
                       ocularScore +
                       vocalScore +
                       commitmentScore +
                       curveballScore) /
                   5.0)
-              .clamp(50.0, 96.5);
+              .clamp(50.0, 96.5)
+              .toDouble();
         } else {
           calibratedScore =
               (68.0 + durationFactor + projectionFactor + dynamicsFactor)
-                  .clamp(68.0, 95.0);
-          facialScore = (calibratedScore + 1.5).clamp(20.0, 99.0);
-          ocularScore = (calibratedScore + 0.8).clamp(20.0, 99.0);
-          vocalScore = (calibratedScore - 1.0).clamp(20.0, 98.0);
-          commitmentScore = (calibratedScore + 0.2).clamp(20.0, 99.0);
-          curveballScore = (calibratedScore + 0.5).clamp(20.0, 99.0);
+                  .clamp(68.0, 95.0)
+                  .toDouble();
+          facialScore = (calibratedScore + 1.5).clamp(20.0, 99.0).toDouble();
+          ocularScore = (calibratedScore + 0.8).clamp(20.0, 99.0).toDouble();
+          vocalScore = (calibratedScore - 1.0).clamp(20.0, 98.0).toDouble();
+          commitmentScore =
+              (calibratedScore + 0.2).clamp(20.0, 99.0).toDouble();
+          curveballScore = (calibratedScore + 0.5).clamp(20.0, 99.0).toDouble();
         }
 
         if (calibratedScore >= 90.0) {
@@ -1690,8 +1848,9 @@ Return strict JSON matching this exact schema (preserving required top-level cam
             final ts = (p['timestampMs'] as num?)?.toInt() ?? 1200;
             final tag = (p['cueTag']?.toString() ?? 'micro_expression_shift')
                 .replaceAll('_', ' ');
-            final inten =
-                ((p['intensity'] as num?)?.toDouble() ?? 0.82).clamp(0.0, 1.0);
+            final double inten = ((p['intensity'] as num?)?.toDouble() ?? 0.82)
+                .clamp(0.0, 1.0)
+                .toDouble();
             facialEvents.add(
               FacialMicroExpressionTelemetry(
                 timestampMs: ts,
@@ -1900,16 +2059,17 @@ Return strict JSON matching this exact schema (preserving required top-level cam
   void updateLivePeerPreview(double sliderScore) {
     if (_isDisposed) return;
     if (_peerVotes.isEmpty) {
-      _peerVotes.add(sliderScore.clamp(0.0, 100.0));
+      _peerVotes.add(sliderScore.clamp(0.0, 100.0).toDouble());
     } else {
-      _peerVotes[_peerVotes.length - 1] = sliderScore.clamp(0.0, 100.0);
+      _peerVotes[_peerVotes.length - 1] =
+          sliderScore.clamp(0.0, 100.0).toDouble();
     }
     _safeNotifyListeners();
   }
 
   void applyRemotePeerVote(double voteScore) {
     if (_isDisposed) return;
-    _peerVotes.add(voteScore.clamp(0.0, 100.0));
+    _peerVotes.add(voteScore.clamp(0.0, 100.0).toDouble());
     _safeNotifyListeners();
   }
 
@@ -1940,7 +2100,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
     required double voteScore,
   }) async {
     if (_isDisposed) return;
-    _peerVotes.add(voteScore.clamp(0.0, 100.0));
+    _peerVotes.add(voteScore.clamp(0.0, 100.0).toDouble());
     _safeNotifyListeners();
 
     final client = supabaseOrNull;
@@ -2100,7 +2260,7 @@ $receipts
     required String playerId,
     required ScenePrompt scene,
     bool isOfflineLocalParty = false,
-    double winThreshold = 75.0,
+    double winThreshold = 85.0,
   }) async {
     final finalComposite = compositeTriModalScore;
     final isWin = finalComposite >= winThreshold;
@@ -3788,20 +3948,20 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: _engine.compositeTriModalScore >= 75.0
+                          color: _engine.compositeTriModalScore >= 85.0
                               ? const Color(0x2610B981)
                               : const Color(0x26F59E0B),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          _engine.compositeTriModalScore >= 75.0
-                              ? 'STAGE WIN (75+)'
+                          _engine.compositeTriModalScore >= 85.0
+                              ? 'ACADEMY WIN (85+)'
                               : 'ROUND COMPLETE',
                           style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: _engine.compositeTriModalScore >= 75.0
+                            color: _engine.compositeTriModalScore >= 85.0
                                 ? const Color(0xFF10B981)
                                 : const Color(0xFFF59E0B),
                           ),
@@ -3812,7 +3972,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                   const SizedBox(height: 8),
                   Text(
                     _engine.hasSavedMatchHistory
-                        ? 'Auto-saved to match_history & Cutting Room Floor (Final: ${_engine.compositeTriModalScore.toStringAsFixed(1)}/100 · Win: ${_engine.compositeTriModalScore >= 75.0 ? "YES" : "NO"}).'
+                        ? 'Auto-saved to match_history & Cutting Room Floor (Final: ${_engine.compositeTriModalScore.toStringAsFixed(1)}/100 · Academy Win: ${_engine.compositeTriModalScore >= 85.0 ? "YES" : "NO"}).'
                         : 'Saving final Tri-Modal result to match_history...',
                     style: const TextStyle(
                       fontSize: 12,
@@ -4919,9 +5079,21 @@ class _ThreeAxisPerformancePainter extends CustomPainter {
     if (size.width <= 0 || size.height <= 0) return;
 
     final axes = <(String label, double value, Color color)>[
-      ('FACIAL EMOTION', facialScore.clamp(0.0, 100.0), const Color(0xFFE11D48)),
-      ('VOCAL CADENCE', vocalScore.clamp(0.0, 100.0), const Color(0xFF06B6D4)),
-      ('CUE FIDELITY', cueScore.clamp(0.0, 100.0), const Color(0xFFFFD700)),
+      (
+        'FACIAL EMOTION',
+        facialScore.clamp(0.0, 100.0).toDouble(),
+        const Color(0xFFE11D48),
+      ),
+      (
+        'VOCAL CADENCE',
+        vocalScore.clamp(0.0, 100.0).toDouble(),
+        const Color(0xFF06B6D4),
+      ),
+      (
+        'CUE FIDELITY',
+        cueScore.clamp(0.0, 100.0).toDouble(),
+        const Color(0xFFFFD700),
+      ),
     ];
 
     final rowHeight = size.height / axes.length;
@@ -4956,7 +5128,8 @@ class _ThreeAxisPerformancePainter extends CustomPainter {
       );
       canvas.drawRRect(trackRect, trackPaint);
 
-      final fillWidth = (barMaxWidth * (item.$2 / 100.0)).clamp(4.0, barMaxWidth);
+      final double fillWidth =
+          (barMaxWidth * (item.$2 / 100.0)).clamp(4.0, barMaxWidth).toDouble();
       final fillPaint = Paint()
         ..color = item.$3
         ..style = PaintingStyle.fill;

@@ -506,11 +506,11 @@ class _MatchHistoryScreenState extends State<MatchHistoryScreen> {
                 // Tri-Modal Metric Breakdown Faders
                 Row(
                   children: [
-                    _buildMetricChip('AI (45%)', rec.aiScore, const Color(0xFFE11D48)),
+                    _buildMetricChip('AI (50 Base)', rec.aiScore, const Color(0xFFE11D48)),
                     const SizedBox(width: 8),
-                    _buildMetricChip('PEER (35%)', rec.peerScore, const Color(0xFF06B6D4)),
+                    _buildMetricChip('PEER (35)', rec.peerScore, const Color(0xFF06B6D4)),
                     const SizedBox(width: 8),
-                    _buildMetricChip('SOCIAL (20%)', rec.socialScore, const Color(0xFFF59E0B)),
+                    _buildMetricChip('SOCIAL (15)', rec.socialScore, const Color(0xFFF59E0B)),
                   ],
                 ),
                 const SizedBox(height: 20),
@@ -612,9 +612,9 @@ class _HistoryThreeAxisPainter extends CustomPainter {
     if (size.width <= 0 || size.height <= 0) return;
 
     final axes = <(String label, double value, Color color)>[
-      ('FACIAL', facialScore.clamp(0.0, 100.0), const Color(0xFFE11D48)),
-      ('VOCAL', vocalScore.clamp(0.0, 100.0), const Color(0xFF06B6D4)),
-      ('CUE', cueScore.clamp(0.0, 100.0), const Color(0xFFFFD700)),
+      ('FACIAL', facialScore.clamp(0.0, 100.0).toDouble(), const Color(0xFFE11D48)),
+      ('VOCAL', vocalScore.clamp(0.0, 100.0).toDouble(), const Color(0xFF06B6D4)),
+      ('CUE', cueScore.clamp(0.0, 100.0).toDouble(), const Color(0xFFFFD700)),
     ];
 
     const barHeight = 20.0;

@@ -6,7 +6,6 @@ import 'package:camera/camera.dart' as hw_cam;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -730,13 +729,14 @@ class OfflineManager extends ChangeNotifier {
   }) {
     final cfg = GameSettingsModal.latestConfig;
     if (cfg.isAiOnlyMode) {
-      return aiScore.clamp(0.0, 100.0);
+      return aiScore.clamp(0.0, 100.0).toDouble();
     }
     final double aiW = cfg.normalizedAiWeightFraction;
     final double peerW = cfg.normalizedPeerWeightFraction;
     final double socialW = cfg.normalizedSocialWeightFraction;
     return ((aiScore * aiW) + (peerScore * peerW) + (socialScore * socialW))
-        .clamp(0.0, 100.0);
+        .clamp(0.0, 100.0)
+        .toDouble();
   }
 
   /// Enqueues an offline performance (local video path + 1-10 peer scores +
@@ -758,7 +758,7 @@ class OfflineManager extends ChangeNotifier {
         peerRatings1To10.isEmpty ? const [9] : peerRatings1To10;
     final avg1To10 = normalizedRatings.fold<int>(0, (a, b) => a + b) /
         normalizedRatings.length;
-    final peerScore100 = (avg1To10 * 10.0).clamp(10.0, 100.0);
+    final double peerScore100 = (avg1To10 * 10.0).clamp(10.0, 100.0).toDouble();
 
     final item = QueuedOfflinePerformance(
       id: 'offline_q_${DateTime.now().millisecondsSinceEpoch}',
@@ -894,78 +894,45 @@ Return strict JSON:
 }
 ''';
 
-            final parts = <Part>[TextPart(promptText)];
+            final inlineMedia = <({String mimeType, Uint8List bytes})>[];
             if (!kIsWeb && item.localVideoPath.isNotEmpty) {
               final videoFile = File(item.localVideoPath);
               if (videoFile.existsSync()) {
                 final bytes = await videoFile.readAsBytes();
                 // Attach video clip if within inline payload bounds
-                if (bytes.isNotEmpty && bytes.lengthInBytes <= 18 * 1024 * 1024) {
-                  parts.add(DataPart('video/mp4', bytes));
+                if (bytes.isNotEmpty &&
+                    bytes.lengthInBytes <= 18 * 1024 * 1024) {
+                  inlineMedia.add((mimeType: 'video/mp4', bytes: bytes));
                 }
               }
             }
 
-            Map<String, dynamic>? decoded;
-            final candidateModels = <String>{
-              ...TriModalJudgingEngine.kGeminiModelFallbackOrder,
-              ...TriModalJudgingEngine.kGeminiModelCascade,
-            };
-            for (final candidateModel in candidateModels) {
-              try {
-                final model = GenerativeModel(
-                  model: candidateModel,
-                  apiKey: AppConfig.geminiApiKey,
-                  generationConfig: GenerationConfig(
-                    responseMimeType: 'application/json',
-                    temperature: 0.2,
-                  ),
-                );
-                final response = await model
-                    .generateContent([Content.multi(parts)])
-                    .timeout(const Duration(seconds: 20));
-                var rawJson = (response.text ?? '{}').trim();
-                if (rawJson.startsWith('```')) {
-                  rawJson = rawJson
-                      .replaceFirst(
-                        RegExp(r'^```(?:json)?\s*', caseSensitive: false),
-                        '',
-                      )
-                      .replaceFirst(RegExp(r'\s*```$'), '')
-                      .trim();
-                }
-                final firstBrace = rawJson.indexOf('{');
-                final lastBrace = rawJson.lastIndexOf('}');
-                if (firstBrace >= 0 && lastBrace > firstBrace) {
-                  rawJson = rawJson.substring(firstBrace, lastBrace + 1);
-                }
-                final parsed = Map<String, dynamic>.from(
-                  jsonDecode(rawJson) as Map,
-                );
-                if (parsed.isNotEmpty) {
-                  decoded = parsed;
-                  break;
-                }
-              } catch (_) {}
-            }
+            final decoded = await TriModalJudgingEngine.callGeminiV1BetaRest(
+              apiKey: AppConfig.geminiApiKey,
+              promptText: promptText,
+              inlineMedia: inlineMedia,
+              temperature: 0.35,
+              timeout: const Duration(seconds: 22),
+              modelOrder: TriModalJudgingEngine.kGeminiModelFallbackOrder,
+            );
 
-            if (decoded != null) {
-              final report = AiTelemetricsReport.fromJson(decoded)
-                  .sanitizeAndGround(
-                recordedDurationMs: 30000,
-                avgDecibels: (item.audioProsodySummary?['meanDb'] as num?)
-                        ?.toDouble() ??
-                    -18.0,
-                mandatoryCue: item.scene.directorCue,
-                facialTelemetrySummary: item.facialTelemetrySummary,
-                audioProsodySummary: item.audioProsodySummary,
-              );
-              aiScore = report.compositeAiScore;
-              critique = report.directorCritique;
-            }
+            final report = AiTelemetricsReport.fromJson(decoded)
+                .sanitizeAndGround(
+              recordedDurationMs: 30000,
+              avgDecibels: (item.audioProsodySummary?['meanDb'] as num?)
+                      ?.toDouble() ??
+                  -18.0,
+              mandatoryCue: item.scene.directorCue,
+              facialTelemetrySummary: item.facialTelemetrySummary,
+              audioProsodySummary: item.audioProsodySummary,
+            );
+            aiScore = report.compositeAiScore;
+            critique = report.directorCritique;
+          } else {
+            throw Exception('Runtime GEMINI_API_KEY unavailable.');
           }
         } catch (_) {
-          // Telemetry-aware local fallback when Gemini key is unavailable
+          // Telemetry-aware local fallback when Gemini key or network is unavailable
           final summary = item.facialTelemetrySummary;
           final audioSummary = item.audioProsodySummary;
           final bool silenceFail = audioSummary != null &&
@@ -984,7 +951,8 @@ Return strict JSON:
             final mouthAct =
                 (summary['mouthActivityScore'] as num?)?.toDouble() ?? 0.0;
             if (facePresence < 0.25) {
-              aiScore = (26.0 + (facePresence * 35.0)).clamp(20.0, 38.0);
+              aiScore =
+                  (26.0 + (facePresence * 35.0)).clamp(20.0, 38.0).toDouble();
               critique =
                   'Camera-shy take detected (${(facePresence * 100).toStringAsFixed(0)}% face presence). Step back into the key light for "${item.scene.title}".';
             } else {
@@ -993,12 +961,14 @@ Return strict JSON:
                       ((eyeLock / 100.0) * 10.0) +
                       ((mouthAct / 100.0) * 8.0) +
                       (item.peerScore100 * 0.04))
-                  .clamp(45.0, 96.0);
+                  .clamp(45.0, 96.0)
+                  .toDouble();
               critique =
                   'On-device FACS-Lite telemetry locked ${(facePresence * 100).toStringAsFixed(0)}% framing & ${eyeLock.toStringAsFixed(0)}% lens eye-line on "${item.scene.title}".';
             }
           } else {
-            aiScore = (86.0 + (item.peerScore100 * 0.10)).clamp(0.0, 98.0);
+            aiScore =
+                (86.0 + (item.peerScore100 * 0.10)).clamp(0.0, 98.0).toDouble();
           }
         }
 
@@ -1140,10 +1110,10 @@ Return strict JSON:
       sceneId: scene.id,
       sceneTitle: scene.title,
       filmOrSeries: '${scene.filmOrSeries} (${scene.releaseYear})',
-      aiScore: aiScore.clamp(0.0, 100.0),
-      peerScore: peerScore.clamp(0.0, 100.0),
-      socialScore: socialScore.clamp(0.0, 100.0),
-      finalScore: finalScore.clamp(0.0, 100.0),
+      aiScore: aiScore.clamp(0.0, 100.0).toDouble(),
+      peerScore: peerScore.clamp(0.0, 100.0).toDouble(),
+      socialScore: socialScore.clamp(0.0, 100.0).toDouble(),
+      finalScore: finalScore.clamp(0.0, 100.0).toDouble(),
       isWin: isWin,
       syncedToSupabase: alreadySyncedToSupabase,
       createdAt: DateTime.now().toUtc(),

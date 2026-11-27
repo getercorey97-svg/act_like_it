@@ -195,7 +195,7 @@ class StoryEpisode {
   ScenePrompt toScenePrompt({bool directorsCutNewGamePlus = false}) {
     final effectiveDifficulty = directorsCutNewGamePlus
         ? 5
-        : (actNumber + 1).clamp(2, 5);
+        : (actNumber + 1).clamp(2, 5).toInt();
     return ScenePrompt(
       id: 'story_$id',
       category: SceneCategory.era2000To2026,
@@ -320,7 +320,7 @@ class StoryProgressState {
         updatedAt: DateTime.now().toUtc(),
       );
 
-  int get discoveredCount => discoveredEpisodeIds.toSet().length.clamp(0, 35);
+  int get discoveredCount => discoveredEpisodeIds.toSet().length.clamp(0, 35).toInt();
 
   StoryPrestigeTier get prestigeTier =>
       StoryPrestigeTier.resolve(prestigeScore, season1Completed);
@@ -431,7 +431,7 @@ class StoryProgressState {
     }
 
     return StoryProgressState(
-      currentAct: ((json['current_act'] as num?)?.toInt() ?? 1).clamp(1, 5),
+      currentAct: ((json['current_act'] as num?)?.toInt() ?? 1).clamp(1, 5).toInt(),
       currentEpisodeId: (json['current_episode_id'] ?? 's1_e01').toString(),
       discoveredEpisodeIds: parseList(
         json['discovered_episode_ids'],

@@ -107,6 +107,15 @@ class GameSettingsConfig {
   double get actualSocialWeight =>
       socialJudgingEnabled ? (15.0 / enabledWeightSum) * 100.0 : 0.0;
 
+  double get normalizedAiWeightFraction =>
+      (actualAiWeight / 100.0).clamp(0.0, 1.0).toDouble();
+
+  double get normalizedPeerWeightFraction =>
+      (actualPeerWeight / 100.0).clamp(0.0, 1.0).toDouble();
+
+  double get normalizedSocialWeightFraction =>
+      (actualSocialWeight / 100.0).clamp(0.0, 1.0).toDouble();
+
   String get judgingModeSummaryLabel {
     if (isAiOnlyMode) return 'JUDGING MODE: AI DIRECTOR ONLY (100%)';
     final parts = <String>[];

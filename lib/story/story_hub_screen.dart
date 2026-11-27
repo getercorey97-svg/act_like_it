@@ -29,7 +29,7 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
     super.initState();
     StoryStateManager.instance.ensureLoaded().then((state) {
       if (mounted) {
-        setState(() => _selectedAct = state.currentAct.clamp(1, 5));
+        setState(() => _selectedAct = state.currentAct.clamp(1, 5).toInt());
       }
     });
   }
@@ -62,7 +62,7 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
     if (mounted) {
       await StoryStateManager.instance.ensureLoaded(forceReload: true);
       setState(() {
-        _selectedAct = StoryStateManager.instance.state.currentAct.clamp(1, 5);
+        _selectedAct = StoryStateManager.instance.state.currentAct.clamp(1, 5).toInt();
       });
     }
   }
@@ -103,7 +103,8 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
             final actSlot = StoryAssetRegistry.backdropForAct(_selectedAct);
             final progressFraction =
                 (state.discoveredCount / StoryCatalog.totalEpisodesCount)
-                    .clamp(0.0, 1.0);
+                    .clamp(0.0, 1.0)
+                    .toDouble();
 
             return SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(18, 8, 18, 96),
@@ -381,7 +382,9 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                                         ) ??
                                         StoryEndingId.oscarTitan,
                                     finaleScore:
-                                        state.averageStoryScore.clamp(75.0, 99.0),
+                                        state.averageStoryScore
+                                            .clamp(75.0, 99.0)
+                                            .toDouble(),
                                   ),
                                 ),
                               );

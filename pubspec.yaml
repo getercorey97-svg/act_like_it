@@ -17,7 +17,7 @@ dependencies:
   supabase_flutter: ^2.18.3
 
   # Real-Time Video/Audio WebRTC SFU Routing (2-8 Remote Players)
-  livekit_client: ^2.13.2
+  livekit_client: ^2.14.0
   flutter_webrtc: ^1.6.3
 
   # Multimodal AI Telemetrics Judging (Video/Audio Frame Evaluation)

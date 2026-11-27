@@ -313,7 +313,8 @@ class WebRtcStageManager extends ChangeNotifier {
             if (jpeg.isNotEmpty && !_isDisposed) {
               _capturedSamples.add(
                 TelemetricsFrameSample(
-                  elapsedSeconds: (elapsedMs / 1000.0).round().clamp(1, 30),
+                  elapsedSeconds:
+                      (elapsedMs / 1000.0).round().clamp(1, 30).toInt(),
                   jpegFrameBytes: jpeg,
                   audioDecibels: _isMicEnabled ? -15.5 : -60.0,
                   targetEmotion: 'peak:$cueTag',
@@ -353,7 +354,7 @@ class WebRtcStageManager extends ChangeNotifier {
 
   Future<void> _startHardwareCameraAtIndex(int index) async {
     if (_isDisposed || _availableCameras.isEmpty || _isVoiceOnlyMode) return;
-    final safeIndex = index.clamp(0, _availableCameras.length - 1);
+    final int safeIndex = index.clamp(0, _availableCameras.length - 1).toInt();
 
     // Detach previous controller and stop image stream before disposing
     final previousController = _hwCameraController;
@@ -453,7 +454,7 @@ class WebRtcStageManager extends ChangeNotifier {
         rawMaxE.isFinite ? rawMaxE : _minExposureOffset,
       );
       _currentExposureOffset =
-          0.0.clamp(_minExposureOffset, _maxExposureOffset);
+          0.0.clamp(_minExposureOffset, _maxExposureOffset).toDouble();
     } catch (_) {
       _minExposureOffset = -2.0;
       _maxExposureOffset = 2.0;
@@ -483,8 +484,8 @@ class WebRtcStageManager extends ChangeNotifier {
     final cam = _hwCameraController;
     if (_isDisposed || cam == null || !cam.value.isInitialized) return;
     final clampedPoint = Offset(
-      normalizedPoint.dx.clamp(0.0, 1.0),
-      normalizedPoint.dy.clamp(0.0, 1.0),
+      normalizedPoint.dx.clamp(0.0, 1.0).toDouble(),
+      normalizedPoint.dy.clamp(0.0, 1.0).toDouble(),
     );
     try {
       await cam.setFocusPoint(clampedPoint);
@@ -504,7 +505,8 @@ class WebRtcStageManager extends ChangeNotifier {
       _minExposureOffset,
       _maxExposureOffset.isFinite ? _maxExposureOffset : _minExposureOffset,
     );
-    final clamped = offset.clamp(_minExposureOffset, safeMax);
+    final double clamped =
+        offset.clamp(_minExposureOffset, safeMax).toDouble();
     _currentExposureOffset = clamped;
     _safeNotifyListeners();
     try {
@@ -520,7 +522,7 @@ class WebRtcStageManager extends ChangeNotifier {
       _minZoomLevel,
       _maxZoomLevel.isFinite ? _maxZoomLevel : _minZoomLevel,
     );
-    final clamped = zoom.clamp(_minZoomLevel, safeMax);
+    final double clamped = zoom.clamp(_minZoomLevel, safeMax).toDouble();
     _currentZoomLevel = clamped;
     _safeNotifyListeners();
     try {
@@ -1261,8 +1263,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   LobbyPlayer? get _activeCastPlayer {
     final roster = widget.lobbySession.players;
     if (roster.isEmpty) return null;
-    final idx =
-        widget.lobbySession.currentPlayerIndex.clamp(0, roster.length - 1);
+    final int idx = widget.lobbySession.currentPlayerIndex
+        .clamp(0, roster.length - 1)
+        .toInt();
     return roster[idx];
   }
 
@@ -1631,8 +1634,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 ? _stageManager.capturedSamples.last.audioDecibels
                 : -18.0)
             : -60.0;
-        final liveSampleDb = _stageManager.isMicEnabled
-            ? (baseDb + (randomJitter * 0.65)).clamp(-60.0, 0.0)
+        final double liveSampleDb = _stageManager.isMicEnabled
+            ? (baseDb + (randomJitter * 0.65)).clamp(-60.0, 0.0).toDouble()
             : -60.0;
         _stageManager.recordAudioProsodySampleDb(liveSampleDb);
         setState(() {
@@ -1886,7 +1889,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         ? (_stageManager.isMicEnabled ? -22.0 : -60.0)
         : samples.last.audioDecibels;
     if (_stageManager.isRecordingTake && _stageManager.isMicEnabled) {
-      base = (base + _vuDancingOffset).clamp(-60.0, -10.0);
+      base = (base + _vuDancingOffset).clamp(-60.0, -10.0).toDouble();
     }
     return base;
   }
@@ -1974,8 +1977,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                         _stageManager.isCameraEnabled
                     ? (details) {
                         final norm = Offset(
-                          (details.localPosition.dx / vfW).clamp(0.0, 1.0),
-                          (details.localPosition.dy / vfH).clamp(0.0, 1.0),
+                          (details.localPosition.dx / vfW)
+                              .clamp(0.0, 1.0)
+                              .toDouble(),
+                          (details.localPosition.dy / vfH)
+                              .clamp(0.0, 1.0)
+                              .toDouble(),
                         );
                         HapticFeedback.selectionClick();
                         unawaited(_stageManager.setFocusAndExposurePoint(norm));
@@ -2061,10 +2068,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               !_stealthDimmedHudMode)
             LayoutBuilder(
               builder: (context, constraints) {
-                final px = (_focusReticleNormalized!.dx * constraints.maxWidth)
-                    .clamp(38.0, math.max(38.0, constraints.maxWidth - 38.0));
-                final py = (_focusReticleNormalized!.dy * constraints.maxHeight)
-                    .clamp(56.0, math.max(56.0, constraints.maxHeight - 80.0));
+                final double px =
+                    (_focusReticleNormalized!.dx * constraints.maxWidth)
+                        .clamp(38.0, math.max(38.0, constraints.maxWidth - 38.0))
+                        .toDouble();
+                final double py =
+                    (_focusReticleNormalized!.dy * constraints.maxHeight)
+                        .clamp(56.0, math.max(56.0, constraints.maxHeight - 80.0))
+                        .toDouble();
                 final bool hasExposureRange =
                     _stageManager.maxExposureOffset >
                         _stageManager.minExposureOffset;
@@ -2090,9 +2101,17 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                     if (hasExposureRange)
                       Positioned(
                         left: (px + 32)
-                            .clamp(12.0, math.max(12.0, constraints.maxWidth - 36.0)),
+                            .clamp(
+                              12.0,
+                              math.max(12.0, constraints.maxWidth - 36.0),
+                            )
+                            .toDouble(),
                         top: (py - 56)
-                            .clamp(48.0, math.max(48.0, constraints.maxHeight - 130.0)),
+                            .clamp(
+                              48.0,
+                              math.max(48.0, constraints.maxHeight - 130.0),
+                            )
+                            .toDouble(),
                         child: Container(
                           width: 28,
                           height: 112,
@@ -2119,13 +2138,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                 thumbColor: const Color(0xFFFFD700),
                               ),
                               child: Slider(
-                                value: _stageManager.currentExposureOffset.clamp(
-                                  _stageManager.minExposureOffset,
-                                  math.max(
-                                    _stageManager.minExposureOffset,
-                                    _stageManager.maxExposureOffset,
-                                  ),
-                                ),
+                                value: _stageManager.currentExposureOffset
+                                    .clamp(
+                                      _stageManager.minExposureOffset,
+                                      math.max(
+                                        _stageManager.minExposureOffset,
+                                        _stageManager.maxExposureOffset,
+                                      ),
+                                    )
+                                    .toDouble(),
                                 min: _stageManager.minExposureOffset,
                                 max: math.max(
                                   _stageManager.minExposureOffset + 0.1,
@@ -3797,10 +3818,13 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   Widget _buildDirectorVocalRulesBriefingOverlay() {
     final subtitles = _directorRulesSubtitles;
-    final safeIdx = _rulesBriefingStepIndex.clamp(0, subtitles.length - 1);
+    final int safeIdx =
+        _rulesBriefingStepIndex.clamp(0, subtitles.length - 1).toInt();
     final currentLine = subtitles[safeIdx];
-    final maxBriefingHeight =
-        (MediaQuery.sizeOf(context).height * 0.30).clamp(130.0, 320.0);
+    final double maxBriefingHeight =
+        (MediaQuery.sizeOf(context).height * 0.30)
+            .clamp(130.0, 320.0)
+            .toDouble();
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -3917,8 +3941,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         : (isFinalThree
             ? 'CLAPPERBOARD READY · $_preRollSecondsLeft...'
             : 'DIRECTOR\'S 10s PRE-ROLL · FRAME YOUR SHOT (80% CLEAR VIEW)');
-    final maxPreRollBoxHeight =
-        (MediaQuery.sizeOf(context).height * 0.30).clamp(120.0, 320.0);
+    final double maxPreRollBoxHeight =
+        (MediaQuery.sizeOf(context).height * 0.30)
+            .clamp(120.0, 320.0)
+            .toDouble();
 
     // Compact lower-third HUD card constrained to max 30% of screen height with Colors.black.withOpacity(0.4)
     return Align(
@@ -4440,7 +4466,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   }
 
   Widget _buildVocalProjectionVuMeter() {
-    final normalized = ((_latestAudioDb + 60.0) / 50.0).clamp(0.08, 1.0);
+    final double normalized =
+        ((_latestAudioDb + 60.0) / 50.0).clamp(0.08, 1.0).toDouble();
     return Container(
       width: 16,
       padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
@@ -4469,7 +4496,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 final rawMax =
                     constraints.maxHeight.isFinite ? constraints.maxHeight : 80.0;
                 final safeMax = math.max(4.0, rawMax);
-                final fillH = (safeMax * normalized).clamp(4.0, safeMax);
+                final double fillH =
+                    (safeMax * normalized).clamp(4.0, safeMax).toDouble();
                 return Align(
                   alignment: Alignment.bottomCenter,
                   child: Container(
@@ -4502,11 +4530,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     final elapsed = _stageManager.performanceElapsedSeconds;
     // Word-by-word smooth advancement across the 30-second take
     final totalDuration = 30;
-    final highlightedWordCount = words.isEmpty
+    final int highlightedWordCount = words.isEmpty
         ? 0
         : _isPreRolling
             ? 0
-            : ((elapsed / totalDuration) * words.length).ceil().clamp(0, words.length);
+            : ((elapsed / totalDuration) * words.length)
+                .ceil()
+                .clamp(0, words.length)
+                .toInt();
     final spokenPart = words.take(highlightedWordCount).join(' ');
     final remainingPart = words.skip(highlightedWordCount).join(' ');
 

@@ -119,6 +119,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
     leadCharacterId: 'the_nepo_baby',
     bossCoStarId: 'the_nepo_baby',
     bossCoStarName: 'PRESTON STERLING III',
+    cutsceneOverrideKey: '08_rival_preston',
     dialogueBeats: <StoryDialogueBeat>[
       StoryDialogueBeat(
         speakerId: 'the_nepo_baby',
@@ -198,6 +199,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
     subtitle: 'FAILING FORWARD: The callback bombed — so your agent booked you live on late-night cable TV.',
     routeType: StoryRouteType.failingForward,
     leadCharacterId: 'the_late_night_host',
+    cutsceneOverrideKey: '13_comeback_infomercial',
     dialogueBeats: <StoryDialogueBeat>[
       StoryDialogueBeat(
         speakerId: 'the_late_night_host',
@@ -839,6 +841,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
     subtitle: 'FAILING FORWARD: A bad clip went viral — film a hilariously sincere comeback apology that wins back the internet!',
     routeType: StoryRouteType.failingForward,
     leadCharacterId: 'the_showrunner',
+    cutsceneOverrideKey: '13_comeback_infomercial',
     dialogueBeats: <StoryDialogueBeat>[
       StoryDialogueBeat(
         speakerId: 'the_showrunner',
@@ -879,6 +882,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
     subtitle: 'FAILING FORWARD: Lean into your humble roots on a viral charity stream and trigger a massive underdog comeback!',
     routeType: StoryRouteType.failingForward,
     leadCharacterId: 'the_scene_stealer',
+    cutsceneOverrideKey: '13_comeback_infomercial',
     dialogueBeats: <StoryDialogueBeat>[
       StoryDialogueBeat(
         speakerId: 'the_scene_stealer',
@@ -1080,6 +1084,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
     leadCharacterId: 'the_diva',
     bossCoStarId: 'the_diva',
     bossCoStarName: 'VALENTINA LUX',
+    cutsceneOverrideKey: '09_rival_valentina',
     dialogueBeats: <StoryDialogueBeat>[
       StoryDialogueBeat(
         speakerId: 'the_diva',

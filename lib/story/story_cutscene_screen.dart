@@ -50,7 +50,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
 
   StoryEpisode get _ep => widget.episode;
   StoryDialogueBeat get _currentBeat =>
-      _ep.dialogueBeats[_beatIndex.clamp(0, _ep.dialogueBeats.length - 1)];
+      _ep.dialogueBeats[_beatIndex.clamp(0, _ep.dialogueBeats.length - 1).toInt()];
 
   @override
   void initState() {
@@ -661,7 +661,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
     final beat = _currentBeat;
     final visibleLine = beat.line.substring(
       0,
-      _visibleChars.clamp(0, beat.line.length),
+      _visibleChars.clamp(0, beat.line.length).toInt(),
     );
     final isLastBeat = _beatIndex >= _ep.dialogueBeats.length - 1;
 

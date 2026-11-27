@@ -177,7 +177,7 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
     }
 
     setState(() {
-      _scrollVelocity = delta.clamp(0.0, 48.0);
+      _scrollVelocity = delta.clamp(0.0, 48.0).toDouble();
       _scrollOffset = nextOffset;
     });
   }

@@ -55,7 +55,7 @@ class AudioProsodySampler {
 
   void recordSampleDb(double dbLevel, {int? elapsedMs}) {
     if (!_isRecording) return;
-    final safeDb = dbLevel.isFinite ? dbLevel.clamp(-60.0, 0.0) : -60.0;
+    final double safeDb = dbLevel.isFinite ? dbLevel.clamp(-60.0, 0.0).toDouble() : -60.0;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final resolvedElapsed = elapsedMs != null && elapsedMs >= 0
         ? elapsedMs
@@ -149,21 +149,22 @@ class AudioProsodySampler {
     }
 
     final totalCount = _samples.length;
-    final activeSpeechRatio =
-        (activeCount / math.max(1, totalCount)).clamp(0.0, 1.0);
-    final deadAirSeconds =
+    final double activeSpeechRatio =
+        (activeCount / math.max(1, totalCount)).clamp(0.0, 1.0).toDouble();
+    final double deadAirSeconds =
         ((1.0 - activeSpeechRatio) * (safeDurationMs / 1000.0))
-            .clamp(0.0, safeDurationMs / 1000.0);
-    final meanDb = (dbSum / math.max(1, totalCount)).clamp(-60.0, 0.0);
+            .clamp(0.0, safeDurationMs / 1000.0)
+            .toDouble();
+    final double meanDb = (dbSum / math.max(1, totalCount)).clamp(-60.0, 0.0).toDouble();
     final effectiveFloor = activeCount > 0 ? activeFloorDb : meanDb;
-    final rmsDynamicRangeDb =
-        math.max(0.0, peakDb - effectiveFloor).clamp(0.0, 48.0);
+    final double rmsDynamicRangeDb =
+        math.max(0.0, peakDb - effectiveFloor).clamp(0.0, 48.0).toDouble();
 
     double? postCurveballShiftDb;
     if (preCurveballCount >= 3 && postCurveballCount >= 3) {
       final preAvg = preCurveballSum / preCurveballCount;
       final postAvg = postCurveballSum / postCurveballCount;
-      postCurveballShiftDb = r1((postAvg - preAvg).clamp(-30.0, 30.0));
+      postCurveballShiftDb = r1((postAvg - preAvg).clamp(-30.0, 30.0).toDouble());
     }
 
     // Pick up to 4 loudest spaced vocal timestamps for millisecond receipts

@@ -40,7 +40,7 @@ class QuickPlayController {
     try {
       final prefs = await SharedPreferences.getInstance();
       final used = prefs.getInt(_todayQuotaKey()) ?? 0;
-      return (kDailyFreeQuickPlays - used).clamp(0, kDailyFreeQuickPlays);
+      return (kDailyFreeQuickPlays - used).clamp(0, kDailyFreeQuickPlays).toInt();
     } catch (_) {
       return kDailyFreeQuickPlays;
     }
