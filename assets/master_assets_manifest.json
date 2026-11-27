@@ -1,0 +1,291 @@
+{
+  "version": "2.0",
+  "sourceFolder": "Act like it ! assets",
+  "generatedAt": "2026-11-27T20:05:23Z",
+  "assets": {
+    "06_act4_studio_penthouse": {
+      "category": "story_mode",
+      "description": "Opulent midnight glass-walled Hollywood executive penthouse overlooking city lights.",
+      "still": "assets/story_mode/stills/06_act4_studio_penthouse.webp",
+      "sourceStill": "291414909_1795802943529160.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/loops/06_act4_studio_penthouse.mp4",
+      "sourceVideo": "692427719_1795803970260947.mp4",
+      "isLoop": true,
+      "durationSec": 8.0
+    },
+    "07_act5_academy_stage": {
+      "category": "story_mode",
+      "description": "Grand Art Deco awards auditorium stage with cheering audience and confetti.",
+      "still": "assets/story_mode/stills/07_act5_academy_stage.webp",
+      "sourceStill": "635843748_1795802944960743.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/cutscenes/07_act5_academy_stage.mp4",
+      "sourceVideo": "496676201_1795803969290561.mp4",
+      "isLoop": false,
+      "durationSec": 8.0
+    },
+    "05_act3_paparazzi_ambush": {
+      "category": "story_mode",
+      "description": "Stepping out of luxury SUV onto red carpet surrounded by flashing paparazzi",
+      "still": "assets/story_mode/stills/05_act3_paparazzi_ambush.webp",
+      "sourceStill": "267636999_1795802946070573.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/cutscenes/05_act3_paparazzi_ambush.mp4",
+      "sourceVideo": "123166836_1795803971473216.mp4",
+      "isLoop": false,
+      "durationSec": 8.0
+    },
+    "04_act2_noir_backlot": {
+      "category": "story_mode",
+      "description": "Rain-slicked midnight 1970s noir studio backlot street with crimson/cyan reflections & ste",
+      "still": "assets/story_mode/stills/04_act2_noir_backlot.webp",
+      "sourceStill": "661727367_1795802947357417.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/loops/04_act2_noir_backlot.mp4",
+      "sourceVideo": "167981836_1795803977428812.mp4",
+      "isLoop": true,
+      "durationSec": 8.0
+    },
+    "03_act1_casting_room": {
+      "category": "story_mode",
+      "description": "Cramped strip-mall audition room with folding chairs and taped X.",
+      "still": "assets/story_mode/stills/03_act1_casting_room.webp",
+      "sourceStill": "611766052_1795802948414172.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/loops/03_act1_casting_room.mp4",
+      "sourceVideo": "325520810_1795803979646237.mp4",
+      "isLoop": true,
+      "durationSec": 6.0
+    },
+    "02_quick_play_card": {
+      "category": "story_mode",
+      "description": "Obsidian and gold clapperboard in cyan spotlight with cinema lens",
+      "still": "assets/story_mode/stills/02_quick_play_card.webp",
+      "sourceStill": "164956316_1795802949545439.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/loops/02_quick_play_card.mp4",
+      "sourceVideo": "53629932_1795803974003218.mp4",
+      "isLoop": true,
+      "durationSec": 8.0
+    },
+    "01_story_door": {
+      "category": "story_mode",
+      "description": "Towering illuminated studio gates opening onto glowing red carpet with spotlights.",
+      "still": "assets/story_mode/stills/01_story_door.webp",
+      "sourceStill": "477440676_1795802950813200.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/loops/01_story_door.mp4",
+      "sourceVideo": "827675415_1795803982846542.mp4",
+      "isLoop": true,
+      "durationSec": 6.0
+    },
+    "16_reward_golden_envelope": {
+      "category": "story_mode",
+      "description": "Crimson velvet and gold awards envelope sealed with glowing wax star.",
+      "still": "assets/story_mode/stills/16_reward_golden_envelope.webp",
+      "sourceStill": "1068835766_1795805373186979.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/cutscenes/16_reward_golden_envelope.mp4",
+      "sourceVideo": "44979515_1795805359095535.mp4",
+      "isLoop": false,
+      "durationSec": 7.0
+    },
+    "15_reward_oscar_titan": {
+      "category": "characters",
+      "description": "Legendary icon in black tuxedo with gold lapels holding Oscar",
+      "still": "assets/characters/15_reward_oscar_titan.webp",
+      "sourceStill": "1063401676_1795805374121839.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/loops/15_reward_oscar_titan.mp4",
+      "sourceVideo": "554674624_1795805364098209.mp4",
+      "isLoop": true,
+      "durationSec": 7.0
+    },
+    "14_choice_fork": {
+      "category": "story_mode",
+      "description": "Diagonal split screen showing moody indie camera versus golden briefcases and champagne.",
+      "still": "assets/story_mode/stills/14_choice_fork.webp",
+      "sourceStill": "793963707_1795805375348599.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/loops/14_choice_fork.mp4",
+      "sourceVideo": "999518762_1795805368496554.mp4",
+      "isLoop": true,
+      "durationSec": 6.0
+    },
+    "13_comeback_infomercial": {
+      "category": "story_mode",
+      "description": "Cheesy infomercial set featuring neon blue backdrop and golden blender.",
+      "still": "assets/story_mode/stills/13_comeback_infomercial.webp",
+      "sourceStill": "775400631_1795805376419384.jpg",
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "video": "assets/story_mode/cutscenes/13_comeback_infomercial.mp4",
+      "sourceVideo": "764353427_1795805372386964.mp4",
+      "isLoop": false,
+      "durationSec": 6.0
+    },
+    "char_host_emcee": {
+      "category": "characters",
+      "description": "Charming awards show host holding vintage microphone and cue cards.",
+      "still": "assets/characters/char_host_emcee.webp",
+      "sourceStill": "435101261_1795805444596269.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "char_electric_star": {
+      "category": "characters",
+      "description": "Star with blue lightning Afro and star sunglasses flashing peace sign.",
+      "still": "assets/characters/char_electric_star.webp",
+      "sourceStill": "676220795_1795805446823227.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "char_film_critic": {
+      "category": "characters",
+      "description": "Veteran film critic with gold fountain pen and 5-star review book",
+      "still": "assets/characters/char_film_critic.webp",
+      "sourceStill": "231344587_1795805449269755.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "char_host_announcer_alt": {
+      "category": "characters",
+      "description": "Manual override",
+      "still": "assets/characters/char_host_announcer_alt.webp",
+      "sourceStill": "404946729_1795805450759309.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "asset_1021352373_1795805453092288": {
+      "category": "story_mode",
+      "description": "Fallback",
+      "still": "assets/story_mode/stills/asset_1021352373_1795805453092288.webp",
+      "sourceStill": "1021352373_1795805453092288.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "char_sloane_vance": {
+      "category": "characters",
+      "description": "Showrunner in royal blue blazer with headset checking watch and schedule tablet.",
+      "still": "assets/characters/char_sloane_vance.webp",
+      "sourceStill": "972572599_1795805454388800.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "char_preston_sterling": {
+      "category": "characters",
+      "description": "Studio heir holding a glowing holographic all-access VIP pass",
+      "still": "assets/characters/char_preston_sterling.webp",
+      "sourceStill": "715254203_1795805455806194.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "asset_483334927_1795805457242327": {
+      "category": "story_mode",
+      "description": "Fallback",
+      "still": "assets/story_mode/stills/asset_483334927_1795805457242327.webp",
+      "sourceStill": "483334927_1795805457242327.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "asset_736125859_1795805459072276": {
+      "category": "story_mode",
+      "description": "Fallback",
+      "still": "assets/story_mode/stills/asset_736125859_1795805459072276.webp",
+      "sourceStill": "736125859_1795805459072276.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "char_blaze_mercer": {
+      "category": "characters",
+      "description": "Stunt double in armored jacket holding burning road flare",
+      "still": "assets/characters/char_blaze_mercer.webp",
+      "sourceStill": "348452087_1795805460864681.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "char_julian_vane": {
+      "category": "characters",
+      "description": "Method actor in purple coat holding golden masks with violet rim light.",
+      "still": "assets/characters/char_julian_vane.webp",
+      "sourceStill": "115264828_1795805462206457.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "asset_140773851_1795805463651649": {
+      "category": "story_mode",
+      "description": "Fallback",
+      "still": "assets/story_mode/stills/asset_140773851_1795805463651649.webp",
+      "sourceStill": "140773851_1795805463651649.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "asset_1029899711_1795805465346757": {
+      "category": "story_mode",
+      "description": "Fallback",
+      "still": "assets/story_mode/stills/asset_1029899711_1795805465346757.webp",
+      "sourceStill": "1029899711_1795805465346757.jpg",
+      "width": 768,
+      "height": 1376,
+      "aspectRatio": 0.5581
+    },
+    "09_rival_valentina": {
+      "category": "story_mode",
+      "description": "Manual override",
+      "video": "assets/story_mode/cutscenes/09_rival_valentina.mp4",
+      "sourceVideo": "862898543_1795805119967622.mp4",
+      "still": "assets/story_mode/stills/09_rival_valentina.webp",
+      "isLoop": false,
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "durationSec": 8.0
+    },
+    "08_rival_preston": {
+      "category": "story_mode",
+      "description": "Manual override",
+      "video": "assets/story_mode/cutscenes/08_rival_preston.mp4",
+      "sourceVideo": "417282168_1795805122058528.mp4",
+      "still": "assets/story_mode/stills/08_rival_preston.webp",
+      "isLoop": false,
+      "width": 720,
+      "height": 1280,
+      "aspectRatio": 0.5625,
+      "durationSec": 8.0
+    }
+  }
+}
