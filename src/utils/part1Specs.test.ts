@@ -544,17 +544,29 @@ test('Gameplay Video Audit Upgrades: UI Collision Resolution, Universal Multi-Pr
   assert.ok(lobbyDart.includes('LocalCastRosterBottomSheet.show'));
   assert.ok(profileDart.includes('LocalCastRosterBottomSheet.show'));
 
-  // 3. Elite Multimodal AI Acting Assessment System (Nov/Dec 2026 Direct v1beta REST Cascade + Anti-Hallucination Grounding + 5 Pillars)
+  // 3. Elite Multimodal AI Acting Assessment System (Nov 2026 Multi-API Failover Router + Min MEDIUM Thinking + Anti-Hallucination Grounding + 5 Pillars)
   const offlineManagerDart = fs.readFileSync('lib/offline_manager.dart', 'utf8');
+  const aiRouterDart = fs.readFileSync('lib/services/ai_failover_router.dart', 'utf8');
+  const viteConfigTs = fs.readFileSync('vite.config.ts', 'utf8');
   const lobbyRealtimeDart = fs.readFileSync('lib/ui/lobby_models_and_realtime.dart', 'utf8');
   assert.ok(judgingDart.includes("kPrimaryGeminiModel = 'gemini-3.8-flash'"));
-  assert.ok(judgingDart.includes("'gemini-3.6-flash'"));
-  assert.ok(judgingDart.includes("'gemini-3.5-flash-lite'"));
-  assert.ok(judgingDart.includes("'gemini-2.5-flash'"));
-  assert.ok(judgingDart.includes('callGeminiV1BetaRest('));
+  assert.ok(aiRouterDart.includes("'gemini-3.8-flash'"));
+  assert.ok(aiRouterDart.includes("'gemini-3.6-flash'"));
+  assert.ok(aiRouterDart.includes("'gemini-3.5-flash-lite'"));
+  assert.ok(aiRouterDart.includes("'gemini-3.1-flash-lite'"));
+  assert.ok(aiRouterDart.includes("'qwen/qwen3.8-27b'"));
+  assert.ok(aiRouterDart.includes("'openai/gpt-oss-120b'"));
+  assert.ok(aiRouterDart.includes("'openai/gpt-oss-20b'"));
+  assert.ok(aiRouterDart.includes("'google/gemma-4-26b-a4b-it:free'"));
+  assert.ok(aiRouterDart.includes("'thinkingLevel'"));
+  assert.ok(aiRouterDart.includes("medium('MEDIUM', 'medium')"));
+  assert.ok(judgingDart.includes('AiFailoverRouter.instance.generateStructuredJson('));
   assert.ok(judgingDart.includes('sanitizeAndGround('));
-  assert.ok(offlineManagerDart.includes('TriModalJudgingEngine.callGeminiV1BetaRest('));
+  assert.ok(offlineManagerDart.includes('AiFailoverRouter.instance.generateStructuredJson('));
   assert.ok(offlineManagerDart.includes('.sanitizeAndGround('));
+  assert.ok(viteConfigTs.includes('SUPABASE_ANON_KEY'));
+  assert.equal(viteConfigTs.includes('SUPABASE_SERVICE_ROLE_KEY'), false);
+  assert.equal(viteConfigTs.includes('LIVEKIT_API_SECRET'), false);
   assert.ok(lobbyRealtimeDart.includes('_ensurePersistentDeviceUuid()'));
   assert.ok(judgingDart.includes('Facial Kinesiology'));
   assert.ok(judgingDart.includes('Ocular Fidelity'));

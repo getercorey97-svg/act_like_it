@@ -1,0 +1,28 @@
+# Supabase CLI v3 Configuration for ACT LIKE IT™
+# Project Ref: tcflglijmtegujkuzcyn
+# CLI v3 compliant configuration (no legacy email-testing blocks).
+
+project_id = "tcflglijmtegujkuzcyn"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[edge_runtime]
+enabled = true
+policy = "per_worker"
+
+# Allow CORS preflight OPTIONS and beta guest invocations without gateway 401s;
+# each Edge Function validates CORS headers and credentials inside TypeScript.
+[functions.livekit-token]
+verify_jwt = false
+
+[functions.ai-judge-proxy]
+verify_jwt = false

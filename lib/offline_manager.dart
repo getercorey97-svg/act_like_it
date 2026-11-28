@@ -13,6 +13,7 @@ import 'package:sqflite/sqflite.dart';
 import 'main.dart';
 import 'lobby.dart';
 import 'judging_engine.dart';
+import 'services/ai_failover_router.dart';
 import 'ui/game_settings_modal.dart';
 
 /// Represents a queued offline Pass-and-Play performance waiting for an active
@@ -835,7 +836,7 @@ class OfflineManager extends ChangeNotifier {
             'Store & Forward Gemini AI Telemetrics finalized for "${item.scene.title}". Strong emotional commitment to ${item.scene.emotionalTarget}.';
 
         try {
-          if (AppConfig.geminiApiKey.isNotEmpty) {
+          if (AiFailoverRouter.instance.hasAnyCloudKeyConfigured) {
             final telemetryJsonBlock = item.facialTelemetrySummary != null
                 ? jsonEncode(item.facialTelemetrySummary)
                 : '{"available":false,"note":"No on-device ML Kit facial cue telemetry recorded for this take."}';
@@ -907,16 +908,16 @@ Return strict JSON:
               }
             }
 
-            final decoded = await TriModalJudgingEngine.callGeminiV1BetaRest(
-              apiKey: AppConfig.geminiApiKey,
+            final routerResp =
+                await AiFailoverRouter.instance.generateStructuredJson(
               promptText: promptText,
-              inlineMedia: inlineMedia,
-              temperature: 0.35,
-              timeout: const Duration(seconds: 22),
-              modelOrder: TriModalJudgingEngine.kGeminiModelFallbackOrder,
+              extraInlineMedia: inlineMedia,
+              explicitGeminiApiKey: AppConfig.geminiApiKey.trim().isNotEmpty
+                  ? AppConfig.geminiApiKey
+                  : null,
             );
 
-            final report = AiTelemetricsReport.fromJson(decoded)
+            final report = AiTelemetricsReport.fromJson(routerResp.json)
                 .sanitizeAndGround(
               recordedDurationMs: 30000,
               avgDecibels: (item.audioProsodySummary?['meanDb'] as num?)
@@ -925,11 +926,14 @@ Return strict JSON:
               mandatoryCue: item.scene.directorCue,
               facialTelemetrySummary: item.facialTelemetrySummary,
               audioProsodySummary: item.audioProsodySummary,
+              aiProviderUsedOverride: routerResp.providerName,
+              aiModelUsedOverride: routerResp.modelUsed,
+              aiThinkingLevelOverride: routerResp.thinkingLevel,
             );
             aiScore = report.compositeAiScore;
             critique = report.directorCritique;
           } else {
-            throw Exception('Runtime GEMINI_API_KEY unavailable.');
+            throw Exception('No cloud AI provider key configured.');
           }
         } catch (_) {
           // Telemetry-aware local fallback when Gemini key or network is unavailable

@@ -389,23 +389,36 @@ class _SystemHealthBreakdownSheet extends StatelessWidget {
                               Row(
                                 children: [
                                   Expanded(
-                                    child: Text(
-                                      item.label,
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          item.label,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Colors.white,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  Text(
-                                    '${_tagForState(item.state)} · ${item.score}/${item.maxScore}',
-                                    style: TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w900,
-                                      color: _colorForState(item.state),
+                                  Flexible(
+                                    flex: 0,
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        '${_tagForState(item.state)} · ${item.score}/${item.maxScore}',
+                                        style: TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: _colorForState(item.state),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ],

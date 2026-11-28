@@ -128,7 +128,8 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
         socialJudgingEnabled: false,
         screenTestDuetMode: _ep.isBossDuet,
         stoneFacedNoLaughHazard: _ep.stoneFacedHazard,
-        improvRouletteWildcard: _ep.mandatoryCurveball,
+        improvRouletteWildcard:
+            _ep.mandatoryCurveball || _ep.improvCurveball.trim().isNotEmpty,
         lifeIsImprovMode: false,
         turnMode: 'pass_and_play',
       );
@@ -264,6 +265,24 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
                     fontSize: 19,
                     fontWeight: FontWeight.w900,
                     color: const Color(0xFFFFD700),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0x22E11342),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0x66E11342)),
+                  ),
+                  child: Text(
+                    _ep.reactionBeatForScore(res.finalScore),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFFDE68A),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -414,6 +433,16 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
+                Text(
+                  _ep.reactionBeatForScore(score),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.38,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFF5DEB3),
+                  ),
+                ),
+                const SizedBox(height: 6),
                 Text(
                   fork.subheadline,
                   style: const TextStyle(
@@ -571,6 +600,16 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
                     fontSize: 17,
                     fontWeight: FontWeight.w900,
                     color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _ep.reactionBeatForScore(res.finalScore),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFF5DEB3),
                   ),
                 ),
                 if (nextEp != null) ...[

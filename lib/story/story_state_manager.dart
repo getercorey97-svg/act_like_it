@@ -155,14 +155,14 @@ class StoryStateManager extends ChangeNotifier {
 
   /// Resolves the active Season 1 Ending based on player career choices, prestige, and comeback grit.
   StoryEndingId resolveSeason1Ending(double finaleScore) {
-    if (_state.survivedComebackArc && finaleScore >= 70.0 && _state.prestigeScore < 720) {
-      return StoryEndingId.comebackUnderdog;
-    }
     if (_state.tabloidHeat >= _state.indieCred + 25) {
       return StoryEndingId.tabloidMogul;
     }
-    if (_state.indieCred >= _state.tabloidHeat + 20 && finaleScore >= 72.0) {
+    if (_state.indieCred >= _state.tabloidHeat + 20 && finaleScore >= 70.0) {
       return StoryEndingId.indieCultLegend;
+    }
+    if (_state.survivedComebackArc && finaleScore < 90.0) {
+      return StoryEndingId.comebackUnderdog;
     }
     if (finaleScore >= 78.0 || _state.prestigeScore >= 520) {
       return StoryEndingId.oscarTitan;

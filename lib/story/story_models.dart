@@ -150,6 +150,9 @@ class StoryEpisode {
   final StoryChoiceFork? postShootChoiceFork;
   final StoryEndingId? endingId;
   final int boxOfficeRewardDollars;
+  final String postShootWinLine;
+  final String postShootPassLine;
+  final String postShootFailTaunt;
 
   const StoryEpisode({
     required this.id,
@@ -183,12 +186,32 @@ class StoryEpisode {
     this.postShootChoiceFork,
     this.endingId,
     this.boxOfficeRewardDollars = 250000,
+    this.postShootWinLine = '',
+    this.postShootPassLine = '',
+    this.postShootFailTaunt = '',
   });
 
   bool get isBossDuet => routeType == StoryRouteType.bossDuet;
   bool get isFailingForward => routeType == StoryRouteType.failingForward;
   bool get isEnding => routeType == StoryRouteType.ending;
   bool get isActOneFree => actNumber == 1;
+
+  /// Returns the handcrafted post-shoot reaction beat matching the player's verdict band.
+  String reactionBeatForScore(double score) {
+    if (score >= aListThreshold) {
+      return postShootWinLine.trim().isNotEmpty
+          ? postShootWinLine.trim()
+          : 'The soundstage goes dead silent—then erupts. You just stole the whole movie.';
+    }
+    if (score >= passThreshold) {
+      return postShootPassLine.trim().isNotEmpty
+          ? postShootPassLine.trim()
+          : 'Solid take. You made the final cut and kept your name above the title.';
+    }
+    return postShootFailTaunt.trim().isNotEmpty
+        ? postShootFailTaunt.trim()
+        : 'Cut! The studio execs are sweating—take a hilarious Failing-Forward detour or burn 1 AI Token for a Director\'s Mulligan.';
+  }
 
   /// Converts this episode into a live `ScenePrompt` consumed by `LiveKitSoundstageScreen`
   /// and `TriModalJudgingScreen` without modifying any existing judging contracts.

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../judging_engine.dart';
 import '../main.dart';
 import '../offline_manager.dart';
+import 'ai_failover_router.dart';
 
 enum SystemServiceHealthState {
   healthy,
@@ -49,16 +50,17 @@ class SystemServiceCheck {
 class SystemHealthService extends ChangeNotifier {
   SystemHealthService._internal() {
     OfflineManager.instance.addListener(_onOfflineManagerChanged);
+    AiFailoverRouter.instance.addListener(_onAiRouterChanged);
   }
 
   static final SystemHealthService instance = SystemHealthService._internal();
 
   static const String _envLiveKitUrl = String.fromEnvironment(
     'LIVEKIT_URL',
-    defaultValue: 'wss://act-like-it-3nsihhbg.livekit.cloud',
+    defaultValue: '',
   );
-  static const String _envGeminiApiKey = String.fromEnvironment(
-    'GEMINI_API_KEY',
+  static const String _envViteLiveKitUrl = String.fromEnvironment(
+    'VITE_LIVEKIT_URL',
     defaultValue: '',
   );
 
@@ -147,6 +149,12 @@ class SystemHealthService extends ChangeNotifier {
       return 'All core services online & synchronized.';
     }
     if (pct >= 75) {
+      final aiCheck = _checks.where((c) => c.id == 'gemini_ai').firstOrNull;
+      if (aiCheck != null &&
+          !aiCheck.isHealthy &&
+          aiCheck.label.startsWith('AI:')) {
+        return '${aiCheck.label} · Backup cloud judging active.';
+      }
       final degradedNames = _checks
           .where((c) => !c.isHealthy)
           .map((c) => c.shortCode)
@@ -165,6 +173,11 @@ class SystemHealthService extends ChangeNotifier {
   }
 
   void _onOfflineManagerChanged() {
+    if (_isChecking) return;
+    unawaited(refreshHealthChecks());
+  }
+
+  void _onAiRouterChanged() {
     if (_isChecking) return;
     unawaited(refreshHealthChecks());
   }
@@ -281,7 +294,11 @@ class SystemHealthService extends ChangeNotifier {
   }) {
     final configuredUrl = AppConfig.liveKitUrl.trim().isNotEmpty
         ? AppConfig.liveKitUrl.trim()
-        : _envLiveKitUrl.trim();
+        : (_envLiveKitUrl.trim().isNotEmpty
+            ? _envLiveKitUrl.trim()
+            : (_envViteLiveKitUrl.trim().isNotEmpty
+                ? _envViteLiveKitUrl.trim()
+                : AppConfig.defaultLiveKitCloudUrl));
     final parsedUri = Uri.tryParse(configuredUrl);
     final validWs = parsedUri != null &&
         parsedUri.scheme == 'wss' &&
@@ -325,42 +342,83 @@ class SystemHealthService extends ChangeNotifier {
     required bool isOnline,
     required DateTime now,
   }) {
-    final runtimeOrEnvKey = AppConfig.geminiApiKey.trim().isNotEmpty
-        ? AppConfig.geminiApiKey.trim()
-        : _envGeminiApiKey.trim();
+    final router = AiFailoverRouter.instance;
     final hasCascade = TriModalJudgingEngine.kGeminiModelCascade.isNotEmpty;
     final pendingQueue = OfflineManager.instance.pendingQueueCount;
+    final activeProvider = router.activeProviderName;
+    final thinkingLabel = router.activeThinkingDepthLabel;
 
-    if (runtimeOrEnvKey.isNotEmpty && isOnline && hasCascade) {
+    final bool primaryHealthy = isOnline &&
+        hasCascade &&
+        !router.isPrimaryGeminiInCooldown &&
+        (router.hasPrimaryGeminiConfigured || AiFailoverRouter.useAiEdgeProxy) &&
+        activeProvider == 'GEMINI';
+
+    if (primaryHealthy) {
       return SystemServiceCheck(
         id: 'gemini_ai',
         shortCode: 'AI',
-        label: 'Gemini AI Judging Engine',
+        label: 'AI Judging Engine (GEMINI)',
         score: 25,
         state: SystemServiceHealthState.healthy,
         detail:
-            'Primary ${TriModalJudgingEngine.kGeminiModelCascade.first} active with ${TriModalJudgingEngine.kGeminiModelCascade.length}-model cascade.',
+            'Primary ${router.activeModelUsed} ($thinkingLabel thinking) active · 4-tier failover armed.',
         checkedAtUtc: now,
       );
     }
-    if (hasCascade) {
-      final fallbackReason = !isOnline
-          ? 'Offline store-and-forward judging queue active ($pendingQueue queued).'
-          : 'GEMINI_API_KEY not supplied in client build; deterministic + queued fallback active.';
+
+    final bool failoverCloudActive = isOnline &&
+        hasCascade &&
+        (activeProvider == 'GROQ' ||
+            activeProvider == 'OPENROUTER' ||
+            activeProvider == 'GEMINI-BACKUP' ||
+            (router.isPrimaryGeminiInCooldown &&
+                (router.hasGroqConfigured || router.hasOpenRouterConfigured)));
+
+    if (failoverCloudActive) {
+      final String failoverTag = activeProvider == 'GEMINI-BACKUP'
+          ? 'GEMINI BACKUP'
+          : (activeProvider == 'GROQ' || activeProvider == 'OPENROUTER')
+              ? '$activeProvider FAILOVER'
+              : (router.hasGroqConfigured
+                  ? 'GROQ FAILOVER'
+                  : 'OPENROUTER FAILOVER');
+      final String reasonSuffix =
+          router.lastFailoverReason != null &&
+                  router.lastFailoverReason!.trim().isNotEmpty
+              ? ' · ${router.lastFailoverReason}'
+              : '';
       return SystemServiceCheck(
         id: 'gemini_ai',
         shortCode: 'AI',
-        label: 'Gemini AI Judging Engine',
-        score: 20,
+        label: 'AI: $failoverTag',
+        score: 18,
+        state: SystemServiceHealthState.degraded,
+        detail:
+            'AI: $failoverTag · ${router.activeModelUsed} ($thinkingLabel thinking)$reasonSuffix',
+        checkedAtUtc: now,
+      );
+    }
+
+    if (hasCascade) {
+      final fallbackReason = !isOnline
+          ? 'Offline biometric fallback + store-and-forward queue active ($pendingQueue queued).'
+          : 'No cloud AI key ready (or all tiers in cooldown); local biometric fallback active ($pendingQueue queued).';
+      return SystemServiceCheck(
+        id: 'gemini_ai',
+        shortCode: 'AI',
+        label: 'AI: LOCAL FALLBACK',
+        score: 10,
         state: SystemServiceHealthState.degraded,
         detail: fallbackReason,
         checkedAtUtc: now,
       );
     }
+
     return SystemServiceCheck(
       id: 'gemini_ai',
       shortCode: 'AI',
-      label: 'Gemini AI Judging Engine',
+      label: 'AI Judging Engine',
       score: 5,
       state: SystemServiceHealthState.down,
       detail: 'AI Judging pipeline unavailable.',
@@ -420,6 +478,7 @@ class SystemHealthService extends ChangeNotifier {
   @override
   void dispose() {
     OfflineManager.instance.removeListener(_onOfflineManagerChanged);
+    AiFailoverRouter.instance.removeListener(_onAiRouterChanged);
     super.dispose();
   }
 }

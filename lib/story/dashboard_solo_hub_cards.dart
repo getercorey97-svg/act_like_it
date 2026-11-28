@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../auth/auth_service.dart';
 import '../ui/lobby_models_and_realtime.dart';
 import 'living_media_card.dart';
+import 'quick_play_catalog_15.dart';
 import 'quick_play_controller.dart';
 import 'story_asset_registry.dart';
 import 'story_catalog_35.dart';
@@ -45,6 +46,7 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
 
   Future<void> _refreshSoloHubState() async {
     await StoryStateManager.instance.ensureLoaded();
+    await QuickPlayController.ensureStateLoaded(forceReload: true);
     final remaining =
         await QuickPlayController.getFreeQuickPlaysRemainingToday();
     if (mounted) {
@@ -87,11 +89,15 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
       listenable: Listenable.merge(<Listenable>[
         StoryStateManager.instance,
         AuthService.instance,
+        QuickPlayController.selectedFilter,
+        QuickPlayController.masteryStats,
       ]),
       builder: (context, _) {
         final storyState = StoryStateManager.instance.state;
         final activeEp = StoryStateManager.instance.currentEpisode;
         final auth = AuthService.instance;
+        final activeQpFilter = QuickPlayController.selectedFilter.value;
+        final qpMastery = QuickPlayController.masteryStats.value;
 
         final storyCard = _buildStoryModeHeadlineCard(
           storyState: storyState,
@@ -104,6 +110,8 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
           isVipOrFounder: auth.isVipUnlimitedActive,
           isFounder: auth.isGodModeActive,
           freeRemaining: _freeQuickPlaysLeft,
+          activeFilter: activeQpFilter,
+          masteryStats: qpMastery,
         );
 
         return LayoutBuilder(
@@ -146,7 +154,7 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
     return GestureDetector(
       onTap: _openStoryModeHub,
       child: Container(
-        height: 204,
+        height: 234,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: const Color(0xFFFFD700), width: 2.0),
@@ -300,77 +308,111 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
     required bool isVipOrFounder,
     required bool isFounder,
     required int freeRemaining,
+    required QuickPlayFilter activeFilter,
+    required QuickPlayMasteryStats masteryStats,
   }) {
     final quotaText = isFounder
         ? '∞ FOUNDER · UNLIMITED'
         : (isVipOrFounder
             ? '∞ VIP · UNLIMITED'
-            : 'FREE QUICK PLAYS LEFT TODAY: $freeRemaining / ${QuickPlayController.kDailyFreeQuickPlays}');
+            : 'FREE LEFT TODAY: $freeRemaining / ${QuickPlayController.kDailyFreeQuickPlays}');
 
     return GestureDetector(
       onTap: _launchingQuickPlay ? null : _triggerInstantQuickPlay,
       child: Container(
-        height: 204,
+        height: 234,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFF0CB6D4), width: 2.0),
-          boxShadow: const <BoxShadow>[
+          border: Border.all(color: activeFilter.accentColor, width: 2.0),
+          boxShadow: <BoxShadow>[
             BoxShadow(
-              color: Color(0x440CB6D4),
+              color: activeFilter.accentColor.withValues(alpha: 0.28),
               blurRadius: 18,
-              offset: Offset(0, 6),
+              offset: const Offset(0, 6),
             ),
           ],
         ),
         child: LivingMediaCard(
           slot: StoryAssetRegistry.quickPlayCard,
           borderRadius: BorderRadius.circular(18),
-          accentColor: const Color(0xFF0CB6D4),
+          accentColor: activeFilter.accentColor,
           fallbackIcon: Icons.bolt_rounded,
           fallbackTitle: '1-TAP INSTANT ROLL',
           overlayChild: Padding(
-            padding: const EdgeInsets.all(15),
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xD807090E),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isVipOrFounder
-                          ? const Color(0xFFFFD700)
-                          : const Color(0xFF0CB6D4),
-                    ),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      quotaText,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w900,
-                        color: isVipOrFounder
-                            ? const Color(0xFFFFD700)
-                            : const Color(0xFF0CB6D4),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xD807090E),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isVipOrFounder
+                                ? const Color(0xFFFFD700)
+                                : const Color(0xFF0CB6D4),
+                          ),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            quotaText,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 9.0,
+                              fontWeight: FontWeight.w900,
+                              color: isVipOrFounder
+                                  ? const Color(0xFFFFD700)
+                                  : const Color(0xFF0CB6D4),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xD807090E),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0x88F5DEB3)),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            masteryStats.compactBreakdown,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFF5DEB3),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const Spacer(),
                 const Text(
-                  'SOLO QUICK PLAY · ZERO MENUS',
+                  'SOLO QUICK PLAY · 15 TIERED PARODIES',
                   style: TextStyle(
                     fontFamily: 'monospace',
-                    fontSize: 10,
+                    fontSize: 9.5,
                     fontWeight: FontWeight.w900,
                     color: Color(0xFF7DD3FC),
-                    letterSpacing: 1.1,
+                    letterSpacing: 1.0,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -380,11 +422,27 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                   child: Text(
                     '1-TAP INSTANT ROLL',
                     style: GoogleFonts.cinzel(
-                      fontSize: 19,
+                      fontSize: 18,
                       fontWeight: FontWeight.w900,
                       color: Colors.white,
                     ),
                   ),
+                ),
+                const SizedBox(height: 7),
+                // 4-Pill Difficulty Selector Strip (zero overlap / zero truncation)
+                Row(
+                  children: [
+                    for (int i = 0; i < QuickPlayFilter.values.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 5),
+                      Expanded(
+                        child: _buildDifficultyPill(
+                          filter: QuickPlayFilter.values[i],
+                          isSelected:
+                              QuickPlayFilter.values[i] == activeFilter,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -403,7 +461,7 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                         child: Text(
                           _launchingQuickPlay
                               ? 'ROLLING CAMERA...'
-                              : '⚡ ROLL CAMERA NOW →',
+                              : '⚡ 1-TAP ROLL →',
                           style: const TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 10.5,
@@ -414,17 +472,19 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Expanded(
+                    Expanded(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
                         child: Text(
-                          'AUTO PARODY SCENE',
+                          activeFilter == QuickPlayFilter.shuffle
+                              ? 'ROTATES EASY→MED→HARD'
+                              : '${activeFilter.targetDifficulty!.label} · ${(activeFilter.targetDifficulty!.xpMultiplier).toStringAsFixed(2)}x XP',
                           style: TextStyle(
                             fontFamily: 'monospace',
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFFF5DEB3),
+                            fontSize: 9.0,
+                            fontWeight: FontWeight.w900,
+                            color: activeFilter.accentColor,
                           ),
                         ),
                       ),
@@ -432,6 +492,43 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                   ],
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDifficultyPill({
+    required QuickPlayFilter filter,
+    required bool isSelected,
+  }) {
+    final accent = filter.accentColor;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => QuickPlayController.setSelectedFilter(filter),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? accent.withValues(alpha: 0.28)
+              : const Color(0xCC07090E),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected ? accent : const Color(0x55FFFFFF),
+            width: isSelected ? 1.5 : 1.0,
+          ),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            filter.pillLabel,
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 8.8,
+              fontWeight: FontWeight.w900,
+              color: isSelected ? Colors.white : const Color(0xFFCBD5E1),
             ),
           ),
         ),

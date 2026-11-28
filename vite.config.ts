@@ -1,11 +1,45 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), '');
+
+  // Option A Vercel Non-VITE_ Allowlist Bridge:
+  // Strictly maps ONLY the 7 allowlisted client-safe keys; server-only service-role and SFU secrets stay excluded.
+  const supabaseUrl =
+    env.VITE_SUPABASE_URL ||
+    env.SUPABASE_URL ||
+    'https://tcflglijmtegujkuzcyn.supabase.co';
+  const supabaseAnonKey =
+    env.VITE_SUPABASE_ANON_KEY ||
+    env.SUPABASE_ANON_KEY ||
+    'sb_publishable_2-0RY7aHtubt70tNha0auQ_QJdi_Bur';
+  const livekitUrl =
+    env.VITE_LIVEKIT_URL ||
+    env.LIVEKIT_URL ||
+    'wss://act-like-it-3nsihhbg.livekit.cloud';
+  const geminiApiKey = env.VITE_GEMINI_API_KEY || env.GEMINI_API_KEY || '';
+  const geminiApiKeyBackup =
+    env.VITE_GEMINI_API_KEY_BACKUP || env.GEMINI_API_KEY_BACKUP || '';
+  const groqApiKey = env.VITE_GROQ_API_KEY || env.GROQ_API_KEY || '';
+  const openRouterApiKey =
+    env.VITE_OPENROUTER_API_KEY || env.OPENROUTER_API_KEY || '';
+
   return {
     plugins: [react(), tailwindcss()],
+    define: {
+      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(supabaseUrl),
+      'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(supabaseAnonKey),
+      'import.meta.env.VITE_LIVEKIT_URL': JSON.stringify(livekitUrl),
+      'import.meta.env.VITE_GEMINI_API_KEY': JSON.stringify(geminiApiKey),
+      'import.meta.env.VITE_GEMINI_API_KEY_BACKUP':
+        JSON.stringify(geminiApiKeyBackup),
+      'import.meta.env.VITE_GROQ_API_KEY': JSON.stringify(groqApiKey),
+      'import.meta.env.VITE_OPENROUTER_API_KEY':
+        JSON.stringify(openRouterApiKey),
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -13,6 +13,7 @@ import '../lobby.dart';
 import '../main.dart';
 import '../qa/qa_overlay.dart';
 import '../qa/qa_web_portal.dart';
+import '../services/ai_failover_router.dart';
 import '../services/system_health_service.dart';
 import 'lobby_models_and_realtime.dart';
 import 'scene_vault_screen.dart';
@@ -73,6 +74,7 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
   List<Map<String, dynamic>> _issuedCredentials = <Map<String, dynamic>>[];
 
   RealtimeChannel? _founderRealtimeChannel;
+  Timer? _cooldownTickTimer;
 
   // Create User / Tester Credential form controllers
   final TextEditingController _nameController = TextEditingController();
@@ -87,8 +89,16 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
   @override
   void initState() {
     super.initState();
-    _selectedTabIndex = widget.initialTabIndex.clamp(0, 2);
+    _selectedTabIndex = widget.initialTabIndex.clamp(0, 2).toInt();
     _subscribeToLiveTables();
+    _cooldownTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final hasCooldown = AiFailoverRouter.instance.providerStatuses.values
+          .any((s) => s.inCooldown);
+      if (hasCooldown) {
+        setState(() {});
+      }
+    });
     unawaited(_refreshLiveRosterAndTelemetry());
   }
 
@@ -129,6 +139,8 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
 
   @override
   void dispose() {
+    _cooldownTickTimer?.cancel();
+    _cooldownTickTimer = null;
     if (_founderRealtimeChannel != null) {
       try {
         supabaseOrNull?.removeChannel(_founderRealtimeChannel!);
@@ -343,8 +355,9 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
     final resolvedEmail = rawEmail.isNotEmpty
         ? rawEmail.toLowerCase()
         : '${cleanHandle.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}@actlikeit.stage';
-    final parsedTokens =
-        (int.tryParse(_tokensController.text.trim()) ?? 250).clamp(0, 999999);
+    final parsedTokens = (int.tryParse(_tokensController.text.trim()) ?? 250)
+        .clamp(0, 999999)
+        .toInt();
     final customCode = _customCodeController.text.trim().toUpperCase();
     final passcode = customCode.isNotEmpty
         ? customCode
@@ -502,8 +515,9 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
   Widget build(BuildContext context) {
     final auth = AuthService.instance;
     final health = SystemHealthService.instance;
+    final router = AiFailoverRouter.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[auth, health]),
+      listenable: Listenable.merge(<Listenable>[auth, health, router]),
       builder: (context, _) {
         final simulatePaywall = auth.adminSimulatePaywall;
         final godMode = auth.isGodModeActive;
@@ -1393,9 +1407,12 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
     required bool godMode,
   }) {
     final health = SystemHealthService.instance;
+    final router = AiFailoverRouter.instance;
     return ListView(
       children: [
         const SystemHealthTable(),
+        const SizedBox(height: 10),
+        _buildAiFailoverRouterCard(router: router, health: health),
         const SizedBox(height: 10),
         // Paywall simulator toggle
         Container(
@@ -1650,7 +1667,339 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
               ],
             ),
           ),
+        const SizedBox(height: 24),
       ],
+    );
+  }
+
+  Widget _buildAiFailoverRouterCard({
+    required AiFailoverRouter router,
+    required SystemHealthService health,
+  }) {
+    final statuses = router.providerStatuses;
+    final primaryStatus = statuses['GEMINI'];
+    final groqStatus = statuses['GROQ'];
+    final openRouterStatus = statuses['OPENROUTER'];
+    final activeProvider = router.activeProviderName;
+    final bool isFailover = router.isUsingFailover;
+    final Color accentColor = activeProvider == 'GEMINI'
+        ? const Color(0xFF00FF88)
+        : (activeProvider == 'LOCAL'
+            ? const Color(0xFFFF2A55)
+            : const Color(0xFFFFD60A));
+
+    final activeCooldowns = statuses.values
+        .where((s) => s.inCooldown && s.cooldownRemainingSeconds > 0)
+        .toList(growable: false);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color(0xFF0C1220),
+            Color(0xFF150A12),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: accentColor.withValues(alpha: 0.78),
+          width: 1.4,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.hub_rounded, size: 16, color: accentColor),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'AI FAILOVER & QUOTA ROUTER',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.8,
+                        color: Color(0xFFF5DEB3),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0x260CB6D4),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: const Color(0xFF0CB6D4)),
+                ),
+                child: Text(
+                  'THINK: ${router.activeThinkingDepthLabel}',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF0CB6D4),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'ACTIVE: $activeProvider · ${router.activeModelUsed}',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: accentColor,
+                    ),
+                  ),
+                ),
+              ),
+              if (isFailover) ...[
+                const SizedBox(width: 6),
+                const Text(
+                  'FAILOVER',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFFFFD60A),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              if (primaryStatus != null)
+                Expanded(child: _buildProviderReadinessPill(primaryStatus)),
+              const SizedBox(width: 6),
+              if (groqStatus != null)
+                Expanded(child: _buildProviderReadinessPill(groqStatus)),
+              const SizedBox(width: 6),
+              if (openRouterStatus != null)
+                Expanded(child: _buildProviderReadinessPill(openRouterStatus)),
+            ],
+          ),
+          if (activeCooldowns.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0x26FFD60A),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFFD60A)),
+              ),
+              child: Text(
+                'COOLDOWN ACTIVE: ${activeCooldowns.map((s) => '${s.id} (${s.cooldownRemainingSeconds}s)').join(' · ')}',
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFFFD60A),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          const Text(
+            'MINIMUM THINKING FLOOR (LOCKED >= MEDIUM)',
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 9.5,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF94A3B8),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: _buildThinkingDepthButton(
+                  label: 'MEDIUM (Default)',
+                  selected: router.thinkingDepth == AiThinkingDepth.medium,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    router.setThinkingDepth(AiThinkingDepth.medium);
+                    unawaited(health.refreshHealthChecks());
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildThinkingDepthButton(
+                  label: 'HIGH (Deep Audit)',
+                  selected: router.thinkingDepth == AiThinkingDepth.high,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    router.setThinkingDepth(AiThinkingDepth.high);
+                    unawaited(health.refreshHealthChecks());
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'SIMULATE PRIMARY 429 FAILOVER',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Forces Tier 1 Gemini into QA 429 cooldown so Groq / OpenRouter failover & Yellow status light can be verified live.',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: router.simulatePrimaryQuotaExhausted,
+                activeThumbColor: const Color(0xFFFFD60A),
+                onChanged: (val) {
+                  HapticFeedback.mediumImpact();
+                  router.setSimulatePrimaryQuotaExhausted(val);
+                  unawaited(health.refreshHealthChecks());
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFF5DEB3),
+                side: const BorderSide(color: Color(0xFFF5DEB3), width: 1.2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              ),
+              onPressed: () {
+                HapticFeedback.mediumImpact();
+                router.resetCooldowns();
+                unawaited(health.refreshHealthChecks());
+              },
+              icon: const Icon(Icons.restart_alt_rounded, size: 15),
+              label: const Text(
+                'RESET ALL COOLDOWNS',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProviderReadinessPill(AiProviderStatus status) {
+    final Color pillColor = !status.configured
+        ? const Color(0xFF94A3B8)
+        : (status.inCooldown
+            ? const Color(0xFFFFD60A)
+            : const Color(0xFF00FF88));
+    final String shortName = status.id == 'GEMINI'
+        ? 'GEMINI'
+        : (status.id == 'GROQ' ? 'GROQ' : 'OPENRTR');
+    final String stateText = status.inCooldown
+        ? '${status.cooldownRemainingSeconds}s'
+        : status.readinessTag;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xFF07090E),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: pillColor.withValues(alpha: 0.7)),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          '$shortName: $stateText',
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 9,
+            fontWeight: FontWeight.w900,
+            color: pillColor,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildThinkingDepthButton({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? const Color(0xFF0CB6D4)
+              : const Color(0xFF07090E),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected
+                ? const Color(0xFF0CB6D4)
+                : const Color(0xFF334155),
+          ),
+        ),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                color: selected
+                    ? const Color(0xFF07090E)
+                    : const Color(0xFFCBD5E1),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

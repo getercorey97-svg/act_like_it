@@ -87,9 +87,12 @@ alter table if exists public.qa_feedback
       'NDA_APPROVED',
       'NDA_REJECTED',
       'NDA_BREACH',
-      'PASSCODE_VERIFIED'
+      'PASSCODE_VERIFIED',
+      'JUDGING_TELEMETRY',
+      'CALIBRATION_TELEMETRY',
+      'SANDBOX_TELEMETRY'
     )
-  );
+  ) not valid;
 
 -- 4. Add public.nda_tester_approvals to Supabase Realtime publication
 do $$

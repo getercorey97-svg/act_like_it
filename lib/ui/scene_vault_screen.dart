@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../lobby.dart';
 import '../auth/auth_service.dart';
 import '../monetization/payment_dashboard_screen.dart';
+import '../services/ai_failover_router.dart';
 import 'premiere_red_carpet_painters.dart';
 import 'parody_scenes_catalog.dart';
 import 'game_app_bar.dart';
@@ -163,7 +164,8 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
     final prompts = kBuiltInSceneVault[category] ?? const [];
     if (prompts.isEmpty) return null;
     final idx = (_selectedPromptIndexByCategory[category] ?? 0)
-        .clamp(0, prompts.length - 1);
+        .clamp(0, prompts.length - 1)
+        .toInt();
     return prompts[idx];
   }
 
@@ -318,7 +320,8 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
                   },
                   itemBuilder: (context, index) {
                     final ticket = kVaultEraTickets[index];
-                    final delta = (_pagePosition - index).abs().clamp(0.0, 1.0);
+                    final delta =
+                        (_pagePosition - index).abs().clamp(0.0, 1.0).toDouble();
                     final scale = 1.0 - (delta * 0.07);
 
                     return Transform.scale(
@@ -365,7 +368,8 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
   Widget _buildLargeMovieTicket(VaultEraTicketSpec ticket) {
     final prompts = kBuiltInSceneVault[ticket.category] ?? const [];
     final promptIndex = (_selectedPromptIndexByCategory[ticket.category] ?? 0)
-        .clamp(0, prompts.isEmpty ? 0 : prompts.length - 1);
+        .clamp(0, prompts.isEmpty ? 0 : prompts.length - 1)
+        .toInt();
     final activePrompt = prompts.isNotEmpty ? prompts[promptIndex] : null;
     final isUnlocked = AuthService.instance.isGodModeActive ||
         AuthService.instance.hasAllEraBundle ||
@@ -722,13 +726,17 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
   }
 
   /// Fixture #13: "The Writer's Room" AI Custom Scene Generator (1 AI Token).
+  /// Routes live generation through `AiFailoverRouter` (Gemini -> Groq
+  /// `openai/gpt-oss-120b` -> `openai/gpt-oss-20b` -> OpenRouter `:free`) at
+  /// minimum `MEDIUM` reasoning, with seamless offline/fallback synthesis and
+  /// protected 1-token deduction only after a scene is successfully built.
   Future<void> _openWritersRoomCustomSceneModal() async {
     HapticFeedback.mediumImpact();
     final objectCtrl = TextEditingController(text: 'A Haunted Toaster');
     final jobCtrl = TextEditingController(text: 'A Corrupt Senator');
     final emotionCtrl = TextEditingController(text: 'Paranoid Whispering');
 
-    final createdScene = await showModalBottomSheet<OriginalParodySceneEntry>(
+    final ScenePrompt? createdScene = await showModalBottomSheet<ScenePrompt>(
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF0B0E17),
@@ -736,122 +744,248 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              18,
-              20,
-              MediaQuery.of(ctx).viewInsets.bottom + 24,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  '✍️ THE WRITER\'S ROOM · AI CUSTOM SCENE GENERATOR',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFFFFD700),
-                  ),
+        bool isGenerating = false;
+        String? statusHint;
+
+        Future<void> generateScene(StateSetter setModalState) async {
+          if (isGenerating) return;
+          final auth = AuthService.instance;
+          if (!auth.isVipUnlimitedActive && auth.aiTokenBalance < 1) {
+            setModalState(() {
+              statusHint =
+                  'Insufficient AI Tokens (1 required). Visit VIP Box Office to top up.';
+            });
+            return;
+          }
+
+          setModalState(() {
+            isGenerating = true;
+            statusHint =
+                'Drafting original script via ${AiFailoverRouter.instance.activeProviderName} (${AiFailoverRouter.instance.activeThinkingDepthLabel} thinking)...';
+          });
+
+          final rawObj = objectCtrl.text.trim().isEmpty
+              ? 'A Haunted Toaster'
+              : objectCtrl.text.trim();
+          final rawJob = jobCtrl.text.trim().isEmpty
+              ? 'A Corrupt Senator'
+              : jobCtrl.text.trim();
+          final rawEmotion = emotionCtrl.text.trim().isEmpty
+              ? 'Paranoid Whispering'
+              : emotionCtrl.text.trim();
+
+          ScenePrompt? synthesized;
+          if (AiFailoverRouter.instance.hasAnyCloudKeyConfigured) {
+            try {
+              final writersPrompt = '''
+Create one original, hilarious, 100% copyright-safe 30-second acting audition scene for "ACT LIKE IT".
+Ingredients:
+- Bizarre Object: "$rawObj"
+- Character Occupation: "$rawJob"
+- Target Emotion: "$rawEmotion"
+
+Return ONLY valid JSON with these exact keys:
+{
+  "title": "<punchy cinematic scene title>",
+  "characterName": "<character name + occupation>",
+  "promptScript": "<3-4 vivid spoken sentences for Solo Monologue (~55 words)>",
+  "duetLeadA": "<1-2 punchy spoken lines for Lead A>",
+  "duetLeadB": "<1-2 reactive spoken lines for Lead B>",
+  "directorCue": "<1 concrete physical/vocal acting direction>",
+  "emotionalTarget": "<concise target emotion>",
+  "improvTwist": "15s Curveball: <sudden hilarious mid-scene twist>"
+}
+''';
+              final resp = await AiFailoverRouter.instance.generateTextOrJson(
+                promptText: writersPrompt,
+                systemInstruction:
+                    'You are an Emmy-winning Hollywood comedy/drama showrunner writing punchy 30-second screen test scripts. Return strict JSON only.',
+              );
+              final j = resp.json;
+              final solo = (j['promptScript'] ?? '').toString().trim();
+              if (solo.length >= 24) {
+                final ts = DateTime.now().millisecondsSinceEpoch % 100000;
+                synthesized = ScenePrompt(
+                  id: 'writers_room_$ts',
+                  category: SceneCategory.specialtyCultClassics,
+                  title: (j['title'] ?? 'The $rawObj Incident')
+                      .toString()
+                      .trim(),
+                  filmOrSeries:
+                      'The Writer\'s Room (${resp.providerName} Original)',
+                  releaseYear: 2026,
+                  characterName:
+                      (j['characterName'] ?? rawJob).toString().trim(),
+                  promptScript: solo,
+                  duetLeadA: (j['duetLeadA'] ?? solo).toString().trim(),
+                  duetLeadB: (j['duetLeadB'] ??
+                          'Drop the $rawObj right now before security hears us!')
+                      .toString()
+                      .trim(),
+                  directorCue: (j['directorCue'] ??
+                          'Channel $rawEmotion while gesturing with the imaginary $rawObj.')
+                      .toString()
+                      .trim(),
+                  emotionalTarget:
+                      (j['emotionalTarget'] ?? rawEmotion).toString().trim(),
+                  improvTwist: (j['improvTwist'] ??
+                          '15s Curveball: Realize your microphone is broadcasting live to the entire studio!')
+                      .toString()
+                      .trim(),
+                );
+              }
+            } catch (_) {
+              synthesized = null;
+            }
+          }
+
+          synthesized ??= buildFallbackWritersRoomScene(
+            bizarreObject: rawObj,
+            occupation: rawJob,
+            emotionalState: rawEmotion,
+          );
+
+          if (!auth.isVipUnlimitedActive) {
+            await auth.consumeAiToken();
+          }
+
+          if (ctx.mounted) {
+            Navigator.of(ctx).pop(synthesized);
+          }
+        }
+
+        return StatefulBuilder(
+          builder: (modalCtx, setModalState) {
+            return SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  20,
+                  24,
+                  MediaQuery.of(modalCtx).viewInsets.bottom + 24,
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Pitch 3 ingredients (1 AI Token). Gemini 2.5 Flash synthesizes a custom Solo + Duet script with a 15-second Improv Curveball.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: objectCtrl,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: const InputDecoration(
-                    labelText: '1. Bizarre Object (e.g., A Haunted Toaster)',
-                    filled: true,
-                    fillColor: Color(0xFF141926),
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: jobCtrl,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: const InputDecoration(
-                    labelText: '2. Occupation (e.g., A Corrupt Senator)',
-                    filled: true,
-                    fillColor: Color(0xFF141926),
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: emotionCtrl,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: const InputDecoration(
-                    labelText: '3. Emotional State (e.g., Paranoid Whispering)',
-                    filled: true,
-                    fillColor: Color(0xFF141926),
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFD700),
-                    foregroundColor: const Color(0xFF05070B),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  onPressed: () {
-                    final scene = buildFallbackWritersRoomScene(
-                      bizarreObject: objectCtrl.text,
-                      occupation: jobCtrl.text,
-                      emotionalState: emotionCtrl.text,
-                    );
-                    Navigator.of(ctx).pop(scene);
-                  },
-                  icon: const Icon(Icons.auto_awesome_rounded),
-                  label: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'GENERATE CUSTOM SCRIPT & STEP ONTO SET (1 AI TOKEN)',
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      '✍️ THE WRITER\'S ROOM · AI CUSTOM SCENE GENERATOR',
                       style: TextStyle(
                         fontFamily: 'monospace',
+                        fontSize: 12,
                         fontWeight: FontWeight.w900,
+                        color: Color(0xFFFFD700),
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Pitch 3 ingredients (1 AI Token). AI Director (Gemini + Groq Failover) synthesizes a custom Solo + Duet script with a 15-second Improv Curveball.',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: objectCtrl,
+                      enabled: !isGenerating,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText: '1. Bizarre Object (e.g., A Haunted Toaster)',
+                        filled: true,
+                        fillColor: Color(0xFF141926),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: jobCtrl,
+                      enabled: !isGenerating,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText: '2. Occupation (e.g., A Corrupt Senator)',
+                        filled: true,
+                        fillColor: Color(0xFF141926),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: emotionCtrl,
+                      enabled: !isGenerating,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText:
+                            '3. Emotional State (e.g., Paranoid Whispering)',
+                        filled: true,
+                        fillColor: Color(0xFF141926),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    if (statusHint != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        statusHint!,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0CB6D4),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFD700),
+                        foregroundColor: const Color(0xFF05070B),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      onPressed: isGenerating
+                          ? null
+                          : () => generateScene(setModalState),
+                      icon: isGenerating
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Color(0xFF05070B),
+                              ),
+                            )
+                          : const Icon(Icons.auto_awesome_rounded),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          isGenerating
+                              ? 'SYNTHESIZING SCRIPT...'
+                              : 'GENERATE CUSTOM SCRIPT & STEP ONTO SET (1 AI TOKEN)',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
 
+    objectCtrl.dispose();
+    jobCtrl.dispose();
+    emotionCtrl.dispose();
+
     if (createdScene != null && mounted) {
       kWritersRoomCustomScenes.insert(0, createdScene);
       setState(() {});
-      final customPrompt = ScenePrompt(
-        id: createdScene.id,
-        category: SceneCategory.specialtyCultClassics,
-        title: createdScene.title,
-        filmOrSeries: 'The Writer\'s Room Original',
-        releaseYear: createdScene.releaseYear,
-        characterName: createdScene.characterName,
-        promptScript: createdScene.script,
-        directorCue: createdScene.directorNote,
-        emotionalTarget: createdScene.targetEmotion,
-        duetLeadA: createdScene.duetLeadA,
-        duetLeadB: createdScene.duetLeadB,
-        improvTwist: createdScene.improvTwist,
-      );
       await Navigator.of(context).push(
         StageSharedTransitionRoute(
           page: LobbyMatchmakingScreen(
             initialCategory: SceneCategory.specialtyCultClassics,
-            initialPromptOverride: customPrompt,
+            initialPromptOverride: createdScene,
             startInJoinMode: false,
             autoCreateOnInit: true,
           ),

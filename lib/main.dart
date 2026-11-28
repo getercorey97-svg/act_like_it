@@ -82,18 +82,34 @@ class AppConfig {
 
   static const String _envSupabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
-    defaultValue: defaultSupabaseUrl,
+    defaultValue: '',
+  );
+  static const String _envViteSupabaseUrl = String.fromEnvironment(
+    'VITE_SUPABASE_URL',
+    defaultValue: '',
   );
   static const String _envSupabaseAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
-    defaultValue: defaultSupabaseAnonKey,
+    defaultValue: '',
+  );
+  static const String _envViteSupabaseAnonKey = String.fromEnvironment(
+    'VITE_SUPABASE_ANON_KEY',
+    defaultValue: '',
   );
   static const String _envLiveKitUrl = String.fromEnvironment(
     'LIVEKIT_URL',
-    defaultValue: defaultLiveKitCloudUrl,
+    defaultValue: '',
+  );
+  static const String _envViteLiveKitUrl = String.fromEnvironment(
+    'VITE_LIVEKIT_URL',
+    defaultValue: '',
   );
   static const String _envGeminiApiKey = String.fromEnvironment(
     'GEMINI_API_KEY',
+    defaultValue: '',
+  );
+  static const String _envViteGeminiApiKey = String.fromEnvironment(
+    'VITE_GEMINI_API_KEY',
     defaultValue: '',
   );
 
@@ -116,24 +132,33 @@ class AppConfig {
   static String get supabaseUrl {
     if (_runtimeSupabaseUrl.isNotEmpty) return _runtimeSupabaseUrl;
     final defined = _sanitizeDefine(_envSupabaseUrl);
-    return defined.isNotEmpty ? defined : defaultSupabaseUrl;
+    if (defined.isNotEmpty) return defined;
+    final viteDefined = _sanitizeDefine(_envViteSupabaseUrl);
+    return viteDefined.isNotEmpty ? viteDefined : defaultSupabaseUrl;
   }
 
   static String get supabaseAnonKey {
     if (_runtimeSupabaseAnonKey.isNotEmpty) return _runtimeSupabaseAnonKey;
     final defined = _sanitizeDefine(_envSupabaseAnonKey);
-    return defined.isNotEmpty ? defined : defaultSupabaseAnonKey;
+    if (defined.isNotEmpty) return defined;
+    final viteDefined = _sanitizeDefine(_envViteSupabaseAnonKey);
+    return viteDefined.isNotEmpty ? viteDefined : defaultSupabaseAnonKey;
   }
 
   static String get liveKitUrl {
     if (_runtimeLiveKitUrl.isNotEmpty) return _runtimeLiveKitUrl;
     final defined = _sanitizeDefine(_envLiveKitUrl);
-    return defined.isNotEmpty ? defined : defaultLiveKitCloudUrl;
+    if (defined.isNotEmpty) return defined;
+    final viteDefined = _sanitizeDefine(_envViteLiveKitUrl);
+    return viteDefined.isNotEmpty ? viteDefined : defaultLiveKitCloudUrl;
   }
 
-  static String get geminiApiKey => _runtimeGeminiApiKey.isNotEmpty
-      ? _runtimeGeminiApiKey
-      : _sanitizeDefine(_envGeminiApiKey);
+  static String get geminiApiKey {
+    if (_runtimeGeminiApiKey.isNotEmpty) return _runtimeGeminiApiKey;
+    final defined = _sanitizeDefine(_envGeminiApiKey);
+    if (defined.isNotEmpty) return defined;
+    return _sanitizeDefine(_envViteGeminiApiKey);
+  }
 
   static bool get hasCloudSupabase =>
       supabaseUrl.startsWith('https://') &&

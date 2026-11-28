@@ -31,6 +31,8 @@ import 'ui/living_25d_animation_engine.dart';
 import 'ui/soundstage_audio_controller.dart';
 import 'ui/tutorial_overlay.dart';
 import 'auth/auth_service.dart';
+import 'services/ai_failover_router.dart';
+import 'story/quick_play_catalog_15.dart';
 import 'story/quick_play_controller.dart';
 
 /// Top-level isolate helper for off-thread JSON encoding of facial telemetry.
@@ -263,6 +265,9 @@ class AiTelemetricsReport {
   final String improvementTip;
   final Map<String, double> undercoverPillars;
   final bool baselineCalibrated;
+  final String aiProviderUsed;
+  final String aiModelUsed;
+  final String aiThinkingLevel;
 
   const AiTelemetricsReport({
     required this.overallAiScore,
@@ -290,6 +295,9 @@ class AiTelemetricsReport {
         'Hold eye contact 1.5 seconds longer after your climax line and let the vocal drop land.',
     this.undercoverPillars = const <String, double>{},
     this.baselineCalibrated = false,
+    this.aiProviderUsed = 'GEMINI',
+    this.aiModelUsed = 'gemini-3.8-flash',
+    this.aiThinkingLevel = 'MEDIUM',
   })  : compositeAiScore = compositeAiScore ?? overallAiScore,
         facialKinesiologyScore =
             facialKinesiologyScore ?? facialExpressionScore,
@@ -565,6 +573,9 @@ class AiTelemetricsReport {
           : 'Pause half a beat before your turning line and lock eyes into the lens for maximum dramatic punch.',
       undercoverPillars: parsedUndercover,
       baselineCalibrated: json['baselineCalibrated'] == true,
+      aiProviderUsed: (json['aiProviderUsed'] ?? 'GEMINI').toString(),
+      aiModelUsed: (json['aiModelUsed'] ?? 'gemini-3.8-flash').toString(),
+      aiThinkingLevel: (json['aiThinkingLevel'] ?? 'MEDIUM').toString(),
     );
   }
 
@@ -579,8 +590,11 @@ class AiTelemetricsReport {
     Map<String, dynamic>? facialTelemetrySummary,
     Map<String, dynamic>? audioProsodySummary,
     bool isVoiceOnlyRadioDrama = false,
+    String? aiProviderUsedOverride,
+    String? aiModelUsedOverride,
+    String? aiThinkingLevelOverride,
   }) {
-    final safeMaxMs = recordedDurationMs.clamp(1000, 30000);
+    final safeMaxMs = recordedDurationMs.clamp(1000, 30000).toInt();
     final isHardwareSilenceOrAborted =
         recordedDurationMs < 2000 || avgDecibels < -38.0;
 
@@ -784,6 +798,9 @@ class AiTelemetricsReport {
       improvementTip: improvementTip,
       undercoverPillars: undercoverPillars,
       baselineCalibrated: hasCalibratedBaseline,
+      aiProviderUsed: aiProviderUsedOverride ?? aiProviderUsed,
+      aiModelUsed: aiModelUsedOverride ?? aiModelUsed,
+      aiThinkingLevel: aiThinkingLevelOverride ?? aiThinkingLevel,
     );
   }
 }
@@ -793,21 +810,14 @@ class TriModalJudgingEngine extends ChangeNotifier {
   static const String kPrimaryGeminiModel = 'gemini-3.8-flash';
   static const String kGeminiV1BetaEndpointBase =
       'https://generativelanguage.googleapis.com/v1beta/models';
-  // Locked Nov/Dec 2026 Resilient Gemini Model Fallback Router
-  static const List<String> kGeminiModelFallbackOrder = <String>[
-    'gemini-3.8-flash',
-    'gemini-3.6-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-2.5-flash',
-  ];
+  // Locked Nov 2026 Resilient Gemini Model Cascade (minimum MEDIUM thinking via AiFailoverRouter)
+  static const List<String> kGeminiModelFallbackOrder =
+      AiFailoverRouter.kGeminiModels;
   static const List<String> kGeminiModelCascade = kGeminiModelFallbackOrder;
 
-  /// Direct `v1beta` REST transport for Gemini 3.x / 2.5 Flash multimodal judging.
-  /// Sends `x-goog-api-key` header (never logged), supports `systemInstruction`,
-  /// inline JPEG keyframes + compressed take audio (`inlineData`), forces
-  /// `responseMimeType: 'application/json'`, parses the response off-thread via
-  /// `compute()` while explicitly skipping `part['thought'] == true`, and steps
-  /// cleanly across `kGeminiModelFallbackOrder` on 404/429/5xx or timeout.
+  /// Legacy compatibility wrapper routed directly through `AiFailoverRouter`
+  /// (Tier 1 Gemini 3.8/3.6/3.5-lite/3.1-lite at min `MEDIUM` thinking ->
+  /// Tier 2 Groq Whisper + Qwen 3.8 / GPT-OSS -> Tier 3 OpenRouter `:free`).
   static Future<Map<String, dynamic>> callGeminiV1BetaRest({
     required String apiKey,
     required String promptText,
@@ -815,94 +825,42 @@ class TriModalJudgingEngine extends ChangeNotifier {
     List<({String mimeType, Uint8List bytes})> inlineMedia =
         const <({String mimeType, Uint8List bytes})>[],
     double temperature = 0.35,
-    Duration timeout = const Duration(seconds: 22),
+    Duration timeout = const Duration(seconds: 30),
     List<String> modelOrder = kGeminiModelFallbackOrder,
   }) async {
-    final trimmedKey = apiKey.trim();
-    if (trimmedKey.isEmpty) {
-      throw Exception('Runtime GEMINI_API_KEY is empty.');
-    }
+    final jpegFrames = <Uint8List>[];
+    Uint8List? audioBytes;
+    String audioMime = 'audio/mp4';
+    final extraMedia = <({String mimeType, Uint8List bytes})>[];
 
-    final requestParts = <Map<String, dynamic>>[
-      <String, dynamic>{'text': promptText},
-    ];
     for (final media in inlineMedia) {
       if (media.bytes.isEmpty) continue;
-      requestParts.add(<String, dynamic>{
-        'inlineData': <String, dynamic>{
-          'mimeType': media.mimeType,
-          'data': base64Encode(media.bytes),
-        },
-      });
-    }
-
-    final payloadMap = <String, dynamic>{
-      if (systemInstruction != null && systemInstruction.trim().isNotEmpty)
-        'systemInstruction': <String, dynamic>{
-          'parts': <Map<String, dynamic>>[
-            <String, dynamic>{'text': systemInstruction},
-          ],
-        },
-      'contents': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'role': 'user',
-          'parts': requestParts,
-        },
-      ],
-      'generationConfig': <String, dynamic>{
-        'responseMimeType': 'application/json',
-        'temperature': temperature,
-      },
-    };
-    final encodedBody = jsonEncode(payloadMap);
-
-    Object? lastError;
-    for (final candidateModel in modelOrder) {
-      try {
-        final uri = Uri.parse(
-          '$kGeminiV1BetaEndpointBase/$candidateModel:generateContent',
-        );
-        final response = await http
-            .post(
-              uri,
-              headers: <String, String>{
-                'Content-Type': 'application/json; charset=utf-8',
-                'x-goog-api-key': trimmedKey,
-              },
-              body: encodedBody,
-            )
-            .timeout(timeout);
-
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          Map<String, dynamic> parsed;
-          try {
-            parsed = await compute(
-              _parseGeminiRestEnvelopeInIsolate,
-              response.body,
-            );
-          } catch (_) {
-            parsed = _parseGeminiRestEnvelopeInIsolate(response.body);
-          }
-          if (parsed.isNotEmpty) {
-            return parsed;
-          }
-          lastError = FormatException(
-            'Gemini model $candidateModel returned empty JSON payload.',
-          );
-          continue;
-        }
-
-        // Automatically cascade to next model on 404, 429, 5xx, or model-scoped errors
-        lastError = Exception(
-          'Gemini model $candidateModel HTTP ${response.statusCode}',
-        );
-      } catch (err) {
-        lastError = err;
+      final lowerMime = media.mimeType.toLowerCase();
+      if (lowerMime.startsWith('image/')) {
+        jpegFrames.add(media.bytes);
+      } else if (lowerMime.startsWith('audio/') && audioBytes == null) {
+        audioBytes = media.bytes;
+        audioMime = media.mimeType;
+      } else {
+        extraMedia.add(media);
       }
     }
 
-    throw lastError ??
-        Exception('All Gemini v1beta model candidates failed to return JSON.');
+    final routerResp = await AiFailoverRouter.instance.generateStructuredJson(
+      promptText: promptText,
+      systemInstruction: systemInstruction,
+      jpegKeyframes: jpegFrames,
+      takeAudioBytes: audioBytes,
+      takeAudioMimeType: audioMime,
+      extraInlineMedia: extraMedia,
+      explicitGeminiApiKey: apiKey.trim().isNotEmpty ? apiKey.trim() : null,
+    );
+    return <String, dynamic>{
+      ...routerResp.json,
+      'aiProviderUsed': routerResp.providerName,
+      'aiModelUsed': routerResp.modelUsed,
+      'aiThinkingLevel': routerResp.thinkingLevel,
+    };
   }
 
   static final RegExp _uuidRegex = RegExp(
@@ -1375,9 +1333,10 @@ class TriModalJudgingEngine extends ChangeNotifier {
         }
       }
 
-      if (AppConfig.geminiApiKey.isEmpty || !OfflineManager.instance.isOnline) {
+      if (!AiFailoverRouter.instance.hasAnyCloudKeyConfigured ||
+          !OfflineManager.instance.isOnline) {
         throw Exception(
-          'Runtime GEMINI_API_KEY unavailable or device is currently offline.',
+          'No cloud AI provider key configured or device is currently offline.',
         );
       }
 
@@ -1451,6 +1410,12 @@ MILLISECOND TELEMETRY PROOF REQUIREMENT:
 You MUST cite at least 2 real timestamped moments in `directorNote` / `director_critique` (e.g., "[00:04.180]", "[00:15.420]") referencing real telemetry epochs or `peakMicroEvents`, return 3 exact millisecond receipts in `receiptStamps` and `millisecond_proof_timestamps`, 1 concrete `improvementTip` for the next take, plus detailed `facial_micro_expressions` and `vocal_prosody_shifts` arrays with `timestamp_ms`.
 ''';
 
+      final quickPlaySceneMeta = QuickPlayCatalog.byId(scene.id);
+      final quickPlayTierDirective = quickPlaySceneMeta != null
+          ? '- Quick Play Difficulty Tier: ${quickPlaySceneMeta.difficulty.label} (${quickPlaySceneMeta.difficulty.xpMultiplier}x XP)\n'
+              '- Quick Play Virtual Academy Panel Tone Calibration: ${quickPlaySceneMeta.difficulty.coachingHint}\n'
+          : '';
+
       final promptText = '''
 AUDIT THIS SOUNDSTAGE SCREEN TEST AGAINST THE SCENE BRIEF (4-CHANNEL MULTIMODAL FUSION):
 - Scene Title: "${scene.title}"
@@ -1464,7 +1429,7 @@ AUDIT THIS SOUNDSTAGE SCREEN TEST AGAINST THE SCENE BRIEF (4-CHANNEL MULTIMODAL 
 - Mid-Scene Improv Twist (15-second Curveball): "${improvTwistText ?? scene.improvTwist}"
 - Mode: ${isVoiceOnlyRadioDrama ? 'Voice-Only Radio Drama' : (_isLifeIsImprovTake ? '18+ Life Is Improv Undercover Dare' : 'Cinema 1080p Video + Audio')}
 - Stone-Faced Method Mode Active: $stoneFacedNoLaughEnabled
-- Sampled Duration: ${samples.length} seconds (${samples.length * 1000}ms)
+$quickPlayTierDirective- Sampled Duration: ${samples.length} seconds (${samples.length * 1000}ms)
 - Mean Audio Projection: ${avgDecibels.toStringAsFixed(1)} dBFS (Peak: ${peakDecibels.toStringAsFixed(1)} dBFS)
 - Captured Millisecond Telemetry Timeline:
 ${telemetryTimelineLines.isEmpty ? '  - No frame samples captured (0ms).' : telemetryTimelineLines.join('\n')}
@@ -1541,42 +1506,39 @@ Return strict JSON matching this exact schema (preserving required top-level cam
 }
 ''';
 
-      final inlineMedia = <({String mimeType, Uint8List bytes})>[];
-      // Channel 2: Optional compressed mono take audio (capped <= 1.5 MB)
-      if (takeAudioBytes != null &&
-          takeAudioBytes.isNotEmpty &&
-          takeAudioBytes.lengthInBytes <= 1536 * 1024) {
-        inlineMedia.add((mimeType: takeAudioMimeType, bytes: takeAudioBytes));
-      }
       // Channel 4: Up to 6 Peak-Delta JPEG keyframes (skipped in Voice-Only mode)
+      final jpegKeyframes = <Uint8List>[];
       if (!isVoiceOnlyRadioDrama) {
         for (final sample in samples.take(6)) {
           if (sample.jpegFrameBytes != null &&
               sample.jpegFrameBytes!.isNotEmpty) {
-            inlineMedia.add(
-              (mimeType: 'image/jpeg', bytes: sample.jpegFrameBytes!),
-            );
+            jpegKeyframes.add(sample.jpegFrameBytes!);
           }
         }
       }
 
-      final decoded = await callGeminiV1BetaRest(
-        apiKey: AppConfig.geminiApiKey,
+      // Multi-API 4-Tier Failover Cascade (minimum MEDIUM thinking floor):
+      // Gemini 3.8/3.6/3.5-lite/3.1-lite -> Groq (Whisper + Qwen 3.8 / GPT-OSS) -> OpenRouter :free
+      final routerResp = await AiFailoverRouter.instance.generateStructuredJson(
         promptText: promptText,
         systemInstruction: systemPersonaPrompt,
-        inlineMedia: inlineMedia,
-        temperature: 0.35,
-        timeout: const Duration(seconds: 22),
-        modelOrder: kGeminiModelFallbackOrder,
+        jpegKeyframes: jpegKeyframes,
+        takeAudioBytes: takeAudioBytes,
+        takeAudioMimeType: takeAudioMimeType,
+        explicitGeminiApiKey:
+            AppConfig.geminiApiKey.trim().isNotEmpty ? AppConfig.geminiApiKey : null,
       );
 
-      _aiReport = AiTelemetricsReport.fromJson(decoded).sanitizeAndGround(
+      _aiReport = AiTelemetricsReport.fromJson(routerResp.json).sanitizeAndGround(
         recordedDurationMs: samples.length * 1000,
         avgDecibels: avgDecibels,
         mandatoryCue: scene.directorCue,
         facialTelemetrySummary: facialTelemetrySummary,
         audioProsodySummary: audioProsodySummary,
         isVoiceOnlyRadioDrama: isVoiceOnlyRadioDrama,
+        aiProviderUsedOverride: routerResp.providerName,
+        aiModelUsedOverride: routerResp.modelUsed,
+        aiThinkingLevelOverride: routerResp.thinkingLevel,
       );
       return _aiReport!;
     } catch (_) {
@@ -1926,6 +1888,9 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         receiptStamps: fallbackReceipts,
         improvementTip: fallbackTip,
         baselineCalibrated: hasBaselineCalibrated,
+        aiProviderUsed: 'LOCAL',
+        aiModelUsed: 'on-device-biometric',
+        aiThinkingLevel: AiFailoverRouter.instance.activeThinkingDepthLabel,
         facialMicroExpressions: facialEvents,
         vocalProsodyShifts: <VocalProsodyShiftTelemetry>[
           VocalProsodyShiftTelemetry(
@@ -2594,6 +2559,24 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         _lifeImprovRewardClaimed = true;
         TriModalJudgingEngine.undercoverLegendUnlocked = true;
         await AuthService.instance.addAiTokens(2);
+      }
+      // Single-Player Quick Play: record tier mastery & award tier-multiplied Career XP (1.0x / 1.1x / 1.25x)
+      if (widget.isQuickPlayMode) {
+        final qpScene = QuickPlayCatalog.byId(_scene.id);
+        final xpMultiplier = qpScene?.difficulty.xpMultiplier ?? 1.0;
+        final baseXp = (_engine.compositeTriModalScore
+                    .clamp(20.0, 100.0)
+                    .toDouble() *
+                1.2)
+            .round();
+        final scaledXp = (baseXp * xpMultiplier).round().clamp(20, 200).toInt();
+        unawaited(
+          QuickPlayController.recordQuickPlayCompletion(
+            sceneId: _scene.id,
+            finalScore: _engine.compositeTriModalScore,
+          ),
+        );
+        unawaited(AuthService.instance.addCareerXp(scaledXp));
       }
       await CuttingRoomFeedStore.publishCompletedPerformance(
         takeId: _engine.isLifeIsImprovTake
