@@ -3,7 +3,6 @@ import 'dart:ui' show ImageFilter, MaskFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../auth/auth_service.dart';
 import 'intro_cinematic.dart';
 import 'living_25d_animation_engine.dart';
 import 'premiere_red_carpet_painters.dart';
@@ -539,109 +538,6 @@ class BespokePremiereDoorsList {
         ),
       ),
     ];
-  }
-
-  static Widget _buildPersistentFirstPersonArchetypeCrowdBar({
-    required double phase,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.auto_awesome_rounded,
-                color: Color(0xFFFFD700),
-                size: 15,
-              ),
-              const SizedBox(width: 6),
-              const Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'RED CARPET ENTOURAGE · TAP ANY 2.5D STAR FOR SPOTLIGHT BIO',
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.8,
-                      color: Color(0xFFFFD700),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 112,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            itemCount: kFourteenAvatarArchetypes.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 12),
-            itemBuilder: (context, index) {
-              final arch = kFourteenAvatarArchetypes[index];
-              final isEquipped =
-                  AuthService.instance.currentProfile?.avatarArchetypeId ==
-                      arch.id;
-              return GestureDetector(
-                onTap: () => showBoondocksCharacterSpotlightModal(
-                  context,
-                  arch,
-                ),
-                child: SizedBox(
-                  width: 88,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      BoondocksCharacterRig(
-                        archetype: arch,
-                        size: 72,
-                        isSelected: isEquipped,
-                        externalPhase: phase + index * 0.45,
-                      ),
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xEB07090E),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: isEquipped
-                                ? const Color(0xFFFFD700)
-                                : arch.primaryInkColor,
-                            width: isEquipped ? 1.8 : 1.2,
-                          ),
-                        ),
-                        child: Text(
-                          arch.name.replaceFirst('The ', ''),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
   }
 
   static Widget _buildSilverElevatorCuttingRoomDoor({
@@ -1633,39 +1529,6 @@ class _VelvetSpeakeasyCurtainPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _VelvetSpeakeasyCurtainPainter oldDelegate) =>
-      oldDelegate.phase != phase;
-}
-
-class _RotatingSunburstHaloPainter extends CustomPainter {
-  final double phase;
-
-  const _RotatingSunburstHaloPainter({required this.phase});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.5, size.height * 0.5);
-    final rayPaint = Paint()
-      ..color = const Color(0x55FBBF24)
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-
-    const int rays = 12;
-    for (int i = 0; i < rays; i++) {
-      final angle = phase + (i * (2 * math.pi / rays));
-      final inner = Offset(
-        center.dx + math.cos(angle) * 18,
-        center.dy + math.sin(angle) * 18,
-      );
-      final outer = Offset(
-        center.dx + math.cos(angle) * 32,
-        center.dy + math.sin(angle) * 32,
-      );
-      canvas.drawLine(inner, outer, rayPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RotatingSunburstHaloPainter oldDelegate) =>
       oldDelegate.phase != phase;
 }
 
