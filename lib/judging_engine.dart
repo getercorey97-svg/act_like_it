@@ -2667,17 +2667,46 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     super.dispose();
   }
 
+  void _handleStoryVerdictBack() {
+    if (_hasAdvancedFromJudging) return;
+    if (_engine.isEvaluatingAi) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '⏳ Locking AI Director verdict for Story Mode — please wait a second!',
+          ),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    _hasAdvancedFromJudging = true;
+    HapticFeedback.heavyImpact();
+    _verdictStingPlayer?.stop();
+    _engine.loopController?.pause();
+    Navigator.of(context).pop<double?>(_engine.compositeTriModalScore);
+  }
+
   @override
   Widget build(BuildContext context) {
     final report = _engine.aiReport;
     final controller = _engine.loopController;
 
-    return Scaffold(
+    return PopScope(
+      canPop: widget.storyEpisodeId == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && widget.storyEpisodeId != null) {
+          _handleStoryVerdictBack();
+        }
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFF07090E),
       appBar: GameAppBar(
         title: 'Tri-Modal Judging',
         activeRoomCode: widget.lobbySession.roomCode,
         latestCompositeScore: _engine.compositeTriModalScore,
+        onBackOverride:
+            widget.storyEpisodeId != null ? _handleStoryVerdictBack : null,
         extraActions: [
           Padding(
             padding: const EdgeInsets.only(right: 16.0),
@@ -3886,10 +3915,15 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
               builder: (context) {
                 if (widget.storyEpisodeId != null) {
                   final scoreVal = _engine.compositeTriModalScore;
+                  final isLockingAi = _engine.isEvaluatingAi;
                   return ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFD700),
-                      foregroundColor: const Color(0xFF05070B),
+                      backgroundColor: isLockingAi
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFFFD700),
+                      foregroundColor: isLockingAi
+                          ? const Color(0xFFCBD5E1)
+                          : const Color(0xFF05070B),
                       padding: const EdgeInsets.symmetric(
                         vertical: 18,
                         horizontal: 16,
@@ -3898,19 +3932,19 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                         borderRadius: BorderRadius.circular(18),
                       ),
                     ),
-                    onPressed: () {
-                      if (_hasAdvancedFromJudging) return;
-                      _hasAdvancedFromJudging = true;
-                      HapticFeedback.heavyImpact();
-                      _verdictStingPlayer?.stop();
-                      _engine.loopController?.pause();
-                      Navigator.of(context).pop<double?>(scoreVal);
-                    },
-                    icon: const Icon(Icons.movie_filter_rounded, size: 22),
+                    onPressed: isLockingAi ? null : _handleStoryVerdictBack,
+                    icon: Icon(
+                      isLockingAi
+                          ? Icons.hourglass_top_rounded
+                          : Icons.movie_filter_rounded,
+                      size: 22,
+                    ),
                     label: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        '🎬 CONTINUE STORY · LOCK VERDICT (${scoreVal.toStringAsFixed(1)} / 100)',
+                        isLockingAi
+                            ? '⏳ LOCKING AI STORY VERDICT...'
+                            : '🎬 CONTINUE STORY · LOCK VERDICT (${scoreVal.toStringAsFixed(1)} / 100)',
                         style: const TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 13.5,
@@ -4195,6 +4229,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
           ],
         ),
         ),
+      ),
       ),
     );
   }

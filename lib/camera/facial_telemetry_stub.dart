@@ -148,6 +148,8 @@ class FacialTelemetryEngine {
   FacialTelemetryEngine({this.onPeakMomentDetected});
 
   bool get isSupported => false;
+  bool get isMediaPipeReady => false;
+  double? readLiveAudioDb() => null;
   int get sampleCount => _webTakeFrameCount;
   int get calibrationSampleCount => _webCalibrationTicks;
   NeutralFaceBaseline? get activeBaseline => _neutralBaseline;

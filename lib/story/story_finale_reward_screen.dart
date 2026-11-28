@@ -167,70 +167,78 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // HERO ENVELOPE -> 24K OSCAR TITAN REVEAL
-                  SizedBox(
-                    height: 250,
-                    child: LivingMediaCard(
-                      slot: mediaSlot,
-                      loop: true,
-                      muted: false,
-                      accentColor: const Color(0xFFFFD700),
-                      fallbackIcon: _envelopeOpened
-                          ? Icons.emoji_events_rounded
-                          : Icons.mail_lock_rounded,
-                      fallbackTitle: _envelopeOpened
-                          ? 'TIER 5 · 24K OSCAR TITAN UNLOCKED'
-                          : 'THE GOLDEN ENVELOPE IS READY',
-                      onVideoCompleted: () {
-                        if (!_envelopeOpened && mounted) {
-                          setState(() => _envelopeOpened = true);
-                        }
-                      },
-                      overlayChild: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xCC07090E),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: const Color(0xFFFFD700),
+                  GestureDetector(
+                    onTap: _envelopeOpened
+                        ? null
+                        : () {
+                            HapticFeedback.heavyImpact();
+                            setState(() => _envelopeOpened = true);
+                          },
+                    child: SizedBox(
+                      height: 250,
+                      child: LivingMediaCard(
+                        slot: mediaSlot,
+                        loop: _envelopeOpened,
+                        muted: false,
+                        accentColor: const Color(0xFFFFD700),
+                        fallbackIcon: _envelopeOpened
+                            ? Icons.emoji_events_rounded
+                            : Icons.mail_lock_rounded,
+                        fallbackTitle: _envelopeOpened
+                            ? 'TIER 5 · 24K OSCAR TITAN UNLOCKED'
+                            : 'THE GOLDEN ENVELOPE IS READY',
+                        onVideoCompleted: () {
+                          if (!_envelopeOpened && mounted) {
+                            setState(() => _envelopeOpened = true);
+                          }
+                        },
+                        overlayChild: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xCC07090E),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: const Color(0xFFFFD700),
+                                  ),
+                                ),
+                                child: Text(
+                                  'ENDING UNLOCKED · ${widget.finaleScore.toStringAsFixed(1)} / 100',
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFFFFD700),
+                                  ),
                                 ),
                               ),
-                              child: Text(
-                                'ENDING UNLOCKED · ${widget.finaleScore.toStringAsFixed(1)} / 100',
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 10.5,
+                              const SizedBox(height: 8),
+                              Text(
+                                widget.earnedEnding.title,
+                                style: GoogleFonts.cinzel(
+                                  fontSize: 22,
                                   fontWeight: FontWeight.w900,
-                                  color: Color(0xFFFFD700),
+                                  color: Colors.white,
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              widget.earnedEnding.title,
-                              style: GoogleFonts.cinzel(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
+                              const SizedBox(height: 4),
+                              Text(
+                                widget.earnedEnding.subtitle,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFFE2E8F0),
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              widget.earnedEnding.subtitle,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFFE2E8F0),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),

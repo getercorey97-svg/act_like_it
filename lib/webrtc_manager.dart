@@ -24,6 +24,8 @@ import 'camera/facial_telemetry.dart';
 import 'camera/neutral_face_baseline.dart';
 import 'camera/audio_prosody_sampler.dart';
 import 'platform/cross_platform_runtime.dart';
+import 'story/story_catalog_35.dart';
+import 'story/story_models.dart';
 
 enum SfuParticipantRole {
   activePerformer,
@@ -562,10 +564,47 @@ class WebRtcStageManager extends ChangeNotifier {
     }
   }
 
+  /// Reads real hardware microphone loudness in dBFS:
+  /// 1. Muted mic -> exact `-60.0` dBFS (hardware verified).
+  /// 2. Flutter Web / iOS Safari PWA -> real Web Audio API `AnalyserNode` RMS dBFS.
+  /// 3. LiveKit SFU room -> real `localParticipant.audioLevel` (0.0..1.0 -> dBFS).
+  /// 4. Solo hardware camera fallback -> transparent studio envelope (`isHardware: false`).
+  ({double db, bool isHardware}) sampleLiveMicrophoneDb() {
+    if (!_isMicEnabled) {
+      return (db: -60.0, isHardware: true);
+    }
+    if (kIsWeb) {
+      final webDb = _facialTelemetryEngine.readLiveAudioDb();
+      if (webDb != null) {
+        return (db: webDb, isHardware: true);
+      }
+    }
+    final liveKitLevel = _room?.localParticipant?.audioLevel;
+    if (liveKitLevel != null && liveKitLevel.isFinite) {
+      final clamped = liveKitLevel.clamp(0.0, 1.0).toDouble();
+      final db = clamped <= 0.001
+          ? -60.0
+          : (20.0 * (math.log(clamped) / math.ln10))
+              .clamp(-60.0, 0.0)
+              .toDouble();
+      return (db: db, isHardware: true);
+    }
+    final fallbackDb = _capturedSamples.isNotEmpty
+        ? _capturedSamples.last.audioDecibels
+        : -22.0;
+    return (db: fallbackDb.clamp(-60.0, 0.0).toDouble(), isHardware: false);
+  }
+
   /// Feeds a 100ms audio RMS/VU dBFS sample into the local prosody sampler.
-  void recordAudioProsodySampleDb(double dbLevel) {
+  void recordAudioProsodySampleDb(
+    double dbLevel, {
+    bool isHardwareSample = false,
+  }) {
     if (_isDisposed || !_isRecordingTake) return;
-    _audioProsodySampler.recordSampleDb(dbLevel);
+    _audioProsodySampler.recordSampleDb(
+      dbLevel,
+      isHardwareSample: isHardwareSample,
+    );
   }
 
   /// Compresses the take's on-device facial cue telemetry off the main thread
@@ -581,12 +620,15 @@ class WebRtcStageManager extends ChangeNotifier {
   }
 
   /// Compresses the take's 100ms audio RMS/cadence telemetry into a compact JSON
-  /// payload for Gemini 4-channel judging & Offline Store-and-Forward queueing.
-  Map<String, dynamic>? buildAudioProsodySummary() {
+  /// payload for 4-channel AI judging & Offline Store-and-Forward queueing.
+  Map<String, dynamic>? buildAudioProsodySummary({
+    Map<String, dynamic>? facialTelemetrySummary,
+  }) {
     if (_audioProsodySampler.sampleCount == 0) return null;
     final durationMs = math.max(1000, _performanceElapsedSeconds * 1000);
     return _audioProsodySampler.buildProsodySummaryJson(
       takeDurationMs: durationMs,
+      facialTelemetrySummary: facialTelemetrySummary,
     );
   }
 
@@ -1070,10 +1112,12 @@ class WebRtcStageManager extends ChangeNotifier {
         return;
       }
       _performanceElapsedSeconds += 1;
-      // Modulate realistic vocal projection telemetry when mic is active
-      final dynamicDb = _isMicEnabled
-          ? (-18.0 + ((_performanceElapsedSeconds % 5) * 1.4))
-          : -60.0;
+      final liveMic = sampleLiveMicrophoneDb();
+      final dynamicDb = liveMic.isHardware
+          ? liveMic.db
+          : (_isMicEnabled
+              ? (-18.0 + ((_performanceElapsedSeconds % 5) * 1.4))
+              : -60.0);
       _capturedSamples.add(
         TelemetricsFrameSample(
           elapsedSeconds: _performanceElapsedSeconds,
@@ -1442,7 +1486,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
     final facialTelemetrySummary =
         await _stageManager.buildFacialTelemetrySummary();
-    final audioProsodySummary = _stageManager.buildAudioProsodySummary();
+    final audioProsodySummary = _stageManager.buildAudioProsodySummary(
+      facialTelemetrySummary: facialTelemetrySummary,
+    );
     await _stageManager.finishRecordingTake();
     if (!mounted) return;
     await BespokeTransitionEngine.navigate<void>(
@@ -1627,17 +1673,23 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         } else if (!_actorFinishedLinesHoldActive && !naturalLineCompletion) {
           _postSpeechSilenceMs = 0;
         }
-        final baseDb = _stageManager.isMicEnabled
-            ? (_stageManager.capturedSamples.isNotEmpty
-                ? _stageManager.capturedSamples.last.audioDecibels
-                : -18.0)
-            : -60.0;
-        final double liveSampleDb = _stageManager.isMicEnabled
-            ? (baseDb + (randomJitter * 0.65)).clamp(-60.0, 0.0).toDouble()
-            : -60.0;
-        _stageManager.recordAudioProsodySampleDb(liveSampleDb);
+        final liveMic = _stageManager.sampleLiveMicrophoneDb();
+        final double liveSampleDb = liveMic.isHardware
+            ? liveMic.db
+            : (_stageManager.isMicEnabled
+                ? (liveMic.db + (randomJitter * 0.45))
+                    .clamp(-60.0, 0.0)
+                    .toDouble()
+                : -60.0);
+        _stageManager.recordAudioProsodySampleDb(
+          liveSampleDb,
+          isHardwareSample: liveMic.isHardware,
+        );
+        final double vuVisualDelta = liveMic.isHardware
+            ? ((liveSampleDb + 32.0) * 0.35).clamp(-10.0, 10.0).toDouble()
+            : randomJitter;
         setState(() {
-          _vuDancingOffset = randomJitter;
+          _vuDancingOffset = vuVisualDelta;
         });
       }
     });
@@ -1737,7 +1789,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     final hadCrowdCombo = _standingOvationComboActive;
     final facialTelemetrySummary =
         await _stageManager.buildFacialTelemetrySummary();
-    final audioProsodySummary = _stageManager.buildAudioProsodySummary();
+    final audioProsodySummary = _stageManager.buildAudioProsodySummary(
+      facialTelemetrySummary: facialTelemetrySummary,
+    );
     final recorded = await _stageManager.finishRecordingTake();
     final Uint8List? compactAudioBytes =
         (recorded.bytes != null &&
@@ -4239,8 +4293,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   Widget _buildDuetSplitScreenSurface() {
     final isAnsweringOpenCoStar = widget.openCoStarChallengeTakeId != null;
+    final StoryEpisode? storyEp = widget.storyEpisodeId != null
+        ? StoryCatalog.byId(widget.storyEpisodeId!)
+        : null;
     final remotes = _stageManager.remoteParticipants;
     RemoteVideoTrack? coStarVideoTrack;
+    String coStarAvatarId = 'the_diva';
     String coStarName = isAnsweringOpenCoStar
         ? '${widget.openCoStarLeadAHandle ?? '@COSTAR'} (PRE-RECORDED LEAD A)'
         : 'CO-STAR · THE DIVA (AI RIG)';
@@ -4254,8 +4312,16 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           break;
         }
       }
+    } else if (!isAnsweringOpenCoStar && storyEp != null) {
+      coStarAvatarId =
+          (storyEp.bossCoStarId != null && storyEp.bossCoStarId!.trim().isNotEmpty)
+              ? storyEp.bossCoStarId!.trim()
+              : storyEp.leadCharacterId;
+      final bossArchetype = resolveAvatarArchetype(coStarAvatarId);
+      coStarName =
+          'BOSS RIVAL · ${(storyEp.bossCoStarName ?? bossArchetype.name).toUpperCase()}';
     }
-    final coStarArchetype = resolveAvatarArchetype('the_diva');
+    final coStarArchetype = resolveAvatarArchetype(coStarAvatarId);
     final animPhase =
         (_stageManager.performanceElapsedSeconds * 0.45) + (_vuDancingOffset * 0.05);
 

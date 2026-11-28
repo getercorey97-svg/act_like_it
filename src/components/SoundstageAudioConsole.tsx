@@ -61,7 +61,7 @@ export const SoundstageAudioConsole: React.FC<SoundstageAudioConsoleProps> = ({
       }`}
     >
       {/* Top Row: Active Zone Title, BPM/Key & Paparazzi Flash Button */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+      <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <div
             className={`p-2.5 rounded-lg border shrink-0 ${

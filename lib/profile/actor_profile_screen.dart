@@ -934,6 +934,236 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
 
           const SizedBox(height: 16),
 
+          // 1C. Live Character Look Upgrades (Auto-Saved Per Unique Profile ID)
+          Builder(
+            builder: (context) {
+              const List<String> wardrobeOptions = <String>[
+                'Midnight Tux',
+                '24K Gold Trim',
+                'Velvet Noir',
+                'Neon Director',
+              ];
+              const List<String> auraOptions = <String>[
+                'Klieg Gold',
+                'Red Carpet',
+                'Soundstage Cyan',
+                'After-Hours Violet',
+              ];
+              final currentWardrobe =
+                  (profile.characterUpgrades['wardrobe'] ?? 'Midnight Tux')
+                      .toString();
+              final currentAura =
+                  (profile.characterUpgrades['spotlightAura'] ?? 'Klieg Gold')
+                      .toString();
+
+              return Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0E131F),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: const Color(0x66FFD700),
+                    width: 1.4,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.auto_fix_high_rounded,
+                          color: Color(0xFFFFD700),
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'CHARACTER LOOK UPGRADES · AUTO-SAVED',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFFFFD700),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0x2234D399),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFF34D399)),
+                          ),
+                          child: const Text(
+                            'ID LOCKED ✓',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF34D399),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'WARDROBE TRIM',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: wardrobeOptions.map((item) {
+                        final selected = currentWardrobe == item;
+                        return ChoiceChip(
+                          label: Text(
+                            item,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: selected
+                                  ? const Color(0xFF05070B)
+                                  : Colors.white,
+                            ),
+                          ),
+                          selected: selected,
+                          selectedColor: const Color(0xFFFFD700),
+                          backgroundColor: const Color(0xFF07090E),
+                          side: BorderSide(
+                            color: selected
+                                ? const Color(0xFFFFD700)
+                                : const Color(0xFF334155),
+                          ),
+                          onSelected: (_) {
+                            HapticFeedback.selectionClick();
+                            unawaited(
+                              AuthService.instance.updateCharacterUpgrades(
+                                <String, dynamic>{'wardrobe': item},
+                              ),
+                            );
+                          },
+                        );
+                      }).toList(growable: false),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'SPOTLIGHT AURA',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: auraOptions.map((item) {
+                        final selected = currentAura == item;
+                        return ChoiceChip(
+                          label: Text(
+                            item,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: selected
+                                  ? const Color(0xFF05070B)
+                                  : Colors.white,
+                            ),
+                          ),
+                          selected: selected,
+                          selectedColor: const Color(0xFF0CB6D4),
+                          backgroundColor: const Color(0xFF07090E),
+                          side: BorderSide(
+                            color: selected
+                                ? const Color(0xFF0CB6D4)
+                                : const Color(0xFF334155),
+                          ),
+                          onSelected: (_) {
+                            HapticFeedback.selectionClick();
+                            unawaited(
+                              AuthService.instance.updateCharacterUpgrades(
+                                <String, dynamic>{'spotlightAura': item},
+                              ),
+                            );
+                          },
+                        );
+                      }).toList(growable: false),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: <Color>[Color(0xFF1A1025), Color(0xFF0B101D)],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: const Color(0x88A55577),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.brush_rounded,
+                            color: Color(0xFFF5DEB3),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: const [
+                                Text(
+                                  'CUSTOM CHARACTER STUDIO · COMING SOON',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFFF5DEB3),
+                                  ),
+                                ),
+                                SizedBox(height: 3),
+                                Text(
+                                  'Bespoke 2.5D wardrobe layering, custom stage props & signature entrance FX will sync straight to your saved actor ID.',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFFCBD5E1),
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+
+          const SizedBox(height: 16),
+
           // 2. Multi-Profile Account Switcher ("ACTIVE PROFILES ON THIS DEVICE")
           Container(
             padding: const EdgeInsets.all(16),

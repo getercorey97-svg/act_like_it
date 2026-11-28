@@ -3,7 +3,8 @@
 ///
 /// - On Android/iOS (`dart.library.io`), loads `facial_telemetry_engine.dart`
 ///   backed by `google_mlkit_face_detection` (100% on-device, $0 cloud cost).
-/// - On Flutter Web (`kIsWeb`), loads `facial_telemetry_stub.dart` so Vercel
-///   builds compile cleanly with zero `dart:io` or ML Kit native references.
+/// - On Computer & iOS Safari PWA (`dart.library.js_interop`), loads
+///   `facial_telemetry_web.dart` backed by MediaPipe Face Landmarker Web WASM.
 export 'facial_telemetry_stub.dart'
-    if (dart.library.io) 'facial_telemetry_engine.dart';
+    if (dart.library.io) 'facial_telemetry_engine.dart'
+    if (dart.library.js_interop) 'facial_telemetry_web.dart';

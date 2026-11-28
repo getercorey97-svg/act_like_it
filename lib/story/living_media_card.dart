@@ -77,7 +77,9 @@ class _LivingMediaCardState extends State<LivingMediaCard>
   @override
   void didUpdateWidget(covariant LivingMediaCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.slot.videoAssetPath != widget.slot.videoAssetPath ||
+    if (oldWidget.slot.key != widget.slot.key ||
+        oldWidget.slot.videoAssetPath != widget.slot.videoAssetPath ||
+        oldWidget.slot.stillAssetPath != widget.slot.stillAssetPath ||
         oldWidget.playVideo != widget.playVideo) {
       _disposeController();
       _videoReady = false;
@@ -177,7 +179,7 @@ class _LivingMediaCardState extends State<LivingMediaCard>
     final val = ctrl.value;
     if (val.isInitialized &&
         val.duration > Duration.zero &&
-        val.position >= val.duration - const Duration(milliseconds: 120)) {
+        val.position >= val.duration - const Duration(milliseconds: 180)) {
       _completionFired = true;
       widget.onVideoCompleted?.call();
     }
@@ -286,8 +288,9 @@ class _LivingMediaCardState extends State<LivingMediaCard>
     final stillAsset = widget.slot.stillAssetPath;
     final remoteStill = widget.slot.remoteStillUrl;
 
+    Widget? baseImage;
     if (remoteStill != null && remoteStill.isNotEmpty) {
-      return Image.network(
+      baseImage = Image.network(
         remoteStill,
         fit: widget.fit,
         errorBuilder: (_, __, ___) {
@@ -301,16 +304,54 @@ class _LivingMediaCardState extends State<LivingMediaCard>
           return const SizedBox.shrink();
         },
       );
-    }
-
-    if (stillAsset != null && stillAsset.isNotEmpty) {
-      return Image.asset(
+    } else if (stillAsset != null && stillAsset.isNotEmpty) {
+      baseImage = Image.asset(
         stillAsset,
         fit: widget.fit,
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
       );
     }
-    return const SizedBox.shrink();
+
+    if (baseImage == null) return const SizedBox.shrink();
+
+    // Subtle GPU Ken Burns cinematic pan/zoom + spotlight shimmer while video
+    // is warming up or when a slot relies on its bundled high-res .webp artwork.
+    return AnimatedBuilder(
+      animation: _ambientSweepController,
+      child: baseImage,
+      builder: (context, child) {
+        final phase = _ambientSweepController.value * 2 * math.pi;
+        final double scale = 1.035 + (math.sin(phase) * 0.025);
+        final double dx = math.sin(phase * 0.5) * 5.0;
+        final double dy = math.cos(phase) * 3.5;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Transform.translate(
+              offset: Offset(dx, dy),
+              child: Transform.scale(
+                scale: scale,
+                child: child,
+              ),
+            ),
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(math.sin(phase) * 0.55, -0.45),
+                    radius: 0.95,
+                    colors: <Color>[
+                      widget.accentColor.withValues(alpha: 0.14),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   @override

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -153,6 +154,14 @@ class StoryStateManager extends ChangeNotifier {
     await _persist();
   }
 
+  /// Live Ending projection displayed in the Story Career Map based on choices so far.
+  StoryEndingId get projectedEnding {
+    final baselineScore = _state.bestEpisodeScores.isEmpty
+        ? 78.0
+        : math.max(72.0, _state.averageStoryScore);
+    return resolveSeason1Ending(baselineScore);
+  }
+
   /// Resolves the active Season 1 Ending based on player career choices, prestige, and comeback grit.
   StoryEndingId resolveSeason1Ending(double finaleScore) {
     if (_state.tabloidHeat >= _state.indieCred + 25) {
@@ -247,7 +256,8 @@ class StoryStateManager extends ChangeNotifier {
           DateTime.now().toUtc().add(const Duration(hours: 48)).toIso8601String();
     }
 
-    // Advance active pointer automatically when there is no choice fork and the player passed
+    // Advance active pointer when pushing forward or completing the currently active episode,
+    // without regressing Act IV/V progress if the player replays an earlier scene from the map.
     String nextActiveEpisodeId = _state.currentEpisodeId;
     int nextAct = _state.currentAct;
     if (band != StoryTakeBand.needsDetourOrMulligan &&
@@ -255,9 +265,14 @@ class StoryStateManager extends ChangeNotifier {
         nextTarget != null &&
         !episode.isEnding) {
       final targetEp = StoryCatalog.byId(nextTarget);
+      final currentActiveEp = StoryCatalog.byId(_state.currentEpisodeId);
       discovered.add(targetEp.id);
-      nextActiveEpisodeId = targetEp.id;
-      nextAct = targetEp.actNumber;
+      final shouldAdvancePointer = episode.id == _state.currentEpisodeId ||
+          targetEp.episodeNumber > currentActiveEp.episodeNumber;
+      if (shouldAdvancePointer) {
+        nextActiveEpisodeId = targetEp.id;
+        nextAct = targetEp.actNumber;
+      }
     }
 
     _state = _state.copyWith(

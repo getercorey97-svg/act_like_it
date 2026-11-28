@@ -26,6 +26,7 @@ class ActorProfileState {
   final int careerXp;
   final Map<String, dynamic>? facialBaseline;
   final Map<String, dynamic>? storyProgress;
+  final Map<String, dynamic> characterUpgrades;
   final DateTime updatedAt;
 
   const ActorProfileState({
@@ -47,6 +48,7 @@ class ActorProfileState {
     this.careerXp = 1250,
     this.facialBaseline,
     this.storyProgress,
+    this.characterUpgrades = const <String, dynamic>{},
     required this.updatedAt,
   });
 
@@ -79,6 +81,7 @@ class ActorProfileState {
     int? careerXp,
     Map<String, dynamic>? facialBaseline,
     Map<String, dynamic>? storyProgress,
+    Map<String, dynamic>? characterUpgrades,
     DateTime? updatedAt,
   }) {
     return ActorProfileState(
@@ -100,6 +103,7 @@ class ActorProfileState {
       careerXp: careerXp ?? this.careerXp,
       facialBaseline: facialBaseline ?? this.facialBaseline,
       storyProgress: storyProgress ?? this.storyProgress,
+      characterUpgrades: characterUpgrades ?? this.characterUpgrades,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -124,6 +128,7 @@ class ActorProfileState {
       'career_xp': careerXp,
       if (facialBaseline != null) 'facial_baseline': facialBaseline,
       if (storyProgress != null) 'story_progress': storyProgress,
+      if (characterUpgrades.isNotEmpty) 'character_upgrades': characterUpgrades,
       'updated_at': updatedAt.toIso8601String(),
     };
   }
@@ -212,6 +217,11 @@ class ActorProfileState {
           : (json['storyProgress'] is Map
               ? Map<String, dynamic>.from(json['storyProgress'] as Map)
               : null),
+      characterUpgrades: json['character_upgrades'] is Map
+          ? Map<String, dynamic>.from(json['character_upgrades'] as Map)
+          : (json['characterUpgrades'] is Map
+              ? Map<String, dynamic>.from(json['characterUpgrades'] as Map)
+              : const <String, dynamic>{}),
       updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}') ??
           DateTime.now().toUtc(),
     );
@@ -1342,6 +1352,14 @@ class AuthService extends ChangeNotifier {
     return updated;
   }
 
+  Future<ActorProfileState?> updateCharacterUpgrades(
+    Map<String, dynamic> upgrades,
+  ) async {
+    final existing = _currentProfile?.characterUpgrades ?? const <String, dynamic>{};
+    final merged = <String, dynamic>{...existing, ...upgrades};
+    return upsertAdditiveProfileFields(characterUpgrades: merged);
+  }
+
   Future<ActorProfileState?> upsertAdditiveProfileFields({
     String? avatarArchetypeId,
     String? castingTrack,
@@ -1356,6 +1374,7 @@ class AuthService extends ChangeNotifier {
     int? careerXp,
     Map<String, dynamic>? facialBaseline,
     Map<String, dynamic>? storyProgress,
+    Map<String, dynamic>? characterUpgrades,
   }) async {
     final current = _currentProfile;
     final base = current ??
@@ -1375,6 +1394,7 @@ class AuthService extends ChangeNotifier {
           telemetryOptIn: telemetryOptIn ?? true,
           facialBaseline: facialBaseline,
           storyProgress: storyProgress,
+          characterUpgrades: characterUpgrades ?? const <String, dynamic>{},
           updatedAt: DateTime.now().toUtc(),
         );
     final updated = base.copyWith(
@@ -1391,6 +1411,7 @@ class AuthService extends ChangeNotifier {
       careerXp: careerXp ?? base.careerXp,
       facialBaseline: facialBaseline ?? base.facialBaseline,
       storyProgress: storyProgress ?? base.storyProgress,
+      characterUpgrades: characterUpgrades ?? base.characterUpgrades,
       updatedAt: DateTime.now().toUtc(),
     );
     await persistProfileToSupabaseAndCache(updated);
@@ -1435,6 +1456,8 @@ class AuthService extends ChangeNotifier {
           'facial_baseline': profile.facialBaseline,
         if (profile.storyProgress != null)
           'story_progress': profile.storyProgress,
+        if (profile.characterUpgrades.isNotEmpty)
+          'character_upgrades': profile.characterUpgrades,
       }).timeout(const Duration(seconds: 5));
     } catch (_) {
       try {

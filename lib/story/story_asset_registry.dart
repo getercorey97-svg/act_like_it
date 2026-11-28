@@ -88,7 +88,7 @@ class StoryAssetRegistry {
   static const String stillRewardGoldenEnvelope =
       'assets/story_mode/stills/16_reward_golden_envelope.webp';
   static const String stillRewardOscarTitan =
-      'assets/story_mode/stills/07_act5_academy_stage.webp';
+      'assets/characters/oscar_titan.jpg';
 
   // Backward-compatible aliases so existing callers remain 100% intact
   static const String stillAct1CoffeeAudition = stillAct1CastingRoom;
@@ -195,7 +195,8 @@ class StoryAssetRegistry {
     'the_action_hero': 'assets/characters/the_stunt_double.jpg',
     'the_late_night_host': 'assets/characters/the_late_night_host.jpg',
     'the_critic': 'assets/characters/the_critic.jpg',
-    'oscar_titan': stillAct5AcademyStage,
+    'the_scene_stealer': 'assets/characters/the_scene_stealer.jpg',
+    'oscar_titan': 'assets/characters/oscar_titan.jpg',
   };
 
   /// Bundled `.jpg` portraits already committed in `assets/characters/` for zero-flash fallback.
@@ -214,6 +215,7 @@ class StoryAssetRegistry {
     'the_late_night_host': 'assets/characters/the_late_night_host.jpg',
     'the_critic': 'assets/characters/the_critic.jpg',
     'the_scene_stealer': 'assets/characters/the_scene_stealer.jpg',
+    'oscar_titan': 'assets/characters/oscar_titan.jpg',
   };
 
   /// Total registered visual/animated Story Mode asset entries.

@@ -839,6 +839,40 @@ class _OnboardingQuestionnaireScreenState
                         },
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF141824),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0x66FFD700),
+                        ),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 16,
+                            color: Color(0xFFFFD700),
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'CUSTOM CHARACTER STUDIO · COMING SOON — Your archetype & Dressing Room look upgrades save permanently to your unique actor profile.',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: Color(0xFFE2E8F0),
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),

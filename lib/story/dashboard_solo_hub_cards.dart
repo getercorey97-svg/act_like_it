@@ -10,6 +10,7 @@ import 'quick_play_controller.dart';
 import 'story_asset_registry.dart';
 import 'story_catalog_35.dart';
 import 'story_hub_screen.dart';
+import 'story_models.dart';
 import 'story_state_manager.dart';
 
 /// Two Headline Solo Cards placed at the top of the Red Carpet Dashboard above
@@ -143,14 +144,16 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
   }
 
   Widget _buildStoryModeHeadlineCard({
-    required dynamic storyState,
+    required StoryProgressState storyState,
     required int activeEpisodeNumber,
     required bool hasStarted,
   }) {
-    final int discoveredCount = storyState.discoveredCount as int;
-    final String prestigeRank = storyState.prestigeTier.rankCode as String;
-    final String prestigeLabel = storyState.prestigeTier.label as String;
+    final int discoveredCount = storyState.discoveredCount;
+    final String prestigeRank = storyState.prestigeTier.rankCode;
+    final String prestigeLabel = storyState.prestigeTier.label;
 
+    final int unlockedEndings = storyState.unlockedEndings.length;
+    final bool newGamePlus = storyState.newGamePlusActive;
     return GestureDetector(
       onTap: _openStoryModeHub,
       child: Container(
@@ -279,17 +282,23 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Expanded(
+                    Expanded(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
                         child: Text(
-                          '100% AI JUDGED',
+                          newGamePlus
+                              ? 'NG+ DIRECTOR\'S CUT · $unlockedEndings/4 ENDINGS'
+                              : (unlockedEndings > 0
+                                  ? '$unlockedEndings/4 ENDINGS UNLOCKED'
+                                  : '100% AI JUDGED'),
                           style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 9.5,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFF34D399),
+                            color: newGamePlus
+                                ? const Color(0xFFFFD700)
+                                : const Color(0xFF34D399),
                           ),
                         ),
                       ),

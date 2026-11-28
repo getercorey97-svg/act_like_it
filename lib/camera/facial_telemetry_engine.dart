@@ -186,6 +186,9 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
   final int totalSamples = rawSamples.length;
   int detectedCount = 0;
   int eyeLockCount = 0;
+  int longestUnbrokenGazeMs = 0;
+  int? gazeRunStartMs;
+  int duchenneSmileFrames = 0;
 
   double smileMin = 1.0;
   double smileMax = 0.0;
@@ -223,7 +226,10 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
     buckets.putIfAbsent(bucketIdx, () => <Map<String, dynamic>>[]).add(sample);
 
     final detected = sample['faceDetected'] == true;
-    if (!detected) continue;
+    if (!detected) {
+      gazeRunStartMs = null;
+      continue;
+    }
     detectedCount += 1;
 
     final relYaw =
@@ -232,11 +238,25 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
         (((sample['headPitch'] as num?)?.toDouble() ?? 0.0) - basePitch).abs();
     if (relYaw < 15.0 && relPitch < 15.0) {
       eyeLockCount += 1;
+      gazeRunStartMs ??= elapsedMs;
+      final runMs = elapsedMs - gazeRunStartMs;
+      if (runMs > longestUnbrokenGazeMs) longestUnbrokenGazeMs = runMs;
+    } else {
+      gazeRunStartMs = null;
     }
 
     final double smile = ((sample['smileProb'] as num?)?.toDouble() ?? 0.0)
         .clamp(0.0, 1.0)
         .toDouble();
+    final double avgEyeOpen =
+        ((((sample['leftEyeOpen'] as num?)?.toDouble() ?? 0.9) +
+                    ((sample['rightEyeOpen'] as num?)?.toDouble() ?? 0.9)) *
+                0.5)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    if (smile >= 0.45 && avgEyeOpen <= 0.88) {
+      duchenneSmileFrames += 1;
+    }
     if (smile < smileMin) smileMin = smile;
     if (smile > smileMax) smileMax = smile;
     smileSum += smile;
@@ -398,6 +418,10 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
     if (personalBaseline != null) 'personalBaseline': personalBaseline,
     'facePresenceRatio': round3(facePresenceRatio),
     'eyeLineLockPercent': round1(eyeLineLockPercent),
+    'longestUnbrokenGazeMs': longestUnbrokenGazeMs,
+    'duchenneSmileRatio': round3(
+      detectedCount == 0 ? 0.0 : (duchenneSmileFrames / detectedCount),
+    ),
     'blinksPerMinute': round1(blinksPerMinute),
     'smileRange': <String, double>{
       'min': round3(smileMin),
@@ -413,6 +437,7 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
     'browTensionDeltaVariance': round3(browDeltaVariance),
     'mouthActivityScore': round1(mouthActivityScore),
     'proximityLeanShift': round3(proximityLeanShift),
+    'faceScaleLeanInDelta': round3(proximityLeanShift),
     'curveballTriggeredAtMs': curveballTriggeredAtMs,
     'curveballReactionLatencyMs': curveballLatencyMs,
     'laughBreakDetected': laughBreakDetected,
@@ -496,6 +521,8 @@ class FacialTelemetryEngine {
   }
 
   bool get isSupported => !kIsWeb;
+  bool get isMediaPipeReady => false;
+  double? readLiveAudioDb() => null;
   int get sampleCount => _samples.length;
   int get calibrationSampleCount => _calibrationSamples.length;
   NeutralFaceBaseline? get activeBaseline => _neutralBaseline;

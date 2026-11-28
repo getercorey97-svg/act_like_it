@@ -214,8 +214,15 @@ class _NeutralFaceCalibrationSheetState
       if (!mounted || !_isScanning || _isComplete) return;
       _scanElapsedMs += 100;
       if (kIsWeb) {
-        _accumulatedLockedMs =
-            (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs).toInt();
+        final status = _telemetryEngine.calibrationStatusNotifier.value;
+        // When MediaPipe Face Landmarker WASM is ready, require real face lock;
+        // if offline/loading CDN, fall back smoothly so web users are never stuck.
+        final bool webFaceReady =
+            !_telemetryEngine.isMediaPipeReady || status.faceLocked;
+        if (webFaceReady) {
+          _accumulatedLockedMs =
+              (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs).toInt();
+        }
       } else {
         final status = _telemetryEngine.calibrationStatusNotifier.value;
         if (status.faceLocked) {
@@ -411,7 +418,9 @@ class _NeutralFaceCalibrationSheetState
                 const SizedBox(height: 10),
                 Center(
                   child: Text(
-                    'LIVE ${CrossPlatformRuntime.platformDisplayLabel.toUpperCase()} WEBCAM MIRROR ACTIVE',
+                    _telemetryEngine.isMediaPipeReady
+                        ? 'MEDIAPIPE WASM FACE TRACKING · ${CrossPlatformRuntime.platformDisplayLabel.toUpperCase()} LIVE'
+                        : 'LIVE ${CrossPlatformRuntime.platformDisplayLabel.toUpperCase()} WEBCAM MIRROR ACTIVE',
                     style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 9.5,
@@ -783,11 +792,11 @@ class _NeutralFaceCalibrationSheetState
                   ),
                   onPressed: () {
                     HapticFeedback.selectionClick();
-                    if (kIsWeb) {
-                      setState(() => _isComplete = false);
-                    } else if (_cameraController != null &&
+                    if (_cameraController != null &&
                         _cameraController!.value.isInitialized) {
                       unawaited(_beginFiveSecondScan());
+                    } else if (kIsWeb) {
+                      setState(() => _isComplete = false);
                     } else {
                       unawaited(_initializeFrontMirror());
                     }

@@ -235,139 +235,160 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
       enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        return SafeArea(
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0B101B),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: const Color(0xFFE11342), width: 1.8),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'DIRECTOR CALLED CUT · ${res.finalScore.toStringAsFixed(1)} / 100',
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFFE11342),
-                    letterSpacing: 1.0,
+        final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.88;
+        return PopScope(
+          canPop: false,
+          child: SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxH),
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B101B),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: const Color(0xFFE11342),
+                    width: 1.8,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'NO GAME OVER — FAIL FORWARD!',
-                  style: GoogleFonts.cinzel(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w900,
-                    color: const Color(0xFFFFD700),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0x22E11342),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0x66E11342)),
-                  ),
-                  child: Text(
-                    _ep.reactionBeatForScore(res.finalScore),
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      height: 1.4,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFFFDE68A),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Hollywood loves a wild comeback. Take the hilarious FREE detour "${detourEp.title}" to unlock the Comeback Underdog arc, or spend 1 AI Token for an instant Director\'s Mulligan retake!',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    height: 1.4,
-                    color: Color(0xFFCBD5E1),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0CB6D4),
-                    foregroundColor: const Color(0xFF05070B),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  onPressed: () async {
-                    HapticFeedback.heavyImpact();
-                    Navigator.of(sheetCtx).pop();
-                    final nextEp = await StoryStateManager.instance
-                        .acceptFailingForwardDetour(detourEp.id);
-                    if (!mounted) return;
-                    await Navigator.of(context).pushReplacement(
-                      StageSharedTransitionRoute(
-                        page: StoryCutsceneScreen(
-                          episode: nextEp,
-                          skipEconomyCheckOnEntry: true,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'DIRECTOR CALLED CUT · ${res.finalScore.toStringAsFixed(1)} / 100',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFFE11342),
+                          letterSpacing: 1.0,
                         ),
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.bolt_rounded),
-                  label: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'FREE FAILING-FORWARD: ${detourEp.title.toUpperCase()}',
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w900,
+                      const SizedBox(height: 6),
+                      Text(
+                        'NO GAME OVER — FAIL FORWARD!',
+                        style: GoogleFonts.cinzel(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          color: const Color(0xFFFFD700),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0x22E11342),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0x66E11342)),
+                        ),
+                        child: Text(
+                          _ep.reactionBeatForScore(res.finalScore),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFFDE68A),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Hollywood loves a wild comeback. Take the hilarious FREE detour "${detourEp.title}" to unlock the Comeback Underdog arc, or spend 1 AI Token for an instant Director\'s Mulligan retake!',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: Color(0xFFCBD5E1),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0CB6D4),
+                          foregroundColor: const Color(0xFF05070B),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                            horizontal: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () async {
+                          HapticFeedback.heavyImpact();
+                          Navigator.of(sheetCtx).pop();
+                          final nextEp = await StoryStateManager.instance
+                              .acceptFailingForwardDetour(detourEp.id);
+                          if (!mounted) return;
+                          await Navigator.of(context).pushReplacement(
+                            StageSharedTransitionRoute(
+                              page: StoryCutsceneScreen(
+                                episode: nextEp,
+                                skipEconomyCheckOnEntry: true,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.bolt_rounded),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'FREE FAILING-FORWARD: ${detourEp.title.toUpperCase()}',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFFFD700),
+                          side: const BorderSide(
+                            color: Color(0xFFFFD700),
+                            width: 1.5,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 13,
+                            horizontal: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () async {
+                          final grant = await StoryEconomyGuard
+                              .requestDirectorsMulliganAccess(
+                            context: sheetCtx,
+                          );
+                          if (!grant.allowed) return;
+                          if (sheetCtx.mounted) {
+                            Navigator.of(sheetCtx).pop();
+                          }
+                          if (!mounted) return;
+                          unawaited(_launchSoundstageTake());
+                        },
+                        icon: const Icon(Icons.replay_rounded, size: 18),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'DIRECTOR\'S MULLIGAN · INSTANT RETAKE (1 AI TOKEN)',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFFFD700),
-                    side: const BorderSide(
-                      color: Color(0xFFFFD700),
-                      width: 1.5,
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  onPressed: () async {
-                    Navigator.of(sheetCtx).pop();
-                    final grant =
-                        await StoryEconomyGuard.requestDirectorsMulliganAccess(
-                      context: context,
-                    );
-                    if (!grant.allowed || !mounted) return;
-                    unawaited(_launchSoundstageTake());
-                  },
-                  icon: const Icon(Icons.replay_rounded, size: 18),
-                  label: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'DIRECTOR\'S MULLIGAN · INSTANT RETAKE (1 AI TOKEN)',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -386,103 +407,131 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
       enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        return SafeArea(
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0B101B),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: const Color(0xFFFFD700), width: 1.8),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 120,
-                  child: LivingMediaCard(
-                    slot: StoryAssetRegistry.choiceForkCard,
-                    accentColor: const Color(0xFFFFD700),
-                    fallbackIcon: Icons.alt_route_rounded,
-                    fallbackTitle: 'CAREER CROSSROADS',
-                    overlayChild: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Align(
-                        alignment: Alignment.bottomLeft,
-                        child: Text(
-                          'TAKE VERDICT: ${score.toStringAsFixed(1)} / 100 · CHOOSE YOUR DESTINY',
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFFFFD700),
+        final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.90;
+        return PopScope(
+          canPop: false,
+          child: SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxH),
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B101B),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: const Color(0xFFFFD700), width: 1.8),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: 120,
+                        child: LivingMediaCard(
+                          slot: StoryAssetRegistry.choiceForkCard,
+                          accentColor: const Color(0xFFFFD700),
+                          fallbackIcon: Icons.alt_route_rounded,
+                          fallbackTitle: 'CAREER CROSSROADS',
+                          overlayChild: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Align(
+                              alignment: Alignment.bottomLeft,
+                              child: Text(
+                                'TAKE VERDICT: ${score.toStringAsFixed(1)} / 100 · CHOOSE YOUR DESTINY',
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFFFFD700),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  fork.promptHeadline,
-                  style: GoogleFonts.cinzel(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _ep.reactionBeatForScore(score),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.38,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFF5DEB3),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  fork.subheadline,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF94A3B8),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildChoiceBranchTile(
-                        option: fork.leftOption,
-                        accent: const Color(0xFF0CB6D4),
-                        onTap: () async {
-                          HapticFeedback.heavyImpact();
-                          Navigator.of(sheetCtx).pop();
-                          final target = await StoryStateManager.instance
-                              .commitCareerChoice(fork.leftOption);
-                          await _navigateToFollowUpEpisode(target);
+                      const SizedBox(height: 12),
+                      Text(
+                        fork.promptHeadline,
+                        style: GoogleFonts.cinzel(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _ep.reactionBeatForScore(score),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          height: 1.38,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFF5DEB3),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        fork.subheadline,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      LayoutBuilder(
+                        builder: (ctx, box) {
+                          final leftTile = _buildChoiceBranchTile(
+                            option: fork.leftOption,
+                            accent: const Color(0xFF0CB6D4),
+                            onTap: () async {
+                              HapticFeedback.heavyImpact();
+                              Navigator.of(sheetCtx).pop();
+                              final target = await StoryStateManager.instance
+                                  .commitCareerChoice(fork.leftOption);
+                              await _navigateToFollowUpEpisode(
+                                target,
+                                popToHubIfBlocked: true,
+                              );
+                            },
+                          );
+                          final rightTile = _buildChoiceBranchTile(
+                            option: fork.rightOption,
+                            accent: const Color(0xFFE11342),
+                            onTap: () async {
+                              HapticFeedback.heavyImpact();
+                              Navigator.of(sheetCtx).pop();
+                              final target = await StoryStateManager.instance
+                                  .commitCareerChoice(fork.rightOption);
+                              await _navigateToFollowUpEpisode(
+                                target,
+                                popToHubIfBlocked: true,
+                              );
+                            },
+                          );
+                          if (box.maxWidth < 400) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                leftTile,
+                                const SizedBox(height: 10),
+                                rightTile,
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: leftTile),
+                              const SizedBox(width: 10),
+                              Expanded(child: rightTile),
+                            ],
+                          );
                         },
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildChoiceBranchTile(
-                        option: fork.rightOption,
-                        accent: const Color(0xFFE11342),
-                        onTap: () async {
-                          HapticFeedback.heavyImpact();
-                          Navigator.of(sheetCtx).pop();
-                          final target = await StoryStateManager.instance
-                              .commitCareerChoice(fork.rightOption);
-                          await _navigateToFollowUpEpisode(target);
-                        },
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
           ),
         );
@@ -490,11 +539,44 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
     );
   }
 
+  String _formatMoneyDelta(int dollars) {
+    if (dollars >= 1000000) {
+      return '+\$${(dollars / 1000000).toStringAsFixed(1)}M';
+    }
+    if (dollars >= 1000) {
+      return '+\$${(dollars / 1000).toStringAsFixed(0)}K';
+    }
+    return '+\$$dollars';
+  }
+
   Widget _buildChoiceBranchTile({
     required StoryChoiceOption option,
     required Color accent,
     required VoidCallback onTap,
   }) {
+    final deltas = <Widget>[
+      if (option.indieCredDelta != 0)
+        _buildDeltaChip(
+          '+${option.indieCredDelta} INDIE',
+          const Color(0xFF0CB6D4),
+        ),
+      if (option.tabloidHeatDelta != 0)
+        _buildDeltaChip(
+          '+${option.tabloidHeatDelta} TABLOID',
+          const Color(0xFFE11342),
+        ),
+      if (option.rivalHeatDelta != 0)
+        _buildDeltaChip(
+          '+${option.rivalHeatDelta} RIVAL',
+          const Color(0xFFF59E0B),
+        ),
+      if (option.boxOfficeDeltaDollars > 0)
+        _buildDeltaChip(
+          _formatMoneyDelta(option.boxOfficeDeltaDollars),
+          const Color(0xFFFFD700),
+        ),
+    ];
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -544,7 +626,35 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
                 color: Color(0xFFCBD5E1),
               ),
             ),
+            if (deltas.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: deltas,
+              ),
+            ],
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDeltaChip(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: color.withValues(alpha: 0.6)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 8.5,
+          fontWeight: FontWeight.w900,
+          color: color,
         ),
       ),
     );
@@ -560,113 +670,125 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
+        final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.88;
         return SafeArea(
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0B101B),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: isAList
-                    ? const Color(0xFFFFD700)
-                    : const Color(0xFF10B981),
-                width: 1.8,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxH),
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0B101B),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: isAList
+                      ? const Color(0xFFFFD700)
+                      : const Color(0xFF10B981),
+                  width: 1.8,
+                ),
               ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  isAList
-                      ? '⭐ A-LIST BREAKTHROUGH · ${res.finalScore.toStringAsFixed(1)} / 100'
-                      : '🎬 MADE THE FINAL CUT · ${res.finalScore.toStringAsFixed(1)} / 100',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w900,
-                    color: isAList
-                        ? const Color(0xFFFFD700)
-                        : const Color(0xFF34D399),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  nextEp != null
-                      ? 'UP NEXT: EP ${nextEp.episodeNumber} · ${nextEp.title}'
-                      : 'EPISODE COMPLETE!',
-                  style: GoogleFonts.cinzel(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _ep.reactionBeatForScore(res.finalScore),
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    height: 1.4,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFF5DEB3),
-                  ),
-                ),
-                if (nextEp != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    nextEp.subtitle,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFFCBD5E1),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                if (nextEp != null)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFD700),
-                      foregroundColor: const Color(0xFF05070B),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      isAList
+                          ? '⭐ A-LIST BREAKTHROUGH · ${res.finalScore.toStringAsFixed(1)} / 100'
+                          : '🎬 MADE THE FINAL CUT · ${res.finalScore.toStringAsFixed(1)} / 100',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: isAList
+                            ? const Color(0xFFFFD700)
+                            : const Color(0xFF34D399),
                       ),
                     ),
-                    onPressed: () async {
-                      Navigator.of(sheetCtx).pop();
-                      await _navigateToFollowUpEpisode(nextEp);
-                    },
-                    icon: const Icon(Icons.movie_filter_rounded),
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        'CONTINUE TO EPISODE ${nextEp.episodeNumber}',
+                    const SizedBox(height: 6),
+                    Text(
+                      nextEp != null
+                          ? 'UP NEXT: EP ${nextEp.episodeNumber} · ${nextEp.title}'
+                          : 'EPISODE COMPLETE!',
+                      style: GoogleFonts.cinzel(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _ep.reactionBeatForScore(res.finalScore),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFF5DEB3),
+                      ),
+                    ),
+                    if (nextEp != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        nextEp.subtitle,
                         style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFFCBD5E1),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    if (nextEp != null)
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFFFD700),
+                          foregroundColor: const Color(0xFF05070B),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                            horizontal: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () async {
+                          Navigator.of(sheetCtx).pop();
+                          await _navigateToFollowUpEpisode(
+                            nextEp,
+                            popToHubIfBlocked: true,
+                          );
+                        },
+                        icon: const Icon(Icons.movie_filter_rounded),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'CONTINUE TO EPISODE ${nextEp.episodeNumber}',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(sheetCtx).pop();
+                        if (mounted) Navigator.of(context).pop();
+                      },
+                      child: const Text(
+                        'RETURN TO HOLLYWOOD CAREER MAP',
+                        style: TextStyle(
                           fontFamily: 'monospace',
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w900,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF94A3B8),
                         ),
                       ),
                     ),
-                  ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(sheetCtx).pop();
-                    if (mounted) Navigator.of(context).pop();
-                  },
-                  child: const Text(
-                    'RETURN TO HOLLYWOOD CAREER MAP',
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF94A3B8),
-                    ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         );
@@ -674,13 +796,36 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
     );
   }
 
-  Future<void> _navigateToFollowUpEpisode(StoryEpisode nextEp) async {
+  Future<void> _navigateToFollowUpEpisode(
+    StoryEpisode nextEp, {
+    bool popToHubIfBlocked = false,
+  }) async {
     if (!mounted) return;
     final grant = await StoryEconomyGuard.requestStoryEpisodeAccess(
       context: context,
       episode: nextEp,
     );
-    if (!grant.allowed || !mounted) return;
+    if (!mounted) return;
+    if (!grant.allowed) {
+      if (popToHubIfBlocked) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF1E293B),
+            content: Text(
+              'Ep ${nextEp.episodeNumber} (${nextEp.title}) unlocked on your Career Map! Earn +2 free tokens or return tomorrow to roll.',
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFFFFD700),
+              ),
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+      }
+      return;
+    }
     await Navigator.of(context).pushReplacement(
       StageSharedTransitionRoute(
         page: StoryCutsceneScreen(
@@ -704,335 +849,428 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
     );
     final isLastBeat = _beatIndex >= _ep.dialogueBeats.length - 1;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF07090E),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          // LAYER 1: Full-bleed Cutscene / Living Backdrop
-          LivingMediaCard(
-            slot: cutsceneSlot,
-            borderRadius: BorderRadius.zero,
-            loop: true,
-            muted: _cutsceneMuted,
-            accentColor: _ep.isBossDuet
-                ? const Color(0xFFE11342)
-                : const Color(0xFFFFD700),
-            fallbackIcon: _ep.isBossDuet
-                ? Icons.flash_on_rounded
-                : Icons.theaters_rounded,
-            fallbackTitle: _ep.actTitle,
-          ),
-
-          // LAYER 2: Graphic-Novel Comic Speed-Lines Accent
-          IgnorePointer(
-            child: CustomPaint(
-              painter: _StoryComicLinesPainter(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.space): _advanceDialogueOrRoll,
+        const SingleActivator(LogicalKeyboardKey.enter): _advanceDialogueOrRoll,
+        const SingleActivator(LogicalKeyboardKey.keyM): () {
+          setState(() => _cutsceneMuted = !_cutsceneMuted);
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: const Color(0xFF07090E),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              // LAYER 1: Full-bleed Cutscene / Living Backdrop
+              LivingMediaCard(
+                slot: cutsceneSlot,
+                borderRadius: BorderRadius.zero,
+                loop: true,
+                muted: _cutsceneMuted,
                 accentColor: _ep.isBossDuet
-                    ? const Color(0x33E11342)
-                    : const Color(0x28FFD700),
+                    ? const Color(0xFFE11342)
+                    : const Color(0xFFFFD700),
+                fallbackIcon: _ep.isBossDuet
+                    ? Icons.flash_on_rounded
+                    : Icons.theaters_rounded,
+                fallbackTitle: _ep.actTitle,
               ),
-            ),
-          ),
 
-          // LAYER 3: SafeArea HUD + 2.5D Portrait + Typewriter Dialogue Box
-          SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Top Bar
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        style: IconButton.styleFrom(
-                          backgroundColor: const Color(0xAA07090E),
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.arrow_back_rounded),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xBA07090E),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: const Color(0x66FFD700),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  'EP ${_ep.episodeNumber} · ${_ep.routeType.badgeLabel}',
-                                  style: const TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFFFFD700),
-                                  ),
-                                ),
-                              ),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  _ep.title,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        style: IconButton.styleFrom(
-                          backgroundColor: const Color(0xAA07090E),
-                          foregroundColor: const Color(0xFFF5DEB3),
-                        ),
-                        onPressed: () =>
-                            setState(() => _cutsceneMuted = !_cutsceneMuted),
-                        icon: Icon(
-                          _cutsceneMuted
-                              ? Icons.volume_off_rounded
-                              : Icons.volume_up_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          backgroundColor: const Color(0xCC520002),
-                          foregroundColor: const Color(0xFFFFD700),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                        ),
-                        onPressed:
-                            _rollingCamera ? null : _launchSoundstageTake,
-                        child: const Text(
-                          'SKIP TO CAMERA',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                    ],
+              // LAYER 2: Graphic-Novel Comic Speed-Lines Accent
+              IgnorePointer(
+                child: CustomPaint(
+                  painter: _StoryComicLinesPainter(
+                    accentColor: _ep.isBossDuet
+                        ? const Color(0x33E11342)
+                        : const Color(0x28FFD700),
                   ),
                 ),
+              ),
 
-                // Boss Duet / Special Hazard Callout Badges
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      if (_ep.isBossDuet)
-                        _buildTagChip(
-                          '⚔️ 50/50 AI CO-STAR BOSS DUET vs ${_ep.bossCoStarName ?? "RIVAL"}',
-                          const Color(0xFFE11342),
+              // LAYER 3: SafeArea Responsive HUD + 2.5D Portrait + Typewriter Dialogue Box
+              SafeArea(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    return SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
                         ),
-                      if (_ep.stoneFacedHazard)
-                        _buildTagChip(
-                          '🗿 STONE-FACED METHOD HAZARD',
-                          const Color(0xFF0CB6D4),
-                        ),
-                      if (_ep.mandatoryCurveball)
-                        _buildTagChip(
-                          '⚡ 15s CURVEBALL ARMED',
-                          const Color(0xFFFFD700),
-                        ),
-                      _buildTagChip(
-                        '🤖 100% AI DIRECTOR JUDGING',
-                        const Color(0xFF10B981),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const Spacer(),
-
-                // Lower-Third Persona / Boondocks Dialogue Deck
-                GestureDetector(
-                  onTap: _advanceDialogueOrRoll,
-                  child: Container(
-                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xEB07090E),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: _ep.isBossDuet
-                            ? const Color(0xFFE11342)
-                            : const Color(0xFFFFD700),
-                        width: 2.2,
-                      ),
-                      boxShadow: const <BoxShadow>[
-                        BoxShadow(
-                          color: Color(0xAA000000),
-                          blurRadius: 24,
-                          offset: Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.max,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            LivingCharacterPortrait(
-                              characterId: beat.speakerId,
-                              size: 84,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Top Bar
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    10,
+                                    14,
+                                    8,
+                                  ),
+                                  child: Row(
                                     children: [
+                                      IconButton(
+                                        style: IconButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xAA07090E),
+                                          foregroundColor: Colors.white,
+                                        ),
+                                        onPressed: () =>
+                                            Navigator.of(context).pop(),
+                                        icon: const Icon(
+                                          Icons.arrow_back_rounded,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
                                       Expanded(
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            beat.speakerName,
-                                            style: GoogleFonts.cinzel(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w900,
-                                              color: const Color(0xFFFFD700),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xBA07090E),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            border: Border.all(
+                                              color: const Color(0x66FFD700),
                                             ),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                alignment: Alignment.centerLeft,
+                                                child: Text(
+                                                  'EP ${_ep.episodeNumber} · ${_ep.routeType.badgeLabel}',
+                                                  style: const TextStyle(
+                                                    fontFamily: 'monospace',
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: Color(0xFFFFD700),
+                                                  ),
+                                                ),
+                                              ),
+                                              FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                alignment: Alignment.centerLeft,
+                                                child: Text(
+                                                  _ep.title,
+                                                  style: const TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ),
+                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        style: IconButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xAA07090E),
+                                          foregroundColor:
+                                              const Color(0xFFF5DEB3),
+                                        ),
+                                        onPressed: () => setState(
+                                          () =>
+                                              _cutsceneMuted = !_cutsceneMuted,
+                                        ),
+                                        icon: Icon(
+                                          _cutsceneMuted
+                                              ? Icons.volume_off_rounded
+                                              : Icons.volume_up_rounded,
+                                        ),
+                                      ),
                                       const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 2,
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xCC520002),
+                                          foregroundColor:
+                                              const Color(0xFFFFD700),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 8,
+                                          ),
                                         ),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0x33E11342),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          beat.moodTag,
-                                          style: const TextStyle(
+                                        onPressed: _rollingCamera
+                                            ? null
+                                            : _launchSoundstageTake,
+                                        child: const Text(
+                                          'SKIP TO CAMERA',
+                                          style: TextStyle(
                                             fontFamily: 'monospace',
-                                            fontSize: 9,
+                                            fontSize: 10,
                                             fontWeight: FontWeight.w900,
-                                            color: Color(0xFFFDA4AF),
                                           ),
                                         ),
                                       ),
                                     ],
                                   ),
-                                  Text(
-                                    beat.speakerRole,
-                                    style: const TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF0CB6D4),
-                                    ),
+                                ),
+
+                                // Boss Duet / Special Hazard Callout Badges
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
                                   ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    visibleLine,
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      height: 1.42,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white,
-                                    ),
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      if (_ep.isBossDuet)
+                                        _buildTagChip(
+                                          '⚔️ 50/50 AI CO-STAR BOSS DUET vs ${_ep.bossCoStarName ?? "RIVAL"}',
+                                          const Color(0xFFE11342),
+                                        ),
+                                      if (_ep.stoneFacedHazard)
+                                        _buildTagChip(
+                                          '🗿 STONE-FACED METHOD HAZARD',
+                                          const Color(0xFF0CB6D4),
+                                        ),
+                                      if (_ep.mandatoryCurveball)
+                                        _buildTagChip(
+                                          '⚡ 15s CURVEBALL ARMED',
+                                          const Color(0xFFFFD700),
+                                        ),
+                                      _buildTagChip(
+                                        '🎯 PASS ≥ ${_ep.passThreshold.toInt()} · A-LIST ≥ ${_ep.aListThreshold.toInt()}',
+                                        const Color(0xFFF5DEB3),
+                                      ),
+                                      _buildTagChip(
+                                        '🤖 100% AI DIRECTOR JUDGING',
+                                        const Color(0xFF10B981),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 20),
+
+                            // Lower-Third Persona / Boondocks Dialogue Deck
+                            GestureDetector(
+                              onTap: _advanceDialogueOrRoll,
+                              child: Container(
+                                margin:
+                                    const EdgeInsets.fromLTRB(16, 0, 16, 18),
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xEB07090E),
+                                  borderRadius: BorderRadius.circular(22),
+                                  border: Border.all(
+                                    color: _ep.isBossDuet
+                                        ? const Color(0xFFE11342)
+                                        : const Color(0xFFFFD700),
+                                    width: 2.2,
+                                  ),
+                                  boxShadow: const <BoxShadow>[
+                                    BoxShadow(
+                                      color: Color(0xAA000000),
+                                      blurRadius: 24,
+                                      offset: Offset(0, 8),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        LivingCharacterPortrait(
+                                          characterId: beat.speakerId,
+                                          size: 84,
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      alignment:
+                                                          Alignment.centerLeft,
+                                                      child: Text(
+                                                        beat.speakerName,
+                                                        style:
+                                                            GoogleFonts.cinzel(
+                                                          fontSize: 15,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          color: const Color(
+                                                            0xFFFFD700,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 2,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                        0x33E11342,
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                        6,
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      beat.moodTag,
+                                                      style: const TextStyle(
+                                                        fontFamily: 'monospace',
+                                                        fontSize: 9,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            Color(0xFFFDA4AF),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              Text(
+                                                beat.speakerRole,
+                                                style: const TextStyle(
+                                                  fontFamily: 'monospace',
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFF0CB6D4),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                visibleLine,
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  height: 1.42,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Row(
+                                      children: [
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: List<Widget>.generate(
+                                            _ep.dialogueBeats.length,
+                                            (i) => Container(
+                                              width: i == _beatIndex ? 16 : 7,
+                                              height: 7,
+                                              margin: const EdgeInsets.only(
+                                                right: 5,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: i <= _beatIndex
+                                                    ? const Color(0xFFFFD700)
+                                                    : const Color(0xFF334155),
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          '${_beatIndex + 1}/${_ep.dialogueBeats.length}',
+                                          style: const TextStyle(
+                                            fontFamily: 'monospace',
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF94A3B8),
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: isLastBeat
+                                                ? const Color(0xFFE11342)
+                                                : const Color(0xFFFFD700),
+                                            foregroundColor: isLastBeat
+                                                ? Colors.white
+                                                : const Color(0xFF05070B),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                              vertical: 11,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                          ),
+                                          onPressed: _rollingCamera
+                                              ? null
+                                              : _advanceDialogueOrRoll,
+                                          icon: Icon(
+                                            isLastBeat
+                                                ? Icons.videocam_rounded
+                                                : Icons.chevron_right_rounded,
+                                            size: 18,
+                                          ),
+                                          label: Text(
+                                            isLastBeat
+                                                ? (_rollingCamera
+                                                    ? 'ROLLING...'
+                                                    : 'ROLL CAMERA · ACTION!')
+                                                : 'NEXT LINE',
+                                            style: const TextStyle(
+                                              fontFamily: 'monospace',
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Text(
-                              'BEAT ${_beatIndex + 1} / ${_ep.dialogueBeats.length}',
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF94A3B8),
-                              ),
-                            ),
-                            const Spacer(),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: isLastBeat
-                                    ? const Color(0xFFE11342)
-                                    : const Color(0xFFFFD700),
-                                foregroundColor: isLastBeat
-                                    ? Colors.white
-                                    : const Color(0xFF05070B),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 11,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              onPressed: _rollingCamera
-                                  ? null
-                                  : _advanceDialogueOrRoll,
-                              icon: Icon(
-                                isLastBeat
-                                    ? Icons.videocam_rounded
-                                    : Icons.chevron_right_rounded,
-                                size: 18,
-                              ),
-                              label: Text(
-                                isLastBeat
-                                    ? (_rollingCamera
-                                        ? 'ROLLING...'
-                                        : 'ROLL CAMERA · ACTION!')
-                                    : 'NEXT LINE',
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

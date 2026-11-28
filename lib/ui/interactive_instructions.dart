@@ -96,9 +96,9 @@ const List<InstructionStorySlide> kInstructionStorySlides = [
       ),
       InstructionHighlightPoint(
         icon: Icons.auto_stories_rounded,
-        heading: 'Solo Quick Play (2 Free/Day) & 35-Episode Story Mode',
+        heading: '15-Scene Quick Play & 35-Episode Story Mode',
         detail:
-            'Roll instant Solo takes via 1-Tap Quick Play (2 Free daily takes, then 1 AI Token) or climb 5 branching Acts in "HOLLYWOOD RISE — SEASON 1" (35 episodes, Episodes 1–2 Free, 1 AI Token/ep, VIP & Founder Unlimited).',
+            '1-Tap Quick Play offers 15 tiered parodies (SHUFFLE | EASY 1.0x | MEDIUM 1.1x | HARD 1.25x · 2 Free/day, then 1 AI Token) and "HOLLYWOOD RISE — SEASON 1" spans 35 branching episodes (Act I [Eps 1–3] 100% Free; Acts II–V 1 Free Daily Call Sheet or 1 AI Token; VIP & Founder Unlimited).',
       ),
     ],
     rulesTable: [
@@ -124,8 +124,8 @@ const List<InstructionStorySlide> kInstructionStorySlides = [
       ),
       ModeRulebookTableRow(
         phaseOrMetric: 'Quick Play & Story Mode',
-        mechanicsAndCue: '2 Free Quick Plays/day · 35-Ep Hollywood Rise',
-        multiplierOrWeight: '100% AI Judged',
+        mechanicsAndCue: '15 Tiered Quick Play (2 Free/day) · Act I Free + Daily Call Sheet',
+        multiplierOrWeight: '1.0x–1.25x · 100% AI',
       ),
     ],
     interactiveTip:

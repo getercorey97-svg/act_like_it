@@ -250,26 +250,164 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            _buildStatPill(
-                              'INDIE CRED',
-                              '${state.indieCred}',
-                              const Color(0xFF0CB6D4),
-                            ),
-                            const SizedBox(width: 8),
-                            _buildStatPill(
-                              'TABLOID HEAT',
-                              '${state.tabloidHeat}',
-                              const Color(0xFFE11342),
-                            ),
-                            const SizedBox(width: 8),
-                            _buildStatPill(
-                              'BOX OFFICE',
-                              _formatBoxOffice(state.careerBoxOfficeDollars),
-                              const Color(0xFFFFD700),
-                            ),
-                          ],
+                        LayoutBuilder(
+                          builder: (ctx, box) {
+                            final stats = <Widget>[
+                              _buildStatPill(
+                                'INDIE CRED',
+                                '${state.indieCred}',
+                                const Color(0xFF0CB6D4),
+                              ),
+                              _buildStatPill(
+                                'TABLOID HEAT',
+                                '${state.tabloidHeat}',
+                                const Color(0xFFE11342),
+                              ),
+                              _buildStatPill(
+                                'RIVAL HEAT',
+                                '${state.rivalHeat}',
+                                const Color(0xFFF59E0B),
+                              ),
+                              _buildStatPill(
+                                'BOX OFFICE',
+                                _formatBoxOffice(state.careerBoxOfficeDollars),
+                                const Color(0xFFFFD700),
+                              ),
+                            ];
+                            if (box.maxWidth < 430) {
+                              return Column(
+                                children: [
+                                  Row(
+                                    children: [
+                                      stats[0],
+                                      const SizedBox(width: 8),
+                                      stats[1],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      stats[2],
+                                      const SizedBox(width: 8),
+                                      stats[3],
+                                    ],
+                                  ),
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                stats[0],
+                                const SizedBox(width: 8),
+                                stats[1],
+                                const SizedBox(width: 8),
+                                stats[2],
+                                const SizedBox(width: 8),
+                                stats[3],
+                              ],
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                        Builder(
+                          builder: (context) {
+                            final projected = mgr.projectedEnding;
+                            final ngTag = state.newGamePlusActive
+                                ? " · DIRECTOR'S CUT NG+"
+                                : '';
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0A0E17),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0x44FFD700),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.alt_route_rounded,
+                                        size: 14,
+                                        color: Color(0xFFFFD700),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            'ON PACE FOR ENDING: ${projected.title}$ngTag',
+                                            style: const TextStyle(
+                                              fontFamily: 'monospace',
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: Color(0xFFFFD700),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: StoryEndingId.values.map((end) {
+                                      final unlocked = state.unlockedEndings
+                                          .contains(end.id);
+                                      final onPace = end == projected;
+                                      return Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: unlocked
+                                              ? const Color(0x2610B981)
+                                              : (onPace
+                                                  ? const Color(0x22FFD700)
+                                                  : const Color(0xFF111827)),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: unlocked
+                                                ? const Color(0xFF10B981)
+                                                : (onPace
+                                                    ? const Color(0xFFFFD700)
+                                                    : const Color(0xFF334155)),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          unlocked
+                                              ? '✓ ${end.title}'
+                                              : (onPace
+                                                  ? '▶ ${end.title}'
+                                                  : '🔒 ${end.title}'),
+                                          style: TextStyle(
+                                            fontFamily: 'monospace',
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: unlocked
+                                                ? const Color(0xFF34D399)
+                                                : (onPace
+                                                    ? const Color(0xFFFFD700)
+                                                    : const Color(0xFF64748B)),
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(growable: false),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -446,13 +584,19 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                       children: List<Widget>.generate(5, (idx) {
                         final actNum = idx + 1;
                         final selected = _selectedAct == actNum;
+                        final epsInAct = StoryCatalog.episodesForAct(actNum);
+                        final doneInAct = epsInAct
+                            .where(
+                              (e) => state.completedEpisodeIds.contains(e.id),
+                            )
+                            .length;
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
                             label: Text(
                               actNum == 1
-                                  ? 'ACT I · FREE'
-                                  : 'ACT ${_romanAct(actNum)}',
+                                  ? 'ACT I · FREE ($doneInAct/${epsInAct.length})'
+                                  : 'ACT ${_romanAct(actNum)} ($doneInAct/${epsInAct.length})',
                             ),
                             selected: selected,
                             selectedColor: const Color(0xFFFFD700),
@@ -488,6 +632,10 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                             state.completedEpisodeIds.contains(ep.id);
                         final bestScore = state.bestEpisodeScores[ep.id];
                         final isCurrent = state.currentEpisodeId == ep.id;
+                        final detourEp = ep.failingForwardEpisodeId != null
+                            ? StoryCatalog.byId(ep.failingForwardEpisodeId!)
+                            : null;
+                        final fork = ep.postShootChoiceFork;
 
                         return GestureDetector(
                           onTap: isDiscovered ? () => _enterEpisode(ep) : null,
@@ -509,6 +657,7 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                               ),
                             ),
                             child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Opacity(
                                   opacity: isDiscovered ? 1.0 : 0.4,
@@ -526,23 +675,31 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                                     children: [
                                       Row(
                                         children: [
-                                          Text(
-                                            'EP ${ep.episodeNumber} · ${ep.routeType.badgeLabel}',
-                                            style: TextStyle(
-                                              fontFamily: 'monospace',
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w900,
-                                              color: ep.isBossDuet
-                                                  ? const Color(0xFFE11342)
-                                                  : (ep.isFailingForward
-                                                      ? const Color(0xFF0CB6D4)
-                                                      : const Color(
-                                                          0xFFFFD700,
-                                                        )),
+                                          Expanded(
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerLeft,
+                                              child: Text(
+                                                'EP ${ep.episodeNumber} · ${ep.routeType.badgeLabel}',
+                                                style: TextStyle(
+                                                  fontFamily: 'monospace',
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: ep.isBossDuet
+                                                      ? const Color(0xFFE11342)
+                                                      : (ep.isFailingForward
+                                                          ? const Color(
+                                                              0xFF0CB6D4,
+                                                            )
+                                                          : const Color(
+                                                              0xFFFFD700,
+                                                            )),
+                                                ),
+                                              ),
                                             ),
                                           ),
-                                          const Spacer(),
-                                          if (bestScore != null)
+                                          if (bestScore != null) ...[
+                                            const SizedBox(width: 6),
                                             Text(
                                               '${bestScore.toStringAsFixed(0)}/100',
                                               style: const TextStyle(
@@ -552,6 +709,7 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                                                 color: Color(0xFF34D399),
                                               ),
                                             ),
+                                          ],
                                         ],
                                       ),
                                       const SizedBox(height: 3),
@@ -578,6 +736,43 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                                           color: Color(0xFF94A3B8),
                                         ),
                                       ),
+                                      if (isDiscovered) ...[
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          spacing: 5,
+                                          runSpacing: 4,
+                                          children: [
+                                            if (ep.isBossDuet)
+                                              _buildMiniTag(
+                                                '⚔️ VS ${ep.bossCoStarName ?? "BOSS"}',
+                                                const Color(0xFFE11342),
+                                              ),
+                                            if (ep.stoneFacedHazard)
+                                              _buildMiniTag(
+                                                '🗿 STONE-FACED',
+                                                const Color(0xFF0CB6D4),
+                                              ),
+                                            if (fork != null)
+                                              _buildMiniTag(
+                                                '⑂ FORK → EP ${StoryCatalog.byId(fork.leftOption.targetEpisodeId).episodeNumber} / ${StoryCatalog.byId(fork.rightOption.targetEpisodeId).episodeNumber}',
+                                                const Color(0xFFFFD700),
+                                              ),
+                                            if (detourEp != null)
+                                              _buildMiniTag(
+                                                '↳ <65 DETOUR: EP ${detourEp.episodeNumber}',
+                                                const Color(0xFF38BDF8),
+                                              ),
+                                            _buildMiniTag(
+                                              (ep.isActOneFree ||
+                                                      ep.isFailingForward ||
+                                                      ep.isEnding)
+                                                  ? '100% FREE'
+                                                  : 'DAILY / 1 TOKEN',
+                                              const Color(0xFF10B981),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -603,6 +798,26 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMiniTag(String text, Color accent) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: accent.withValues(alpha: 0.55)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 8.5,
+          fontWeight: FontWeight.w900,
+          color: accent,
         ),
       ),
     );

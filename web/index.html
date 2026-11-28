@@ -101,7 +101,39 @@
         }, 380);
       }
     });
+
+    // iOS Safari PWA AudioContext first-tap unlock & inline video enforcement
+    (function () {
+      var unlocked = false;
+      function unlockAudio() {
+        if (unlocked) return;
+        unlocked = true;
+        try {
+          var AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            var ctx = new AudioCtx();
+            if (ctx.state === 'suspended') {
+              ctx.resume().catch(function () {});
+            }
+          }
+        } catch (_e) {}
+      }
+      window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+      window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+
+      if (typeof MutationObserver !== 'undefined') {
+        var observer = new MutationObserver(function () {
+          var vids = document.querySelectorAll('video:not([playsinline])');
+          for (var i = 0; i < vids.length; i++) {
+            vids[i].setAttribute('playsinline', '');
+            vids[i].setAttribute('webkit-playsinline', '');
+          }
+        });
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+      }
+    })();
   </script>
+  <script src="mediapipe_bridge.js" defer></script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
