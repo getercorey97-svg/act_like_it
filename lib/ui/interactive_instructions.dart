@@ -9,7 +9,6 @@ import '../social/cutting_room_feed.dart';
 import 'game_settings_modal.dart';
 import 'living_25d_animation_engine.dart';
 import 'soundstage_audio_controller.dart';
-import 'transitions.dart';
 
 /// Preference key used to track whether the user has seen the onboarding
 /// Story Reel at least once.

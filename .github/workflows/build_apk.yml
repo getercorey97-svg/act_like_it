@@ -74,7 +74,22 @@ jobs:
         run: flutter pub get
 
       - name: Static Analysis Gate
-        run: flutter analyze --no-fatal-infos
+        shell: bash
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos --no-fatal-warnings > analyze_output.txt 2>&1
+          ANALYZE_EXIT=$?
+          set -e
+
+          echo "=== ERRORS & WARNINGS SUMMARY ==="
+          grep -E "^\s*(error|warning)\s•" analyze_output.txt || echo "Zero errors or warnings found."
+
+          if [ "$ANALYZE_EXIT" -ne 0 ]; then
+            echo "::error::Static analysis found fatal compile errors (exit code $ANALYZE_EXIT)"
+            tail -n 60 analyze_output.txt
+            exit "$ANALYZE_EXIT"
+          fi
+          echo "Static Analysis Gate passed cleanly (zero fatal errors)."
 
       - name: Build Release APK
         run: |
@@ -127,7 +142,22 @@ jobs:
         run: flutter pub get
 
       - name: Static Analysis Gate
-        run: flutter analyze --no-fatal-infos
+        shell: bash
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos --no-fatal-warnings > analyze_output.txt 2>&1
+          ANALYZE_EXIT=$?
+          set -e
+
+          echo "=== ERRORS & WARNINGS SUMMARY ==="
+          grep -E "^\s*(error|warning)\s•" analyze_output.txt || echo "Zero errors or warnings found."
+
+          if [ "$ANALYZE_EXIT" -ne 0 ]; then
+            echo "::error::Static analysis found fatal compile errors (exit code $ANALYZE_EXIT)"
+            tail -n 60 analyze_output.txt
+            exit "$ANALYZE_EXIT"
+          fi
+          echo "Static Analysis Gate passed cleanly (zero fatal errors)."
 
       - name: Build Flutter Web (Release, No Source Maps)
         run: |

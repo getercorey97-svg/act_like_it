@@ -545,7 +545,7 @@ class _OnboardingQuestionnaireScreenState
                                     vertical: 5,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: ticket.neonAccent.withOpacity(0.16),
+                                    color: ticket.neonAccent.withValues(alpha: 0.16),
                                     borderRadius: BorderRadius.circular(6),
                                     border: Border.all(
                                       color: ticket.neonAccent,
@@ -609,10 +609,10 @@ class _OnboardingQuestionnaireScreenState
                               width: 54,
                               height: 54,
                               decoration: BoxDecoration(
-                                color: ticket.neonAccent.withOpacity(0.14),
+                                color: ticket.neonAccent.withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: ticket.neonAccent.withOpacity(0.6),
+                                  color: ticket.neonAccent.withValues(alpha: 0.6),
                                 ),
                               ),
                               child: Icon(
@@ -695,7 +695,7 @@ class _OnboardingQuestionnaireScreenState
                 selected: active,
                 onSelected: (_) => onToggleTicket(t.id),
                 backgroundColor: const Color(0xFF0B0E17),
-                selectedColor: t.neonAccent.withOpacity(0.22),
+                selectedColor: t.neonAccent.withValues(alpha: 0.22),
                 checkmarkColor: t.neonAccent,
                 side: BorderSide(
                   color: active ? t.neonAccent : const Color(0xFF334155),
@@ -906,8 +906,8 @@ class _OnboardingQuestionnaireScreenState
                       ),
                       decoration: BoxDecoration(
                         color: is18Plus
-                            ? const Color(0xFF10B981).withOpacity(0.18)
-                            : const Color(0xFFEF4444).withOpacity(0.18),
+                            ? const Color(0xFF10B981).withValues(alpha: 0.18)
+                            : const Color(0xFFEF4444).withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: is18Plus
@@ -1502,19 +1502,19 @@ class _RedCarpetSpotlightPainter extends CustomPainter {
       canvas,
       center: cyanCenter,
       radius: size.width * 0.68,
-      color: const Color(0xFF06B6D4).withOpacity(0.16),
+      color: const Color(0xFF06B6D4).withValues(alpha: 0.16),
     );
     _drawGlow(
       canvas,
       center: purpleCenter,
       radius: size.width * 0.72,
-      color: const Color(0xFFA855F7).withOpacity(0.15),
+      color: const Color(0xFFA855F7).withValues(alpha: 0.15),
     );
     _drawGlow(
       canvas,
       center: amberCenter,
       radius: size.width * 0.65,
-      color: const Color(0xFFF59E0B).withOpacity(0.14),
+      color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
     );
   }
 

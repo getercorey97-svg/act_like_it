@@ -525,7 +525,7 @@ test('Gameplay Video Audit Upgrades: UI Collision Resolution, Universal Multi-Pr
   assert.ok(qaOverlayDart.includes('top: clampedTop'));
   assert.ok(qaOverlayDart.includes('right: clampedRight'));
 
-  assert.ok(webrtcDart.includes('Colors.black.withOpacity(0.4)'));
+  assert.ok(webrtcDart.includes('Colors.black.withValues(alpha: 0.4)'));
   assert.ok(webrtcDart.includes('MediaQuery.sizeOf(context).height * 0.30'));
   assert.ok(webrtcDart.includes('maxHeight: maxPreRollBoxHeight'));
 

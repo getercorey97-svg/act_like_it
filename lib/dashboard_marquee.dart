@@ -16,7 +16,6 @@ import 'ui/game_settings_modal.dart';
 import 'ui/scene_vault_screen.dart';
 import 'ui/transitions.dart';
 import 'ui/intro_cinematic.dart';
-import 'ui/brand_logo.dart';
 import 'ui/living_25d_animation_engine.dart';
 import 'ui/parody_scenes_catalog.dart';
 import 'ui/soundstage_audio_controller.dart';

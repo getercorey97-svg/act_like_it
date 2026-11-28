@@ -5,7 +5,6 @@ import 'package:camera/camera.dart' as hw_cam;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -14,7 +13,6 @@ import 'lobby.dart';
 import 'judging_engine.dart';
 import 'ui/game_app_bar.dart';
 import 'ui/game_settings_modal.dart';
-import 'ui/tutorial_overlay.dart';
 import 'auth/auth_service.dart';
 import 'ui/intro_cinematic.dart';
 import 'ui/transitions.dart';
@@ -3835,7 +3833,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.75),
+              color: Colors.black.withValues(alpha: 0.75),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: const Color(0xFFFFD700),
@@ -3946,7 +3944,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             .clamp(120.0, 320.0)
             .toDouble();
 
-    // Compact lower-third HUD card constrained to max 30% of screen height with Colors.black.withOpacity(0.4)
+    // Compact lower-third HUD card constrained to max 30% of screen height with Colors.black.withValues(alpha: 0.4)
     return Align(
       alignment: Alignment.bottomCenter,
       child: Padding(
@@ -3958,7 +3956,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.4),
+              color: Colors.black.withValues(alpha: 0.4),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: isFinalThree
@@ -4055,7 +4053,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFFFFD700),
-                        backgroundColor: Colors.black.withOpacity(0.4),
+                        backgroundColor: Colors.black.withValues(alpha: 0.4),
                         side: const BorderSide(
                           color: Color(0xFFFFD700),
                           width: 1.8,
@@ -4529,7 +4527,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     final words = scene.promptScript.split(' ');
     final elapsed = _stageManager.performanceElapsedSeconds;
     // Word-by-word smooth advancement across the 30-second take
-    final totalDuration = 30;
+    const int totalDuration = 30;
     final int highlightedWordCount = words.isEmpty
         ? 0
         : _isPreRolling

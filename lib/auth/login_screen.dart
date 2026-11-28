@@ -845,7 +845,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF7F1D1D).withOpacity(0.35),
+                color: const Color(0xFF7F1D1D).withValues(alpha: 0.35),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: const Color(0xFFEF4444)),
               ),
@@ -1185,7 +1185,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(vertical: 11),
         decoration: BoxDecoration(
-          color: selected ? accent.withOpacity(0.18) : const Color(0xFF07090E),
+          color: selected ? accent.withValues(alpha: 0.18) : const Color(0xFF07090E),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: selected ? accent : const Color(0xFF1E293B),

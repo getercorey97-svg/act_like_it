@@ -9,7 +9,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -19,7 +18,6 @@ import 'lobby.dart';
 import 'webrtc_manager.dart';
 import 'offline_manager.dart';
 import 'judging/feedback_engine.dart';
-import 'monetization/payment_dashboard_screen.dart';
 import 'monetization/paywall_placeholder_service.dart';
 import 'qa/qa_overlay.dart';
 import 'social/cutting_room_feed.dart';
@@ -39,89 +37,6 @@ import 'story/quick_play_controller.dart';
 /// Top-level isolate helper for off-thread JSON encoding of facial telemetry.
 String _encodeTelemetryJsonInIsolate(Map<String, dynamic> data) =>
     jsonEncode(data);
-
-/// Top-level isolate helper that strips Markdown code fences (Regex Markdown
-/// Stripper), extracts the outer JSON object, removes trailing commas, and
-/// decodes Gemini's JSON response off the UI thread.
-Map<String, dynamic> _parseGeminiJsonInIsolate(String raw) {
-  var cleaned = raw.trim();
-  final fencedMatch = RegExp(
-    r'```(?:json)?\s*([\s\S]*?)\s*```',
-    caseSensitive: false,
-  ).firstMatch(cleaned);
-  if (fencedMatch != null && fencedMatch.group(1) != null) {
-    cleaned = fencedMatch.group(1)!.trim();
-  } else {
-    cleaned = cleaned
-        .replaceAll(RegExp(r'```(?:json)?', caseSensitive: false), '')
-        .replaceAll('```', '')
-        .trim();
-  }
-
-  final firstBrace = cleaned.indexOf('{');
-  final lastBrace = cleaned.lastIndexOf('}');
-  if (firstBrace >= 0 && lastBrace > firstBrace) {
-    cleaned = cleaned.substring(firstBrace, lastBrace + 1);
-  }
-  cleaned = cleaned.replaceAllMapped(
-    RegExp(r',\s*([}\]])'),
-    (match) => match.group(1)!,
-  );
-
-  final decoded = jsonDecode(cleaned);
-  if (decoded is Map) {
-    return Map<String, dynamic>.from(decoded);
-  }
-  throw const FormatException('Gemini response was not a JSON object.');
-}
-
-/// Top-level isolate helper that parses a raw Gemini `v1beta` REST response body.
-/// Explicitly skips any reasoning/thinking parts where `part['thought'] == true`,
-/// concatenates remaining `part['text']` segments, strips Markdown code fences,
-/// and decodes the JSON verdict object off the UI thread.
-Map<String, dynamic> _parseGeminiRestEnvelopeInIsolate(String responseBody) {
-  final envelope = jsonDecode(responseBody);
-  if (envelope is! Map) {
-    throw const FormatException('Gemini v1beta envelope was not a JSON object.');
-  }
-  final candidates = envelope['candidates'];
-  if (candidates is! List || candidates.isEmpty) {
-    throw const FormatException('Gemini v1beta response contained no candidates.');
-  }
-  final firstCandidate = candidates.first;
-  if (firstCandidate is! Map) {
-    throw const FormatException('Gemini candidate entry was malformed.');
-  }
-  final content = firstCandidate['content'];
-  if (content is! Map) {
-    throw const FormatException('Gemini candidate contained no content object.');
-  }
-  final parts = content['parts'];
-  if (parts is! List || parts.isEmpty) {
-    throw const FormatException('Gemini content contained no parts.');
-  }
-
-  final buffer = StringBuffer();
-  for (final dynamic rawPart in parts) {
-    if (rawPart is! Map) continue;
-    // CRITICAL Gemini 3.x Thinking Model Guard:
-    // Explicitly skip internal chain-of-thought parts so only final JSON text is parsed.
-    if (rawPart['thought'] == true) continue;
-    final text = rawPart['text'];
-    if (text is String && text.trim().isNotEmpty) {
-      if (buffer.isNotEmpty) buffer.write('\n');
-      buffer.write(text);
-    }
-  }
-
-  final joined = buffer.toString().trim();
-  if (joined.isEmpty) {
-    throw const FormatException(
-      'Gemini v1beta candidate parts contained no non-thought text.',
-    );
-  }
-  return _parseGeminiJsonInIsolate(joined);
-}
 
 class FacialMicroExpressionTelemetry {
   final int timestampMs;
@@ -1088,40 +1003,6 @@ class TriModalJudgingEngine extends ChangeNotifier {
     if (!_isDisposed) {
       notifyListeners();
     }
-  }
-
-  static Map<String, dynamic> _extractJsonObject(String raw) {
-    var cleaned = raw.trim();
-    // 1. Extract inner payload if wrapped in ```json ... ``` anywhere in the response
-    final fencedMatch = RegExp(
-      r'```(?:json)?\s*([\s\S]*?)\s*```',
-      caseSensitive: false,
-    ).firstMatch(cleaned);
-    if (fencedMatch != null && fencedMatch.group(1) != null) {
-      cleaned = fencedMatch.group(1)!.trim();
-    } else {
-      cleaned = cleaned
-          .replaceAll(RegExp(r'```(?:json)?', caseSensitive: false), '')
-          .replaceAll('```', '')
-          .trim();
-    }
-
-    // 2. Isolate the outer JSON object braces and strip trailing commas before } or ]
-    final firstBrace = cleaned.indexOf('{');
-    final lastBrace = cleaned.lastIndexOf('}');
-    if (firstBrace >= 0 && lastBrace > firstBrace) {
-      cleaned = cleaned.substring(firstBrace, lastBrace + 1);
-    }
-    cleaned = cleaned.replaceAllMapped(
-      RegExp(r',\s*([}\]])'),
-      (match) => match.group(1)!,
-    );
-
-    final decoded = jsonDecode(cleaned);
-    if (decoded is Map) {
-      return Map<String, dynamic>.from(decoded);
-    }
-    throw const FormatException('Gemini response was not a JSON object.');
   }
 
   double get aiScore =>
