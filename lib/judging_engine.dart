@@ -2302,6 +2302,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         await TriModalJudgingEngine.applyCalibrationFeedbackAdjustment(
       ratingLabel,
     );
+    if (!mounted) return;
     setState(() {
       _selectedCalibrationRating = ratingLabel;
       _calibrationFeedbackSubmitted = true;
