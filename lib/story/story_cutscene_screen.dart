@@ -63,7 +63,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
     if (!_activeCutsceneSlot.isSilentLoop && !_cutsceneMuted) {
       unawaited(
         SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
-          inGameRoom: false,
+          isLiveSoundstage: false,
         ),
       );
     } else {

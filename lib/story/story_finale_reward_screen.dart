@@ -91,7 +91,7 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
     } else {
       unawaited(
         SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
-          inGameRoom: false,
+          isLiveSoundstage: false,
         ),
       );
     }
