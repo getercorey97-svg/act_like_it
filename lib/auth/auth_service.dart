@@ -331,7 +331,8 @@ class AuthService extends ChangeNotifier {
   bool get hasVipSpeakeasyPass {
     if (hasFullPaywallBypass || isVipUnlimitedActive) return true;
     return hasUnlockedScenePack('vip_speakeasy_pass') ||
-        hasUnlockedScenePack('late_night');
+        hasUnlockedScenePack('late_night') ||
+        hasUnlockedScenePack('era_late_night_18plus');
   }
 
   bool get hasWatermarkFreePro {
@@ -348,7 +349,15 @@ class AuthService extends ChangeNotifier {
     return hasUnlockedScenePack('emmy_cult_bundle') ||
         hasUnlockedScenePack('all_era_bundle') ||
         hasUnlockedScenePack('emmy_vault') ||
-        hasUnlockedScenePack('cult_classics');
+        hasUnlockedScenePack('cult_classics') ||
+        hasUnlockedScenePack('era_emmy_drama_vault');
+  }
+
+  bool get hasSciFiAndVillainVault {
+    if (hasFullPaywallBypass || isVipUnlimitedActive) return true;
+    return hasUnlockedScenePack('all_era_bundle') ||
+        hasUnlockedScenePack('era_scifi_villain_vault') ||
+        hasUnlockedScenePack('scifi_villain_vault');
   }
 
   bool get hasAllEraBundle {

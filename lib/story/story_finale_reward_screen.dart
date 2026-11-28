@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../auth/auth_service.dart';
 import '../monetization/paywall_placeholder_service.dart';
+import '../ui/game_settings_modal.dart';
 import '../ui/lobby_models_and_realtime.dart';
+import '../ui/soundstage_audio_controller.dart';
 import 'living_media_card.dart';
 import 'story_asset_registry.dart';
 import 'story_catalog_35.dart';
@@ -78,6 +81,29 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
     ),
   ];
 
+  void _syncFinaleAudio() {
+    if (_envelopeOpened) {
+      unawaited(
+        SoundstageAudioController.instance.enterZone(
+          SoundstageZone.premiereEntrance,
+        ),
+      );
+    } else {
+      unawaited(
+        SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
+          inGameRoom: false,
+        ),
+      );
+    }
+  }
+
+  void _openGoldenEnvelope() {
+    if (_envelopeOpened) return;
+    HapticFeedback.heavyImpact();
+    setState(() => _envelopeOpened = true);
+    _syncFinaleAudio();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -88,6 +114,7 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
           StoryStateManager.instance.state.freeRewardVaultKey ??
               'era_scifi_villain_vault';
     }
+    _syncFinaleAudio();
   }
 
   String _formatBoxOffice(int dollars) {
@@ -168,18 +195,15 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
                 children: [
                   // HERO ENVELOPE -> 24K OSCAR TITAN REVEAL
                   GestureDetector(
-                    onTap: _envelopeOpened
-                        ? null
-                        : () {
-                            HapticFeedback.heavyImpact();
-                            setState(() => _envelopeOpened = true);
-                          },
+                    onTap: _envelopeOpened ? null : _openGoldenEnvelope,
                     child: SizedBox(
                       height: 250,
                       child: LivingMediaCard(
                         slot: mediaSlot,
                         loop: _envelopeOpened,
-                        muted: false,
+                        muted: _envelopeOpened ||
+                            !SoundstageAudioController.instance.masterEnabled ||
+                            GameSettingsModal.masterAudioVolume <= 0.0,
                         accentColor: const Color(0xFFFFD700),
                         fallbackIcon: _envelopeOpened
                             ? Icons.emoji_events_rounded
@@ -189,7 +213,7 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
                             : 'THE GOLDEN ENVELOPE IS READY',
                         onVideoCompleted: () {
                           if (!_envelopeOpened && mounted) {
-                            setState(() => _envelopeOpened = true);
+                            _openGoldenEnvelope();
                           }
                         },
                         overlayChild: Padding(
@@ -255,10 +279,7 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),
-                      onPressed: () {
-                        HapticFeedback.heavyImpact();
-                        setState(() => _envelopeOpened = true);
-                      },
+                      onPressed: _openGoldenEnvelope,
                       icon: const Icon(Icons.auto_awesome_rounded),
                       label: const Text(
                         'OPEN THE GOLDEN ENVELOPE',

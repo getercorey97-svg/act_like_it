@@ -13,6 +13,7 @@ import '../monetization/payment_dashboard_screen.dart';
 import '../offline_manager.dart';
 import '../camera/neutral_face_baseline.dart';
 import '../camera/neutral_face_calibration_sheet.dart';
+import '../story/story_state_manager.dart';
 import '../ui/boondocks_character_rig.dart';
 import '../ui/game_app_bar.dart';
 import '../ui/living_25d_animation_engine.dart';
@@ -148,6 +149,17 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
         SoundstageSfx.dressingRoomVanity,
       ),
     );
+    await StoryStateManager.instance.ensureLoaded();
+    if (!mounted) return;
+    final bool oscarTitanUnlocked = AuthService.instance
+            .hasUnlockedScenePack('avatar_oscar_titan_tier5') ||
+        StoryStateManager.instance.state.unlockedOscarTitanAvatar ||
+        profile.avatarArchetypeId == 'oscar_titan';
+    final List<BoondocksAvatarArchetype> availableArchetypes =
+        <BoondocksAvatarArchetype>[
+      ...kFourteenAvatarArchetypes,
+      if (oscarTitanUnlocked) kOscarTitanRewardArchetype,
+    ];
     final selectedId = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -165,7 +177,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'SELECT YOUR 2.5D CASTING ARCHETYPE (14 CHARACTERS)',
+                    'SELECT YOUR 2.5D CASTING ARCHETYPE (${availableArchetypes.length} CHARACTERS)',
                     style: GoogleFonts.bebasNeue(
                       fontSize: 24,
                       letterSpacing: 1.5,
@@ -182,9 +194,9 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                         crossAxisSpacing: 10,
                         childAspectRatio: 1.05,
                       ),
-                      itemCount: kFourteenAvatarArchetypes.length,
+                      itemCount: availableArchetypes.length,
                       itemBuilder: (context, index) {
-                        final arch = kFourteenAvatarArchetypes[index];
+                        final arch = availableArchetypes[index];
                         final isCurrent =
                             arch.id == profile.avatarArchetypeId;
                         return GestureDetector(
@@ -293,6 +305,14 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
     final yearController = TextEditingController(text: '1999');
     String chosenArchetypeId = kFourteenAvatarArchetypes.first.id;
 
+    final bool oscarTitanUnlocked = AuthService.instance
+            .hasUnlockedScenePack('avatar_oscar_titan_tier5') ||
+        StoryStateManager.instance.state.unlockedOscarTitanAvatar;
+    final List<BoondocksAvatarArchetype> createArchetypes =
+        <BoondocksAvatarArchetype>[
+      ...kFourteenAvatarArchetypes,
+      if (oscarTitanUnlocked) kOscarTitanRewardArchetype,
+    ];
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -351,10 +371,10 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                       height: 76,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
-                        itemCount: kFourteenAvatarArchetypes.length,
+                        itemCount: createArchetypes.length,
                         separatorBuilder: (_, __) => const SizedBox(width: 8),
                         itemBuilder: (_, idx) {
-                          final arch = kFourteenAvatarArchetypes[idx];
+                          final arch = createArchetypes[idx];
                           final selected = arch.id == chosenArchetypeId;
                           return GestureDetector(
                             onTap: () {

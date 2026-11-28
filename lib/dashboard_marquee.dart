@@ -226,6 +226,11 @@ class _LivingMarqueeDashboardScreenState
   }
 
   Future<void> _refreshVipHudState() async {
+    unawaited(
+      SoundstageAudioController.instance.enterZone(
+        SoundstageZone.redCarpetDashboard,
+      ),
+    );
     final activeCode = await LobbyRealtimeManager.loadActiveRoomSession();
     final tokens = await LobbyRealtimeManager.loadTelemetricsTokens();
     String? clipCode;
@@ -394,6 +399,7 @@ class _LivingMarqueeDashboardScreenState
           startInJoinMode: true,
         ),
       );
+      if (mounted) _refreshVipHudState();
       return;
     }
 
@@ -417,6 +423,7 @@ class _LivingMarqueeDashboardScreenState
         autoCreateOnInit: true,
       ),
     );
+    if (mounted) _refreshVipHudState();
   }
 
   Future<void> _triggerClapperboardAction() async {
@@ -448,6 +455,7 @@ class _LivingMarqueeDashboardScreenState
         ),
       ),
     );
+    if (mounted) _refreshVipHudState();
   }
 
   Future<void> _launchDirectActingStage(MarqueeTicketSpec ticket) async {
@@ -479,6 +487,7 @@ class _LivingMarqueeDashboardScreenState
         ),
       ),
     );
+    if (mounted) _refreshVipHudState();
   }
 
   void _openCloudConfigBottomSheet() {
@@ -962,59 +971,64 @@ class _LivingMarqueeDashboardScreenState
                                       HapticFeedback.lightImpact();
                                       await _pauseMusicBeforeNavigation();
                                       if (!mounted) return;
-                                      BespokeTransitionEngine.navigate(
+                                      await BespokeTransitionEngine.navigate(
                                         context: context,
                                         type: BespokeTransitionType
                                             .mobBossCigarSmoke,
                                         destination:
                                             const LateNightAfterHoursScreen(),
                                       );
+                                      if (mounted) _refreshVipHudState();
                                     },
                                     onCuttingRoomElevatorTap: () async {
                                       HapticFeedback.heavyImpact();
                                       await _pauseMusicBeforeNavigation();
                                       if (!mounted) return;
-                                      BespokeTransitionEngine.navigate(
+                                      await BespokeTransitionEngine.navigate(
                                         context: context,
                                         type: BespokeTransitionType
                                             .silverElevatorVelvetRope,
                                         destination:
                                             const CuttingRoomFeedScreen(),
                                       );
+                                      if (mounted) _refreshVipHudState();
                                     },
                                     onTrophyVaultTap: () async {
                                       HapticFeedback.lightImpact();
                                       await _pauseMusicBeforeNavigation();
                                       if (!mounted) return;
-                                      BespokeTransitionEngine.navigate(
+                                      await BespokeTransitionEngine.navigate(
                                         context: context,
                                         type: BespokeTransitionType
                                             .velvetCurtainDraw,
                                         destination: const MatchHistoryScreen(),
                                       );
+                                      if (mounted) _refreshVipHudState();
                                     },
                                     onCameraViewfinderTap: () async {
                                       HapticFeedback.lightImpact();
                                       await _pauseMusicBeforeNavigation();
                                       if (!mounted) return;
-                                      BespokeTransitionEngine.navigate(
+                                      await BespokeTransitionEngine.navigate(
                                         context: context,
                                         type: BespokeTransitionType
                                             .vintageFlashbulbPop,
                                         destination:
                                             const InteractiveInstructionsScreen(),
                                       );
+                                      if (mounted) _refreshVipHudState();
                                     },
                                     onBoxOfficeVaultTap: () async {
                                       HapticFeedback.lightImpact();
                                       await _pauseMusicBeforeNavigation();
                                       if (!mounted) return;
-                                      BespokeTransitionEngine.navigate(
+                                      await BespokeTransitionEngine.navigate(
                                         context: context,
                                         type: BespokeTransitionType
                                             .vintageFlashbulbPop,
                                         destination: const SceneVaultScreen(),
                                       );
+                                      if (mounted) _refreshVipHudState();
                                     },
                                   ),
                                 ),

@@ -1332,6 +1332,17 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           SceneCategory.awardsBestSupportingActor;
 
   List<String> get _directorRulesSubtitles {
+    if (widget.storyEpisodeId != null || widget.isQuickPlayMode) {
+      final modeTag = widget.storyEpisodeId != null
+          ? 'HOLLYWOOD RISE STORY TAKE'
+          : 'SOLO QUICK PLAY TAKE';
+      return <String>[
+        '🎙️ QUIET ON SET! Welcome to $modeTag. Camera & mic are locked for $_currentPerformerDisplayName.',
+        '🎬 RULE 1 · 30-SECOND LIVE TAKE: Deliver every line and emotional cue cleanly before the slate closes—and adapt instantly if a Director Curveball drops!',
+        '🎭 RULE 2 · SMART 2.5s AUTO-CUT: Hold your final beat in silence for 2.5 seconds when finished and the soundstage automatically calls CUT!',
+        '🏆 RULE 3 · 100% AI DIRECTOR JUDGING: Ekman FACS facial telemetry, Vocal Prosody & line accuracy lock your official Academy scorecard. Action!',
+      ];
+    }
     final castCount = math.max(2, widget.lobbySession.players.length);
     final turnMethodLabel = widget.lobbySession.turnSelectionMethod.label;
     return <String>[

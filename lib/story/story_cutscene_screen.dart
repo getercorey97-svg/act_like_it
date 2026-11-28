@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../auth/auth_service.dart';
 import '../ui/game_settings_modal.dart';
 import '../ui/lobby_models_and_realtime.dart';
+import '../ui/soundstage_audio_controller.dart';
 import '../webrtc_manager.dart';
 import 'living_media_card.dart';
 import 'story_asset_registry.dart';
@@ -45,16 +46,39 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
   int _beatIndex = 0;
   int _visibleChars = 0;
   Timer? _typewriterTimer;
-  bool _cutsceneMuted = false;
+  late bool _cutsceneMuted =
+      !SoundstageAudioController.instance.masterEnabled ||
+          GameSettingsModal.masterAudioVolume <= 0.0;
   bool _rollingCamera = false;
 
   StoryEpisode get _ep => widget.episode;
   StoryDialogueBeat get _currentBeat =>
       _ep.dialogueBeats[_beatIndex.clamp(0, _ep.dialogueBeats.length - 1).toInt()];
+  StoryMediaSlot get _activeCutsceneSlot => StoryAssetRegistry.cutsceneForAct(
+        _ep.actNumber,
+        overrideKey: _ep.cutsceneOverrideKey,
+      );
+
+  void _syncBackgroundAudioForCutscene() {
+    if (!_activeCutsceneSlot.isSilentLoop && !_cutsceneMuted) {
+      unawaited(
+        SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
+          inGameRoom: false,
+        ),
+      );
+    } else {
+      unawaited(
+        SoundstageAudioController.instance.enterZone(
+          SoundstageZone.starDressingRoom,
+        ),
+      );
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _syncBackgroundAudioForCutscene();
     unawaited(StoryStateManager.instance.markEpisodeDiscovered(_ep.id));
     _startTypewriterForCurrentBeat();
   }
@@ -175,6 +199,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
       );
 
       if (!mounted) return;
+      _syncBackgroundAudioForCutscene();
       if (verdictScore == null) {
         // Actor backed out before completing the take
         return;
@@ -222,10 +247,28 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
     await _showNextEpisodeBanner(res);
   }
 
+  String _defaultDetourForAct(int actNumber) {
+    switch (actNumber) {
+      case 1:
+        return 's1_e04';
+      case 2:
+        return 's1_e11';
+      case 3:
+        return 's1_e18';
+      case 4:
+      case 5:
+      default:
+        return 's1_e26';
+    }
+  }
+
   Future<void> _showFailingForwardOrMulliganSheet(
     StoryTakeResolution res,
   ) async {
-    final detourId = res.failingForwardEpisodeId ?? 's1_e04';
+    final bool isAlreadyComebackDetour = _ep.isFailingForward;
+    final detourId = isAlreadyComebackDetour
+        ? _ep.id
+        : (res.failingForwardEpisodeId ?? _defaultDetourForAct(_ep.actNumber));
     final detourEp = StoryCatalog.byId(detourId);
 
     await showModalBottomSheet<void>(
@@ -235,162 +278,187 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
       enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.88;
-        return PopScope(
-          canPop: false,
-          child: SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxH),
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0B101B),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: const Color(0xFFE11342),
-                    width: 1.8,
-                  ),
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'DIRECTOR CALLED CUT · ${res.finalScore.toStringAsFixed(1)} / 100',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFFE11342),
-                          letterSpacing: 1.0,
-                        ),
+        bool actionBusy = false;
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.88;
+            return PopScope(
+              canPop: false,
+              child: SafeArea(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxH),
+                  child: Container(
+                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0B101B),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: const Color(0xFFE11342),
+                        width: 1.8,
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'NO GAME OVER — FAIL FORWARD!',
-                        style: GoogleFonts.cinzel(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w900,
-                          color: const Color(0xFFFFD700),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: const Color(0x22E11342),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0x66E11342)),
-                        ),
-                        child: Text(
-                          _ep.reactionBeatForScore(res.finalScore),
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            height: 1.4,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFFFDE68A),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Hollywood loves a wild comeback. Take the hilarious FREE detour "${detourEp.title}" to unlock the Comeback Underdog arc, or spend 1 AI Token for an instant Director\'s Mulligan retake!',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          height: 1.4,
-                          color: Color(0xFFCBD5E1),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF0CB6D4),
-                          foregroundColor: const Color(0xFF05070B),
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 14,
-                            horizontal: 12,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        onPressed: () async {
-                          HapticFeedback.heavyImpact();
-                          Navigator.of(sheetCtx).pop();
-                          final nextEp = await StoryStateManager.instance
-                              .acceptFailingForwardDetour(detourEp.id);
-                          if (!mounted) return;
-                          await Navigator.of(context).pushReplacement(
-                            StageSharedTransitionRoute(
-                              page: StoryCutsceneScreen(
-                                episode: nextEp,
-                                skipEconomyCheckOnEntry: true,
-                              ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.bolt_rounded),
-                        label: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            'FREE FAILING-FORWARD: ${detourEp.title.toUpperCase()}',
+                    ),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'DIRECTOR CALLED CUT · ${res.finalScore.toStringAsFixed(1)} / 100',
                             style: const TextStyle(
                               fontFamily: 'monospace',
-                              fontSize: 11.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w900,
+                              color: Color(0xFFE11342),
+                              letterSpacing: 1.0,
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFFFFD700),
-                          side: const BorderSide(
-                            color: Color(0xFFFFD700),
-                            width: 1.5,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 13,
-                            horizontal: 12,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        onPressed: () async {
-                          final grant = await StoryEconomyGuard
-                              .requestDirectorsMulliganAccess(
-                            context: sheetCtx,
-                          );
-                          if (!grant.allowed) return;
-                          if (sheetCtx.mounted) {
-                            Navigator.of(sheetCtx).pop();
-                          }
-                          if (!mounted) return;
-                          unawaited(_launchSoundstageTake());
-                        },
-                        icon: const Icon(Icons.replay_rounded, size: 18),
-                        label: const FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            'DIRECTOR\'S MULLIGAN · INSTANT RETAKE (1 AI TOKEN)',
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 11.5,
+                          const SizedBox(height: 6),
+                          Text(
+                            'NO GAME OVER — FAIL FORWARD!',
+                            style: GoogleFonts.cinzel(
+                              fontSize: 19,
                               fontWeight: FontWeight.w900,
+                              color: const Color(0xFFFFD700),
                             ),
                           ),
-                        ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0x22E11342),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0x66E11342)),
+                            ),
+                            child: Text(
+                              _ep.reactionBeatForScore(res.finalScore),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                height: 1.4,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFFFDE68A),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            isAlreadyComebackDetour
+                                ? 'Every legend fights back! Retry "${detourEp.title}" for FREE to lock your comeback pass, or spend 1 AI Token for an instant Director\'s Mulligan retake!'
+                                : 'Hollywood loves a wild comeback. Take the hilarious FREE detour "${detourEp.title}" to unlock the Comeback Underdog arc, or spend 1 AI Token for an instant Director\'s Mulligan retake!',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: Color(0xFFCBD5E1),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0CB6D4),
+                              foregroundColor: const Color(0xFF05070B),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 14,
+                                horizontal: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: actionBusy
+                                ? null
+                                : () async {
+                                    setSheetState(() => actionBusy = true);
+                                    HapticFeedback.heavyImpact();
+                                    Navigator.of(sheetCtx).pop();
+                                    if (isAlreadyComebackDetour) {
+                                      if (!mounted) return;
+                                      unawaited(_launchSoundstageTake());
+                                      return;
+                                    }
+                                    final nextEp = await StoryStateManager.instance
+                                        .acceptFailingForwardDetour(detourEp.id);
+                                    if (!mounted) return;
+                                    await Navigator.of(context).pushReplacement(
+                                      StageSharedTransitionRoute(
+                                        page: StoryCutsceneScreen(
+                                          episode: nextEp,
+                                          skipEconomyCheckOnEntry: true,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                            icon: const Icon(Icons.bolt_rounded),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                isAlreadyComebackDetour
+                                    ? 'FREE COMEBACK RETRY: ${detourEp.title.toUpperCase()}'
+                                    : 'FREE FAILING-FORWARD: ${detourEp.title.toUpperCase()}',
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFFFFD700),
+                              side: const BorderSide(
+                                color: Color(0xFFFFD700),
+                                width: 1.5,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 13,
+                                horizontal: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: actionBusy
+                                ? null
+                                : () async {
+                                    setSheetState(() => actionBusy = true);
+                                    final grant = await StoryEconomyGuard
+                                        .requestDirectorsMulliganAccess(
+                                      context: sheetCtx,
+                                    );
+                                    if (!grant.allowed) {
+                                      if (sheetCtx.mounted) {
+                                        setSheetState(() => actionBusy = false);
+                                      }
+                                      return;
+                                    }
+                                    if (sheetCtx.mounted) {
+                                      Navigator.of(sheetCtx).pop();
+                                    }
+                                    if (!mounted) return;
+                                    unawaited(_launchSoundstageTake());
+                                  },
+                            icon: const Icon(Icons.replay_rounded, size: 18),
+                            label: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'DIRECTOR\'S MULLIGAN · INSTANT RETAKE (1 AI TOKEN)',
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -407,133 +475,145 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
       enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.90;
-        return PopScope(
-          canPop: false,
-          child: SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxH),
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0B101B),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: const Color(0xFFFFD700), width: 1.8),
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                        height: 120,
-                        child: LivingMediaCard(
-                          slot: StoryAssetRegistry.choiceForkCard,
-                          accentColor: const Color(0xFFFFD700),
-                          fallbackIcon: Icons.alt_route_rounded,
-                          fallbackTitle: 'CAREER CROSSROADS',
-                          overlayChild: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Align(
-                              alignment: Alignment.bottomLeft,
-                              child: Text(
-                                'TAKE VERDICT: ${score.toStringAsFixed(1)} / 100 · CHOOSE YOUR DESTINY',
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFFFFD700),
+        bool actionCommitted = false;
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.90;
+            return PopScope(
+              canPop: false,
+              child: SafeArea(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxH),
+                  child: Container(
+                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0B101B),
+                      borderRadius: BorderRadius.circular(24),
+                      border:
+                          Border.all(color: const Color(0xFFFFD700), width: 1.8),
+                    ),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            height: 120,
+                            child: LivingMediaCard(
+                              slot: StoryAssetRegistry.choiceForkCard,
+                              accentColor: const Color(0xFFFFD700),
+                              fallbackIcon: Icons.alt_route_rounded,
+                              fallbackTitle: 'CAREER CROSSROADS',
+                              overlayChild: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Align(
+                                  alignment: Alignment.bottomLeft,
+                                  child: Text(
+                                    'TAKE VERDICT: ${score.toStringAsFixed(1)} / 100 · CHOOSE YOUR DESTINY',
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFFFFD700),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        fork.promptHeadline,
-                        style: GoogleFonts.cinzel(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _ep.reactionBeatForScore(score),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          height: 1.38,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFFF5DEB3),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        fork.subheadline,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF94A3B8),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      LayoutBuilder(
-                        builder: (ctx, box) {
-                          final leftTile = _buildChoiceBranchTile(
-                            option: fork.leftOption,
-                            accent: const Color(0xFF0CB6D4),
-                            onTap: () async {
-                              HapticFeedback.heavyImpact();
-                              Navigator.of(sheetCtx).pop();
-                              final target = await StoryStateManager.instance
-                                  .commitCareerChoice(fork.leftOption);
-                              await _navigateToFollowUpEpisode(
-                                target,
-                                popToHubIfBlocked: true,
+                          const SizedBox(height: 12),
+                          Text(
+                            fork.promptHeadline,
+                            style: GoogleFonts.cinzel(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _ep.reactionBeatForScore(score),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              height: 1.38,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFF5DEB3),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            fork.subheadline,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          LayoutBuilder(
+                            builder: (ctx, box) {
+                              final leftTile = _buildChoiceBranchTile(
+                                option: fork.leftOption,
+                                accent: const Color(0xFF0CB6D4),
+                                onTap: () async {
+                                  if (actionCommitted) return;
+                                  setSheetState(() => actionCommitted = true);
+                                  HapticFeedback.heavyImpact();
+                                  Navigator.of(sheetCtx).pop();
+                                  final target = await StoryStateManager
+                                      .instance
+                                      .commitCareerChoice(fork.leftOption);
+                                  await _navigateToFollowUpEpisode(
+                                    target,
+                                    popToHubIfBlocked: true,
+                                  );
+                                },
+                              );
+                              final rightTile = _buildChoiceBranchTile(
+                                option: fork.rightOption,
+                                accent: const Color(0xFFE11342),
+                                onTap: () async {
+                                  if (actionCommitted) return;
+                                  setSheetState(() => actionCommitted = true);
+                                  HapticFeedback.heavyImpact();
+                                  Navigator.of(sheetCtx).pop();
+                                  final target = await StoryStateManager
+                                      .instance
+                                      .commitCareerChoice(fork.rightOption);
+                                  await _navigateToFollowUpEpisode(
+                                    target,
+                                    popToHubIfBlocked: true,
+                                  );
+                                },
+                              );
+                              if (box.maxWidth < 400) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    leftTile,
+                                    const SizedBox(height: 10),
+                                    rightTile,
+                                  ],
+                                );
+                              }
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: leftTile),
+                                  const SizedBox(width: 10),
+                                  Expanded(child: rightTile),
+                                ],
                               );
                             },
-                          );
-                          final rightTile = _buildChoiceBranchTile(
-                            option: fork.rightOption,
-                            accent: const Color(0xFFE11342),
-                            onTap: () async {
-                              HapticFeedback.heavyImpact();
-                              Navigator.of(sheetCtx).pop();
-                              final target = await StoryStateManager.instance
-                                  .commitCareerChoice(fork.rightOption);
-                              await _navigateToFollowUpEpisode(
-                                target,
-                                popToHubIfBlocked: true,
-                              );
-                            },
-                          );
-                          if (box.maxWidth < 400) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                leftTile,
-                                const SizedBox(height: 10),
-                                rightTile,
-                              ],
-                            );
-                          }
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: leftTile),
-                              const SizedBox(width: 10),
-                              Expanded(child: rightTile),
-                            ],
-                          );
-                        },
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -670,127 +750,138 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.88;
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxH),
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0B101B),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: isAList
-                      ? const Color(0xFFFFD700)
-                      : const Color(0xFF10B981),
-                  width: 1.8,
-                ),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      isAList
-                          ? '⭐ A-LIST BREAKTHROUGH · ${res.finalScore.toStringAsFixed(1)} / 100'
-                          : '🎬 MADE THE FINAL CUT · ${res.finalScore.toStringAsFixed(1)} / 100',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w900,
-                        color: isAList
-                            ? const Color(0xFFFFD700)
-                            : const Color(0xFF34D399),
-                      ),
+        bool actionCommitted = false;
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.88;
+            return SafeArea(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxH),
+                child: Container(
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0B101B),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: isAList
+                          ? const Color(0xFFFFD700)
+                          : const Color(0xFF10B981),
+                      width: 1.8,
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      nextEp != null
-                          ? 'UP NEXT: EP ${nextEp.episodeNumber} · ${nextEp.title}'
-                          : 'EPISODE COMPLETE!',
-                      style: GoogleFonts.cinzel(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _ep.reactionBeatForScore(res.finalScore),
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFFF5DEB3),
-                      ),
-                    ),
-                    if (nextEp != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        nextEp.subtitle,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFFCBD5E1),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    if (nextEp != null)
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFFD700),
-                          foregroundColor: const Color(0xFF05070B),
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 14,
-                            horizontal: 12,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          isAList
+                              ? '⭐ A-LIST BREAKTHROUGH · ${res.finalScore.toStringAsFixed(1)} / 100'
+                              : '🎬 MADE THE FINAL CUT · ${res.finalScore.toStringAsFixed(1)} / 100',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            color: isAList
+                                ? const Color(0xFFFFD700)
+                                : const Color(0xFF34D399),
                           ),
                         ),
-                        onPressed: () async {
-                          Navigator.of(sheetCtx).pop();
-                          await _navigateToFollowUpEpisode(
-                            nextEp,
-                            popToHubIfBlocked: true,
-                          );
-                        },
-                        icon: const Icon(Icons.movie_filter_rounded),
-                        label: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            'CONTINUE TO EPISODE ${nextEp.episodeNumber}',
+                        const SizedBox(height: 6),
+                        Text(
+                          nextEp != null
+                              ? 'UP NEXT: EP ${nextEp.episodeNumber} · ${nextEp.title}'
+                              : 'EPISODE COMPLETE!',
+                          style: GoogleFonts.cinzel(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _ep.reactionBeatForScore(res.finalScore),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFF5DEB3),
+                          ),
+                        ),
+                        if (nextEp != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            nextEp.subtitle,
                             style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFFCBD5E1),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+                        if (nextEp != null)
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFFFD700),
+                              foregroundColor: const Color(0xFF05070B),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 14,
+                                horizontal: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: actionCommitted
+                                ? null
+                                : () async {
+                                    setSheetState(() => actionCommitted = true);
+                                    Navigator.of(sheetCtx).pop();
+                                    await _navigateToFollowUpEpisode(
+                                      nextEp,
+                                      popToHubIfBlocked: true,
+                                    );
+                                  },
+                            icon: const Icon(Icons.movie_filter_rounded),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'CONTINUE TO EPISODE ${nextEp.episodeNumber}',
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: actionCommitted
+                              ? null
+                              : () {
+                                  setSheetState(() => actionCommitted = true);
+                                  Navigator.of(sheetCtx).pop();
+                                  if (mounted) Navigator.of(context).pop();
+                                },
+                          child: const Text(
+                            'RETURN TO HOLLYWOOD CAREER MAP',
+                            style: TextStyle(
                               fontFamily: 'monospace',
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w900,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF94A3B8),
                             ),
                           ),
                         ),
-                      ),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: () {
-                        Navigator.of(sheetCtx).pop();
-                        if (mounted) Navigator.of(context).pop();
-                      },
-                      child: const Text(
-                        'RETURN TO HOLLYWOOD CAREER MAP',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF94A3B8),
-                        ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -838,10 +929,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cutsceneSlot = StoryAssetRegistry.cutsceneForAct(
-      _ep.actNumber,
-      overrideKey: _ep.cutsceneOverrideKey,
-    );
+    final cutsceneSlot = _activeCutsceneSlot;
     final beat = _currentBeat;
     final visibleLine = beat.line.substring(
       0,
@@ -855,6 +943,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
         const SingleActivator(LogicalKeyboardKey.enter): _advanceDialogueOrRoll,
         const SingleActivator(LogicalKeyboardKey.keyM): () {
           setState(() => _cutsceneMuted = !_cutsceneMuted);
+          _syncBackgroundAudioForCutscene();
         },
       },
       child: Focus(
@@ -869,7 +958,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
                 slot: cutsceneSlot,
                 borderRadius: BorderRadius.zero,
                 loop: true,
-                muted: _cutsceneMuted,
+                muted: _cutsceneMuted || cutsceneSlot.isSilentLoop,
                 accentColor: _ep.isBossDuet
                     ? const Color(0xFFE11342)
                     : const Color(0xFFFFD700),
@@ -986,10 +1075,13 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
                                           foregroundColor:
                                               const Color(0xFFF5DEB3),
                                         ),
-                                        onPressed: () => setState(
-                                          () =>
-                                              _cutsceneMuted = !_cutsceneMuted,
-                                        ),
+                                        onPressed: () {
+                                          setState(
+                                            () => _cutsceneMuted =
+                                                !_cutsceneMuted,
+                                          );
+                                          _syncBackgroundAudioForCutscene();
+                                        },
                                         icon: Icon(
                                           _cutsceneMuted
                                               ? Icons.volume_off_rounded

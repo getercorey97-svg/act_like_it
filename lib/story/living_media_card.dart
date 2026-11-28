@@ -74,6 +74,8 @@ class _LivingMediaCardState extends State<LivingMediaCard>
     }
   }
 
+  bool get _effectiveMuted => widget.muted || widget.slot.isSilentLoop;
+
   @override
   void didUpdateWidget(covariant LivingMediaCard oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -89,8 +91,9 @@ class _LivingMediaCardState extends State<LivingMediaCard>
         unawaited(_initializeVideo());
       }
     } else if (_controller != null && _videoReady) {
-      if (oldWidget.muted != widget.muted) {
-        unawaited(_controller!.setVolume(widget.muted ? 0.0 : 1.0));
+      if (oldWidget.muted != widget.muted ||
+          oldWidget.slot.isSilentLoop != widget.slot.isSilentLoop) {
+        unawaited(_controller!.setVolume(_effectiveMuted ? 0.0 : 1.0));
       }
       if (oldWidget.loop != widget.loop) {
         unawaited(_controller!.setLooping(widget.loop));
@@ -111,6 +114,32 @@ class _LivingMediaCardState extends State<LivingMediaCard>
     }
   }
 
+  Future<VideoPlayerController> _createAndStartController({
+    required VideoPlayerController created,
+  }) async {
+    await created.initialize().timeout(const Duration(seconds: 6));
+    if (!mounted) {
+      await created.dispose();
+      throw StateError('Widget unmounted during video init');
+    }
+    await created.setLooping(widget.loop);
+    await created.setVolume(_effectiveMuted ? 0.0 : 1.0);
+    created.addListener(_handleVideoTick);
+    try {
+      await created.play();
+    } catch (_) {
+      // iOS Safari / desktop browsers may block unmuted autoplay prior to tap;
+      // fall back to muted playback immediately so zero black/dead frames occur.
+      if (!_effectiveMuted) {
+        await created.setVolume(0.0);
+        await created.play();
+      } else {
+        rethrow;
+      }
+    }
+    return created;
+  }
+
   Future<void> _initializeVideo() async {
     final assetPath = widget.slot.videoAssetPath;
     final remoteUrl = widget.slot.remoteVideoUrl;
@@ -121,30 +150,41 @@ class _LivingMediaCardState extends State<LivingMediaCard>
 
     VideoPlayerController? created;
     try {
-      if (remoteUrl != null && remoteUrl.isNotEmpty) {
-        created = VideoPlayerController.networkUrl(
-          Uri.parse(remoteUrl),
-          videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-        );
-      } else if (assetPath != null && assetPath.isNotEmpty) {
-        created = VideoPlayerController.asset(
-          assetPath,
-          videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      if (assetPath != null && assetPath.isNotEmpty) {
+        try {
+          created = await _createAndStartController(
+            created: VideoPlayerController.asset(
+              assetPath,
+              videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+            ),
+          );
+        } catch (localErr) {
+          try {
+            await created?.dispose();
+          } catch (_) {}
+          created = null;
+          if (!mounted) return;
+          if (remoteUrl != null && remoteUrl.isNotEmpty) {
+            created = await _createAndStartController(
+              created: VideoPlayerController.networkUrl(
+                Uri.parse(remoteUrl),
+                videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+              ),
+            );
+          } else {
+            rethrow;
+          }
+        }
+      } else if (remoteUrl != null && remoteUrl.isNotEmpty) {
+        created = await _createAndStartController(
+          created: VideoPlayerController.networkUrl(
+            Uri.parse(remoteUrl),
+            videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+          ),
         );
       }
+
       if (created == null) return;
-
-      await created.initialize().timeout(const Duration(seconds: 6));
-      if (!mounted) {
-        await created.dispose();
-        return;
-      }
-
-      await created.setLooping(widget.loop);
-      await created.setVolume(widget.muted ? 0.0 : 1.0);
-      created.addListener(_handleVideoTick);
-      await created.play();
-
       if (!mounted) {
         created.removeListener(_handleVideoTick);
         await created.dispose();

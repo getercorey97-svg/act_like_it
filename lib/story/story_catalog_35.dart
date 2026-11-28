@@ -386,6 +386,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
         'CURVEBALL! Sundance Sage whispers from the shadows: "Deliver the final lines while tenderly mourning a dying potted cactus!"',
     mandatoryCurveball: true,
     nextCoreEpisodeId: 's1_e08',
+    failingForwardEpisodeId: 's1_e05',
     boxOfficeRewardDollars: 220000,
     postShootWinLine:
         'Sundance Sage wipes away a single tear beneath oversized glasses. "Magnificent! Park Peak Fest is already buzzing about your name!"',
@@ -443,6 +444,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
         'CURVEBALL! The drink tastes like melted car batteries—keep your dazzling billion-dollar smile locked while fighting pure agony!',
     mandatoryCurveball: true,
     nextCoreEpisodeId: 's1_e08',
+    failingForwardEpisodeId: 's1_e05',
     boxOfficeRewardDollars: 420000,
     postShootWinLine:
         'Your neon wink hits 60 million views in twelve hours! Major studios suddenly return your calls—welcome to Act II!',
@@ -817,6 +819,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
         'CURVEBALL! Hold absolute eye-lock—deliver the final ten seconds without blinking once while staring straight through the lens!',
     mandatoryCurveball: true,
     nextCoreEpisodeId: 's1_e15',
+    failingForwardEpisodeId: 's1_e12',
     boxOfficeRewardDollars: 460000,
     postShootWinLine:
         'Festival juries go wild! Overnight you become the hottest A-list prestige sensation—and the paparazzi swarm outside your gate!',
@@ -874,6 +877,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
         'CURVEBALL! A giant fireball erupts behind you—deliver your final badass one-liner in icy, unbothered slow-motion without flinching!',
     mandatoryCurveball: true,
     nextCoreEpisodeId: 's1_e15',
+    failingForwardEpisodeId: 's1_e12',
     boxOfficeRewardDollars: 780000,
     postShootWinLine:
         'Sloane Vance signs the blockbuster deal on the spot! Overnight your face is on every movie theater lobby—welcome to Act III!',
@@ -1250,6 +1254,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
         'CURVEBALL! Your handheld microphone suddenly dies mid-speech—project pure theatrical thunder straight to the back balcony!',
     mandatoryCurveball: true,
     nextCoreEpisodeId: 's1_e22',
+    failingForwardEpisodeId: 's1_e19',
     boxOfficeRewardDollars: 780000,
     postShootWinLine:
         'A five-minute standing ovation! Even The Film Critic removes his monocle in salute—studio moguls summon you to the Act IV Penthouse!',
@@ -1307,6 +1312,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
         'CURVEBALL! Valentina Lux just joined your livestream chat with a verified badge—call her out directly with a dazzling, fearless grin!',
     mandatoryCurveball: true,
     nextCoreEpisodeId: 's1_e22',
+    failingForwardEpisodeId: 's1_e19',
     boxOfficeRewardDollars: 1350000,
     postShootWinLine:
         'Forty million overnight views! Don Corleone Jr. sees dollar signs and summons you straight to the Act IV Penthouse for a \$100M deal!',
@@ -1683,6 +1689,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
         'CURVEBALL! Hold a haunted, motionless beat—let pure vulnerability flood your eyes right before delivering the final whispered words!',
     mandatoryCurveball: true,
     nextCoreEpisodeId: 's1_e29',
+    failingForwardEpisodeId: 's1_e26',
     boxOfficeRewardDollars: 1650000,
     postShootWinLine:
         'Not a dry eye on the soundstage! The Film Critic announces your unanimous Best Lead frontrunner status—onward to Act V!',
@@ -1740,6 +1747,7 @@ const List<StoryEpisode> kSeason1Episodes = <StoryEpisode>[
         'CURVEBALL! The massive trailer warhorn blasts five seconds early—roar your final rally line loud enough to shatter the clouds!',
     mandatoryCurveball: true,
     nextCoreEpisodeId: 's1_e29',
+    failingForwardEpisodeId: 's1_e26',
     boxOfficeRewardDollars: 3800000,
     postShootWinLine:
         'One billion dollars worldwide! Your face lights up Times Square, and the 24K Academy invites you to headline Act V\'s Grand Finale!',

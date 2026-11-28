@@ -346,6 +346,11 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1100),
     );
+    unawaited(
+      SoundstageAudioController.instance.enterZone(
+        SoundstageZone.afterHoursVault,
+      ),
+    );
   }
 
   void _onUpdated() {
@@ -361,6 +366,11 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
     _controller.dispose();
     _birthYearController.dispose();
     _pinController.dispose();
+    unawaited(
+      SoundstageAudioController.instance.enterZone(
+        SoundstageZone.redCarpetDashboard,
+      ),
+    );
     super.dispose();
   }
 
@@ -397,7 +407,9 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
     return matching.isEmpty ? kLifeIsImprovSecretDares : matching;
   }
 
-  void _launchLifeIsImprovStealthStage(LifeIsImprovSecretDare dare) {
+  Future<void> _launchLifeIsImprovStealthStage(
+    LifeIsImprovSecretDare dare,
+  ) async {
     HapticFeedback.heavyImpact();
     GameSettingsModal.latestConfig =
         GameSettingsModal.latestConfig.copyWith(
@@ -418,7 +430,7 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
       activeScene: scenePrompt,
       livekitRoomName: 'act_like_it_$roomCode',
     );
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => LiveKitSoundstageScreen(
           lobbySession: session,
@@ -427,6 +439,12 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
           localDisplayName:
               AuthService.instance.currentProfile?.username ?? 'Undercover Star',
         ),
+      ),
+    );
+    if (!mounted) return;
+    unawaited(
+      SoundstageAudioController.instance.enterZone(
+        SoundstageZone.afterHoursVault,
       ),
     );
   }
@@ -600,7 +618,13 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
                         ),
                       ),
                     );
-                    if (mounted) setState(() {});
+                    if (!mounted) return;
+                    unawaited(
+                      SoundstageAudioController.instance.enterZone(
+                        SoundstageZone.afterHoursVault,
+                      ),
+                    );
+                    setState(() {});
                   },
                   icon: Icon(
                     AuthService.instance.hasVipSpeakeasyPass
@@ -680,7 +704,13 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
                         ),
                       ),
                     );
-                    if (mounted) setState(() {});
+                    if (!mounted) return;
+                    unawaited(
+                      SoundstageAudioController.instance.enterZone(
+                        SoundstageZone.afterHoursVault,
+                      ),
+                    );
+                    setState(() {});
                   },
                   child: const Text(
                     'UPGRADE',
@@ -1273,18 +1303,24 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
                             foregroundColor: const Color(0xFFF5DEB3),
                             side: const BorderSide(color: Color(0xFFF5DEB3)),
                           ),
-                          onPressed: () {
+                          onPressed: () async {
                             GameSettingsModal.latestConfig =
                                 GameSettingsModal.latestConfig.copyWith(
                               speakeasyDoubleOrNothingSubtext: true,
                               lifeIsImprovMode: false,
                             );
-                            Navigator.of(context).push(
+                            await Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) => LobbyMatchmakingScreen(
                                   startInJoinMode: false,
                                   initialPromptOverride: _spunWheelScene,
                                 ),
+                              ),
+                            );
+                            if (!mounted) return;
+                            unawaited(
+                              SoundstageAudioController.instance.enterZone(
+                                SoundstageZone.afterHoursVault,
                               ),
                             );
                           },
@@ -1530,17 +1566,23 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
                       GameSettingsModal.latestConfig =
                           GameSettingsModal.latestConfig.copyWith(
                         lifeIsImprovMode: false,
                       );
-                      Navigator.of(context).push(
+                      await Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => LobbyMatchmakingScreen(
                             startInJoinMode: false,
                             initialPromptOverride: prompt,
                           ),
+                        ),
+                      );
+                      if (!mounted) return;
+                      unawaited(
+                        SoundstageAudioController.instance.enterZone(
+                          SoundstageZone.afterHoursVault,
                         ),
                       );
                     },
@@ -1554,12 +1596,18 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
         ),
         const SizedBox(height: 10),
         ElevatedButton(
-          onPressed: () {
-            Navigator.of(context).push(
+          onPressed: () async {
+            await Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) => const LobbyMatchmakingScreen(
                   startInJoinMode: false,
                 ),
+              ),
+            );
+            if (!mounted) return;
+            unawaited(
+              SoundstageAudioController.instance.enterZone(
+                SoundstageZone.afterHoursVault,
               ),
             );
           },

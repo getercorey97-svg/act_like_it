@@ -370,9 +370,22 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
         .clamp(0, prompts.isEmpty ? 0 : prompts.length - 1)
         .toInt();
     final activePrompt = prompts.isNotEmpty ? prompts[promptIndex] : null;
-    final isUnlocked = AuthService.instance.hasFullPaywallBypass ||
-        AuthService.instance.hasAllEraBundle ||
-        AuthService.instance.hasEmmyAndCultVault;
+    final auth = AuthService.instance;
+    final bool isCategoryPackUnlocked = switch (ticket.category) {
+      SceneCategory.specialtyBlockbusterSciFi ||
+      SceneCategory.awardsBestVillain =>
+        auth.hasSciFiAndVillainVault,
+      SceneCategory.awardsEmmyVault ||
+      SceneCategory.specialtyCultClassics ||
+      SceneCategory.awardsBestActor ||
+      SceneCategory.awardsBestActress ||
+      SceneCategory.awardsBestSupportingActor =>
+        auth.hasEmmyAndCultVault,
+      _ => false,
+    };
+    final isUnlocked = auth.hasFullPaywallBypass ||
+        auth.hasAllEraBundle ||
+        isCategoryPackUnlocked;
 
     return GestureDetector(
       onTap: () => _onSelectTicket(ticket),

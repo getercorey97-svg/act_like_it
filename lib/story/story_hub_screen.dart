@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../auth/auth_service.dart';
 import '../ui/lobby_models_and_realtime.dart';
+import '../ui/soundstage_audio_controller.dart';
 import 'living_media_card.dart';
 import 'story_asset_registry.dart';
 import 'story_catalog_35.dart';
@@ -27,11 +29,26 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(
+      SoundstageAudioController.instance.enterZone(
+        SoundstageZone.starDressingRoom,
+      ),
+    );
     StoryStateManager.instance.ensureLoaded().then((state) {
       if (mounted) {
         setState(() => _selectedAct = state.currentAct.clamp(1, 5).toInt());
       }
     });
+  }
+
+  @override
+  void dispose() {
+    unawaited(
+      SoundstageAudioController.instance.enterZone(
+        SoundstageZone.redCarpetDashboard,
+      ),
+    );
+    super.dispose();
   }
 
   String _formatBoxOffice(int dollars) {
@@ -60,6 +77,11 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
       ),
     );
     if (mounted) {
+      unawaited(
+        SoundstageAudioController.instance.enterZone(
+          SoundstageZone.starDressingRoom,
+        ),
+      );
       await StoryStateManager.instance.ensureLoaded(forceReload: true);
       setState(() {
         _selectedAct = StoryStateManager.instance.state.currentAct.clamp(1, 5).toInt();
@@ -509,8 +531,8 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                               side: const BorderSide(color: Color(0xFFFFD700)),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
-                            onPressed: () {
-                              Navigator.of(context).push(
+                            onPressed: () async {
+                              await Navigator.of(context).push(
                                 StageSharedTransitionRoute(
                                   page: StoryFinaleRewardScreen(
                                     earnedEnding: StoryEndingId.fromId(
@@ -526,6 +548,13 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
                                   ),
                                 ),
                               );
+                              if (mounted) {
+                                unawaited(
+                                  SoundstageAudioController.instance.enterZone(
+                                    SoundstageZone.starDressingRoom,
+                                  ),
+                                );
+                              }
                             },
                             icon: const Icon(
                               Icons.emoji_events_rounded,
