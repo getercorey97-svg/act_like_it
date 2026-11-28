@@ -126,6 +126,15 @@ class CrossPlatformRuntime {
     return _pendingDeepLinkRoomCode;
   }
 
+  /// Exposes any captured 6-digit deep-link room code without consuming it.
+  static String? get pendingDeepLinkRoomCode => peekPendingRoomCode();
+
+  /// True when the app launched with a valid `?room=XXXXXX` or `/join?room=XXXXXX`
+  /// invite link so onboarding paywalls can yield directly to the multiplayer room.
+  static bool get hasPendingDeepLinkRoom =>
+      pendingDeepLinkRoomCode != null &&
+      pendingDeepLinkRoomCode!.trim().isNotEmpty;
+
   static String? consumePendingRoomCode() {
     captureInitialDeepLinkRoomCode();
     final code = _pendingDeepLinkRoomCode;

@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'game_settings_modal.dart';
 
-/// The 7 distinct themed audio zones across ACT LIKE IT™.
+/// The 8 distinct themed audio zones across ACT LIKE IT™.
 /// Note: `greenRoomLobby` (Setup Room) and `liveSoundstage` (Active Game Room)
 /// strictly silence background music so actors and live voice/video streams
 /// have 100% clean studio acoustics.
@@ -16,6 +16,7 @@ enum SoundstageZone {
   castingSignUpSet,
   redCarpetDashboard,
   starDressingRoom,
+  boxOfficeStore,
   afterHoursVault,
   greenRoomLobby,
   liveSoundstage,
@@ -57,6 +58,8 @@ class SoundstageWaveSynthesizer {
         return 'RED CARPET ANTHEM & PAPARAZZI FRENZY';
       case SoundstageZone.starDressingRoom:
         return 'STAR DRESSING ROOM & VANITY LOUNGE';
+      case SoundstageZone.boxOfficeStore:
+        return 'VIP BOX OFFICE & STUDIO CONCIERGE';
       case SoundstageZone.afterHoursVault:
         return 'AFTER-HOURS 18+ VELVET NOIR';
       case SoundstageZone.greenRoomLobby:
@@ -76,6 +79,8 @@ class SoundstageWaveSynthesizer {
         return 'Inspiring superstar premiere anthem + live paparazzi DSLR crowd shutters & flashbulbs';
       case SoundstageZone.starDressingRoom:
         return 'Warm neo-soul green-room Rhodes, vanity mirror bulb pings & wardrobe rack foley';
+      case SoundstageZone.boxOfficeStore:
+        return 'Warm obsidian & 24K gold premiere lobby chords with velvet-rope concierge ambience';
       case SoundstageZone.afterHoursVault:
         return 'Midnight speakeasy Rhodes, upright bass pulse & steel vault lock tumblers';
       case SoundstageZone.greenRoomLobby:
@@ -188,6 +193,28 @@ class SoundstageWaveSynthesizer {
           523.25,
           587.33,
           523.25,
+        ];
+        break;
+
+      case SoundstageZone.boxOfficeStore:
+        // Warm obsidian & 24K gold premiere lobby ambient progression
+        bpm = 92.0;
+        chords = const <List<double>>[
+          <double>[155.56, 196.00, 233.08, 293.66, 349.23], // Ebmaj9
+          <double>[130.81, 155.56, 196.00, 233.08, 293.66], // Cm9
+          <double>[207.65, 261.63, 311.13, 392.00, 466.16], // Abmaj9
+          <double>[233.08, 293.66, 349.23, 415.30, 523.25], // Bb13
+        ];
+        bass = const <double>[77.78, 65.41, 103.83, 116.54];
+        motif = const <double>[
+          466.16,
+          523.25,
+          587.33,
+          466.16,
+          392.00,
+          466.16,
+          523.25,
+          466.16,
         ];
         break;
 
@@ -622,9 +649,37 @@ class SoundstageAudioController extends ChangeNotifier {
     }
 
     if (zoneChanged || forceRestart || _musicPlayer.state != PlayerState.playing) {
+      late final double zoneVolumeScale;
+      switch (zone) {
+        case SoundstageZone.premiereEntrance:
+          zoneVolumeScale = 0.58;
+          break;
+        case SoundstageZone.castingSignUpSet:
+          zoneVolumeScale = 0.54;
+          break;
+        case SoundstageZone.redCarpetDashboard:
+          zoneVolumeScale = 0.55;
+          break;
+        case SoundstageZone.starDressingRoom:
+          zoneVolumeScale = 0.50;
+          break;
+        case SoundstageZone.boxOfficeStore:
+          // Warm obsidian/gold lobby ambient profile
+          zoneVolumeScale = 0.48;
+          break;
+        case SoundstageZone.afterHoursVault:
+          zoneVolumeScale = 0.52;
+          break;
+        case SoundstageZone.greenRoomLobby:
+        case SoundstageZone.liveSoundstage:
+          zoneVolumeScale = 0.0;
+          break;
+      }
       try {
         await _musicPlayer.setReleaseMode(ReleaseMode.loop);
-        await _musicPlayer.setVolume((_masterVolume * 0.55).clamp(0.0, 1.0));
+        await _musicPlayer.setVolume(
+          (_masterVolume * zoneVolumeScale).clamp(0.0, 1.0).toDouble(),
+        );
         final Uint8List wavBytes =
             SoundstageWaveSynthesizer.buildZoneMusicWav(zone);
         await _musicPlayer.play(BytesSource(wavBytes));
@@ -658,6 +713,14 @@ class SoundstageAudioController extends ChangeNotifier {
             unawaited(
               playSfx(
                 SoundstageSfx.dressingRoomVanity,
+                isAmbientLayer: true,
+              ),
+            );
+            break;
+          case SoundstageZone.boxOfficeStore:
+            unawaited(
+              playSfx(
+                SoundstageSfx.velvetRopeHook,
                 isAmbientLayer: true,
               ),
             );

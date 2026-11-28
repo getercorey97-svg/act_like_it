@@ -302,6 +302,31 @@ class QaTelemetryRepository {
     return report;
   }
 
+  /// Instance telemetry helper for UI & paywall placeholder events invoking
+  /// `QaTelemetryRepository.instance.submitFeedback(...)`.
+  Future<QaFeedbackReport> submitFeedback({
+    required String bugType,
+    required String testerNote,
+    required String activeRoute,
+    String? testerHandle,
+    Uint8List? screenshotBytes,
+    BuildContext? context,
+  }) {
+    final resolvedHandle =
+        (testerHandle != null && testerHandle.trim().isNotEmpty)
+            ? testerHandle.trim()
+            : (AuthService.instance.currentProfile?.username ??
+                's26_alpha_tester');
+    return submitBugReport(
+      testerHandle: resolvedHandle,
+      bugType: bugType,
+      testerNote: testerNote,
+      activeRoute: activeRoute,
+      screenshotBytes: screenshotBytes,
+      context: context,
+    );
+  }
+
   /// Fixture #18 — 1-Tap Audience Test Screening Pulse (`[🔥 Instant Classic]`, `[😂 Great Curveball]`, `[⏱️ Pacing Off]`).
   Future<QaFeedbackReport> submitScenePulseRating({
     required String sceneId,

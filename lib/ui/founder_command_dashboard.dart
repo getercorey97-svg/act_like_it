@@ -2335,7 +2335,7 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
             spacing: 6,
             runSpacing: 6,
             children: slots.map((slot) {
-              final int num = (slot['slot_number'] as num?)?.toInt() ?? 1;
+              final int slotNumber = (slot['slot_number'] as num?)?.toInt() ?? 1;
               final bool configured = slot['configured'] == true;
               final bool active = configured && slot['is_active'] == true;
               final Color borderCol = active
@@ -2360,7 +2360,7 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'SLOT #$num',
+                        'SLOT #$slotNumber',
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 9.5,

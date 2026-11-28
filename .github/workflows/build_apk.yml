@@ -1,4 +1,4 @@
-name: Build and Release APK
+name: Build Release APK
 
 on:
   push:
@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build_apk:
+    name: Build Release APK (Android SDK 36)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -22,9 +23,10 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: Setup Flutter
+      - name: Setup Flutter 3.50.1
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.1'
           channel: 'stable'
           cache: true
 
@@ -46,21 +48,35 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Ensure Android Platform 36 & Licenses
+      - name: Verify & Install Android SDK 36 (Explicit & SIGPIPE-Safe)
+        shell: bash
         run: |
+          set -euo pipefail
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
-          if [ -x "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses >/dev/null || true
-            "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::Android sdkmanager not found at $SDKMANAGER"
+            exit 1
           fi
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null
+          LICENSE_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          if [ "$LICENSE_STATUS" -ne 0 ]; then
+            echo "::error::Failed to accept Android SDK licenses (exit $LICENSE_STATUS)"
+            exit "$LICENSE_STATUS"
+          fi
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36" "build-tools;36.0.0"
+          test -d "$SDK_DIR/platforms/android-36" || { echo "::error::android-36 platform missing after install"; exit 1; }
+          test -d "$SDK_DIR/build-tools/36.0.0" || { echo "::error::build-tools 36.0.0 missing after install"; exit 1; }
 
-      - name: Clean & Fetch Dependencies
-        run: |
-          flutter clean
-          flutter pub get
+      - name: Fetch Dependencies
+        run: flutter pub get
 
-      - name: Build Release APK (Obfuscated)
+      - name: Static Analysis Gate
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build Release APK
         run: |
           flutter build apk --release \
             --obfuscate \
@@ -68,23 +84,7 @@ jobs:
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
             --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}" \
             --dart-define=LIVEKIT_URL="${{ secrets.LIVEKIT_URL }}" \
-            --dart-define=GEMINI_API_KEY="${{ secrets.GEMINI_API_KEY }}" \
-            --dart-define=GEMINI_API_KEY_BACKUP="${{ secrets.GEMINI_API_KEY_BACKUP }}" \
-            --dart-define=GROQ_API_KEY="${{ secrets.GROQ_API_KEY }}" \
-            --dart-define=OPENROUTER_API_KEY="${{ secrets.OPENROUTER_API_KEY }}" \
-            --dart-define=ADMIN_PASSCODE="${{ secrets.ADMIN_PASSCODE }}"
-
-      - name: Verify Flutter Web Build (Vercel Parity)
-        run: |
-          flutter build web --release \
-            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
-            --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}" \
-            --dart-define=LIVEKIT_URL="${{ secrets.LIVEKIT_URL }}" \
-            --dart-define=GEMINI_API_KEY="${{ secrets.GEMINI_API_KEY }}" \
-            --dart-define=GEMINI_API_KEY_BACKUP="${{ secrets.GEMINI_API_KEY_BACKUP }}" \
-            --dart-define=GROQ_API_KEY="${{ secrets.GROQ_API_KEY }}" \
-            --dart-define=OPENROUTER_API_KEY="${{ secrets.OPENROUTER_API_KEY }}" \
-            --dart-define=ADMIN_PASSCODE="${{ secrets.ADMIN_PASSCODE }}"
+            --dart-define=USE_AI_EDGE_PROXY=true
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -98,3 +98,42 @@ jobs:
           name: act-like-it-debug-symbols
           path: build/app/outputs/symbols
           if-no-files-found: ignore
+
+  build_web:
+    name: Verify Flutter Web Build (WASM / Vercel Parity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter 3.50.1
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Cache Pub Dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            flutter-pub-${{ runner.os }}-
+
+      - name: Fetch Dependencies
+        run: flutter pub get
+
+      - name: Static Analysis Gate
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build Flutter Web (Release, No Source Maps)
+        run: |
+          flutter build web --release \
+            --no-source-maps \
+            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
+            --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}" \
+            --dart-define=LIVEKIT_URL="${{ secrets.LIVEKIT_URL }}" \
+            --dart-define=USE_AI_EDGE_PROXY=true
