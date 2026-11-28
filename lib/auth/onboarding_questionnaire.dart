@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../camera/neutral_face_baseline.dart';
 import '../camera/neutral_face_calibration_sheet.dart';
 import '../dashboard_marquee.dart';
+import '../monetization/onboarding_paywall_screen.dart';
 import '../ui/intro_cinematic.dart';
 import 'auth_service.dart';
 
@@ -235,9 +236,14 @@ class _OnboardingQuestionnaireScreenState
       );
 
       if (!mounted) return;
+      final showOnboardingPaywall =
+          await OnboardingPaywallScreen.shouldShowForCurrentUser();
+      if (!mounted) return;
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => const LivingMarqueeDashboardScreen(),
+          builder: (_) => showOnboardingPaywall
+              ? const OnboardingPaywallScreen()
+              : const LivingMarqueeDashboardScreen(),
         ),
       );
     } catch (e) {

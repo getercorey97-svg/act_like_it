@@ -72,6 +72,11 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
   List<Map<String, dynamic>> _telemetryLogs = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _recentMatches = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _issuedCredentials = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _vipTesterSlots = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _paywallIntentLogs = <Map<String, dynamic>>[];
+  String _selectedPromoRewardType = 'vip_30d';
+  bool _isGeneratingPromo = false;
+  List<String> _recentGeneratedPromoCodes = <String>[];
 
   RealtimeChannel? _founderRealtimeChannel;
   Timer? _cooldownTickTimer;
@@ -286,6 +291,33 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
               )) {
             issued.add(row);
           }
+        }
+      } catch (_) {}
+
+      try {
+        final dynamic slotsResp = await client
+            .rpc('founder_list_vip_tester_slots')
+            .timeout(const Duration(seconds: 5));
+        if (slotsResp is Map && slotsResp['slots'] is List) {
+          _vipTesterSlots = (slotsResp['slots'] as List)
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList();
+        }
+      } catch (_) {}
+
+      try {
+        final dynamic intentResp = await client
+            .rpc(
+              'founder_list_paywall_intent_logs',
+              params: const <String, dynamic>{'p_limit': 20},
+            )
+            .timeout(const Duration(seconds: 5));
+        if (intentResp is Map && intentResp['logs'] is List) {
+          _paywallIntentLogs = (intentResp['logs'] as List)
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList();
         }
       } catch (_) {}
     }
@@ -1461,6 +1493,8 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
           ),
         ),
         const SizedBox(height: 10),
+        _buildVipTesterSlotsAndPromoCard(),
+        const SizedBox(height: 10),
         // Direct mode / lobby jumps & Health Refresh
         Wrap(
           spacing: 8,
@@ -1999,6 +2033,496 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Future<void> _openEditVipTesterSlotDialog(Map<String, dynamic> slot) async {
+    final int slotNum = (slot['slot_number'] as num?)?.toInt() ?? 1;
+    final labelCtrl = TextEditingController(
+      text: (slot['display_label'] ?? 'VIP Tester #$slotNum').toString(),
+    );
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    bool isActive = slot['is_active'] != false;
+    bool saving = false;
+    String? errMsg;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDlgState) {
+            Future<void> saveSlot() async {
+              final client = supabaseOrNull;
+              if (client == null) {
+                setDlgState(() => errMsg = 'Supabase connection unavailable.');
+                return;
+              }
+              setDlgState(() {
+                saving = true;
+                errMsg = null;
+              });
+              try {
+                final dynamic raw = await client
+                    .rpc(
+                      'founder_upsert_vip_tester_slot',
+                      params: <String, dynamic>{
+                        'p_slot_number': slotNum,
+                        'p_username': userCtrl.text.trim(),
+                        'p_password': passCtrl.text.trim(),
+                        'p_display_label': labelCtrl.text.trim(),
+                        'p_is_active': isActive,
+                      },
+                    )
+                    .timeout(const Duration(seconds: 8));
+                final resp = raw is Map
+                    ? Map<String, dynamic>.from(raw)
+                    : const <String, dynamic>{};
+                if (resp['success'] == true) {
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  await _refreshLiveRosterAndTelemetry();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        backgroundColor: const Color(0xFF065F46),
+                        content: Text(
+                          'VIP Slot #$slotNum updated (bcrypt hashed server-side).',
+                        ),
+                      ),
+                    );
+                  }
+                } else {
+                  setDlgState(() {
+                    errMsg = (resp['error'] ?? 'Could not save VIP slot.')
+                        .toString();
+                  });
+                }
+              } catch (e) {
+                setDlgState(() => errMsg = 'RPC error: $e');
+              } finally {
+                if (ctx.mounted) setDlgState(() => saving = false);
+              }
+            }
+
+            return AlertDialog(
+              backgroundColor: const Color(0xFF0B101B),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFFFFD700), width: 1.4),
+              ),
+              title: Text(
+                'VIP TESTER SLOT #$slotNum',
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFFFFD700),
+                ),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: labelCtrl,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText: 'Display Label (e.g., VIP Tester #1)',
+                        filled: true,
+                        fillColor: Color(0xFF07090E),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: userCtrl,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText: 'New Username (leave blank to keep)',
+                        filled: true,
+                        fillColor: Color(0xFF07090E),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText: 'New Password (bcrypt hashed; blank keeps)',
+                        filled: true,
+                        fillColor: Color(0xFF07090E),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Slot Active (Full Paywall Bypass)',
+                        style: TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                      value: isActive,
+                      activeThumbColor: const Color(0xFF00FF88),
+                      onChanged: (v) => setDlgState(() => isActive = v),
+                    ),
+                    if (errMsg != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        errMsg!,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFFFCA5A5),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('CANCEL'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFD700),
+                    foregroundColor: const Color(0xFF07090E),
+                  ),
+                  onPressed: saving ? null : saveSlot,
+                  child: Text(saving ? 'SAVING...' : 'SAVE SLOT'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    labelCtrl.dispose();
+    userCtrl.dispose();
+    passCtrl.dispose();
+  }
+
+  Future<void> _handleGeneratePromoCode() async {
+    final client = supabaseOrNull;
+    if (client == null || _isGeneratingPromo) return;
+    HapticFeedback.mediumImpact();
+    setState(() => _isGeneratingPromo = true);
+    try {
+      final dynamic raw = await client
+          .rpc(
+            'founder_generate_promo_codes',
+            params: <String, dynamic>{
+              'p_reward_type': _selectedPromoRewardType,
+              'p_count': 1,
+            },
+          )
+          .timeout(const Duration(seconds: 8));
+      final resp = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : const <String, dynamic>{};
+      if (resp['success'] == true && resp['codes'] is List) {
+        final codes = (resp['codes'] as List)
+            .map((e) => e.toString())
+            .where((s) => s.isNotEmpty)
+            .toList();
+        if (codes.isNotEmpty) {
+          await Clipboard.setData(ClipboardData(text: codes.first));
+          if (mounted) {
+            setState(() {
+              _recentGeneratedPromoCodes = <String>[
+                ...codes,
+                ..._recentGeneratedPromoCodes,
+              ].take(6).toList();
+            });
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                backgroundColor: const Color(0xFF065F46),
+                content: Text(
+                  'Generated & Copied Promo Code: ${codes.first} ($_selectedPromoRewardType)',
+                ),
+              ),
+            );
+          }
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Promo code generation notice: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGeneratingPromo = false);
+    }
+  }
+
+  Widget _buildVipTesterSlotsAndPromoCard() {
+    final slots = _vipTesterSlots.isNotEmpty
+        ? _vipTesterSlots
+        : List<Map<String, dynamic>>.generate(
+            12,
+            (i) => <String, dynamic>{
+              'slot_number': i + 1,
+              'configured': false,
+              'display_label': 'Unassigned Slot #${i + 1}',
+              'is_active': false,
+              'last_login_at': null,
+            },
+          );
+    final configuredCount =
+        slots.where((s) => s['configured'] == true && s['is_active'] == true).length;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0C1220),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: const Color(0xFFFFD700).withValues(alpha: 0.72),
+          width: 1.4,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.vpn_key_rounded,
+                size: 16,
+                color: Color(0xFFFFD700),
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '12 HIDDEN VIP TESTER SLOTS & PROMO CODES',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFFFFD700),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '$configuredCount/12 ACTIVE',
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF00FF88),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Tap any slot to assign, rotate password (bcrypt), or revoke paywall bypass without exposing credentials.',
+            style: TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8)),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: slots.map((slot) {
+              final int num = (slot['slot_number'] as num?)?.toInt() ?? 1;
+              final bool configured = slot['configured'] == true;
+              final bool active = configured && slot['is_active'] == true;
+              final Color borderCol = active
+                  ? const Color(0xFF00FF88)
+                  : (configured
+                      ? const Color(0xFFE11342)
+                      : const Color(0xFF334155));
+              return GestureDetector(
+                onTap: () => _openEditVipTesterSlotDialog(slot),
+                child: Container(
+                  width: 96,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF07090E),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: borderCol),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'SLOT #$num',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w900,
+                          color: borderCol,
+                        ),
+                      ),
+                      Text(
+                        active
+                            ? 'ACTIVE'
+                            : (configured ? 'PAUSED' : 'OPEN'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 9,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'GENERATE VIP / PROMO CODES (1-TAP COPY)',
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 10,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF0CB6D4),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: const <String>[
+              'vip_30d',
+              'vip_365d',
+              'lifetime',
+              'tokens_50',
+              'vault_all',
+              'watermark_pro',
+            ].map((reward) {
+              final selected = _selectedPromoRewardType == reward;
+              return GestureDetector(
+                onTap: () => setState(() => _selectedPromoRewardType = reward),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? const Color(0xFF0CB6D4)
+                        : const Color(0xFF07090E),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: selected
+                          ? const Color(0xFF0CB6D4)
+                          : const Color(0xFF334155),
+                    ),
+                  ),
+                  child: Text(
+                    reward.toUpperCase(),
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                      color: selected
+                          ? const Color(0xFF07090E)
+                          : Colors.white70,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFFD700),
+              foregroundColor: const Color(0xFF07090E),
+              padding: const EdgeInsets.symmetric(vertical: 11),
+            ),
+            onPressed: _isGeneratingPromo ? null : _handleGeneratePromoCode,
+            icon: const Icon(Icons.confirmation_number_rounded, size: 16),
+            label: Text(
+              _isGeneratingPromo
+                  ? 'GENERATING CODE...'
+                  : 'GENERATE VIP / PROMO CODE (${_selectedPromoRewardType.toUpperCase()})',
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 10.5,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+          if (_recentGeneratedPromoCodes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _recentGeneratedPromoCodes.map((code) {
+                return ActionChip(
+                  backgroundColor: const Color(0xFF082218),
+                  side: const BorderSide(color: Color(0xFF00FF88)),
+                  label: Text(
+                    code,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF00FF88),
+                    ),
+                  ),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: code));
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Copied promo code $code')),
+                    );
+                  },
+                );
+              }).toList(),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Text(
+            'PAYWALL INTENT LOGS (${_paywallIntentLogs.length})',
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 10,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFFF5DEB3),
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (_paywallIntentLogs.isEmpty)
+            const Text(
+              'No pre-launch paywall placeholder taps logged yet.',
+              style: TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8)),
+            )
+          else
+            for (final log in _paywallIntentLogs.take(6))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '• ${log['product_id']} · ${log['surface']} (${log['platform']})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9.5,
+                    color: Color(0xFFCBD5E1),
+                  ),
+                ),
+              ),
+        ],
       ),
     );
   }

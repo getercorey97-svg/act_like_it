@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../auth/auth_service.dart';
-import '../monetization/payment_dashboard_screen.dart';
+import '../monetization/paywall_placeholder_service.dart';
 import '../ui/lobby_models_and_realtime.dart';
 import 'living_media_card.dart';
 import 'story_asset_registry.dart';
@@ -516,8 +516,8 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
                       ),
                     ),
 
-                    // NON-INTRUSIVE 48H CELEBRATION OFFER (BYPASSED FOR FOUNDER ADMIN)
-                    if (!auth.isGodModeActive) ...[
+                    // NON-INTRUSIVE 48H CELEBRATION OFFER (BYPASSED FOR FOUNDER & VIP TESTERS)
+                    if (!auth.hasFullPaywallBypass) ...[
                       const SizedBox(height: 18),
                       Container(
                         padding: const EdgeInsets.all(16),
@@ -571,15 +571,11 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
                                 ),
                                 onPressed: () {
                                   HapticFeedback.mediumImpact();
-                                  Navigator.of(context).push(
-                                    StageSharedTransitionRoute(
-                                      page: const PaymentDashboardScreen(
-                                        highlightProductKey: 'tokens_100',
-                                        contextBannerText:
-                                            'OSCAR WINNER\'S STUDIO CONTRACT — 50 AI TOKENS + WATERMARK-FREE REELS · \$4.99 (SAVE 60%)',
-                                        returnOnUnlock: true,
-                                      ),
-                                    ),
+                                  PaywallPlaceholderService.instance
+                                      .requestPlaceholderPurchase(
+                                    context,
+                                    productId: 'actlikeit_winner_contract',
+                                    surface: 'story_finale_reward',
                                   );
                                 },
                                 child: const Text(

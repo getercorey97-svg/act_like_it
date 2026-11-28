@@ -47,10 +47,12 @@ class StoryEconomyGuard {
     final storyMgr = StoryStateManager.instance;
     await storyMgr.ensureLoaded();
 
-    if (auth.isGodModeActive) {
-      return const StoryAccessGrant(
+    if (auth.hasFullPaywallBypass) {
+      return StoryAccessGrant(
         allowed: true,
-        reasonLabel: 'FOUNDER ADMIN · ZERO PAYWALL',
+        reasonLabel: auth.isGodModeActive
+            ? 'FOUNDER ADMIN · ZERO PAYWALL'
+            : 'VIP TESTER ALL-ACCESS · ZERO PAYWALL',
       );
     }
 
@@ -117,7 +119,7 @@ class StoryEconomyGuard {
     required BuildContext context,
   }) async {
     final auth = AuthService.instance;
-    if (auth.isGodModeActive || auth.isVipUnlimitedActive) {
+    if (auth.hasFullPaywallBypass || auth.isVipUnlimitedActive) {
       return const StoryAccessGrant(
         allowed: true,
         reasonLabel: 'VIP / FOUNDER FREE MULLIGAN',

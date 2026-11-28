@@ -237,6 +237,17 @@ class AuthService extends ChangeNotifier {
       'act_like_it_is_founder_admin_v1';
   static const String _kAdminSimulatePaywallPrefsKey =
       'act_like_it_admin_simulate_paywall_v1';
+  static const String _kIsVipTesterPrefsKey = 'act_like_it_is_vip_tester_v1';
+  static const String _kVipTesterSlotPrefsKey = 'act_like_it_vip_tester_slot_v1';
+  static const String _kVipTesterUserPrefsKey = 'act_like_it_vip_tester_user_v1';
+  static const String _kVipTesterLabelPrefsKey =
+      'act_like_it_vip_tester_label_v1';
+  static const String _kPromoVipActivePrefsKey =
+      'act_like_it_promo_vip_active_v1';
+  static const String _kVipPlanTypePrefsKey = 'act_like_it_vip_plan_type_v1';
+  static const String _kLifetimePassPrefsKey = 'act_like_it_lifetime_pass_v1';
+  static const String _kWatermarkFreePrefsKey =
+      'act_like_it_watermark_free_v1';
   static const int kDefaultStarterAiTokens = 50;
   static const int kFounderInfiniteTokenDisplay = 999999;
 
@@ -246,6 +257,14 @@ class AuthService extends ChangeNotifier {
   bool _isLoading = false;
   bool _isFounderAdmin = false;
   bool _adminSimulatePaywall = false;
+  bool _isVipTesterBypass = false;
+  int? _vipTesterSlotNumber;
+  String _vipTesterUsername = '';
+  String _vipTesterLabel = '';
+  bool _promoVipActive = false;
+  String _vipPlanType = 'free';
+  bool _lifetimePass = false;
+  bool _watermarkFreeEntitlement = false;
   String? _lastError;
   StreamSubscription<AuthState>? _authSubscription;
 
@@ -261,34 +280,61 @@ class AuthService extends ChangeNotifier {
   bool get isAuthenticated => _currentProfile != null;
   bool get isFounderAdmin => _isFounderAdmin;
   bool get adminSimulatePaywall => _adminSimulatePaywall;
+  bool get simulateStandardPaywall => _adminSimulatePaywall;
   bool get isGodModeActive => _isFounderAdmin && !_adminSimulatePaywall;
+  bool get isVipTesterBypass => _isVipTesterBypass;
+  int? get vipTesterSlotNumber => _vipTesterSlotNumber;
+  String get vipTesterLabel => _vipTesterLabel;
+  bool get isPromoVipActive => _promoVipActive || _lifetimePass;
+  String get vipPlanType => _vipPlanType;
+  bool get isLifetimePassActive => _lifetimePass;
+
+  /// Unified paywall bypass flag: true for Founder Tech-Staff (unless simulating
+  /// standard paywall) OR any of the 12 server-verified Hidden VIP Testers.
+  bool get hasFullPaywallBypass =>
+      (_isFounderAdmin && !_adminSimulatePaywall) || _isVipTesterBypass;
+
+  String get membershipStatusBadge {
+    if (isGodModeActive) return 'FOUNDER TECH';
+    if (_isVipTesterBypass) return 'VIP TESTER ALL-ACCESS';
+    if (isVipUnlimitedActive) return 'PROMO VIP';
+    return 'FREE STARTER';
+  }
 
   int get aiTokenBalance {
-    if (isGodModeActive) return kFounderInfiniteTokenDisplay;
+    if (hasFullPaywallBypass) return kFounderInfiniteTokenDisplay;
     return _currentProfile?.aiTokenBalance ?? kDefaultStarterAiTokens;
   }
 
-  String get aiTokenDisplayLabel =>
-      isGodModeActive ? '∞ ADMIN TOKENS' : '$aiTokenBalance TOKENS';
+  String get aiTokenDisplayLabel {
+    if (isGodModeActive) return '∞ ADMIN TOKENS';
+    if (_isVipTesterBypass) return '∞ VIP TESTER';
+    if (isVipUnlimitedActive) return '∞ VIP TOKENS';
+    return '$aiTokenBalance TOKENS';
+  }
 
   bool get is18PlusVerified {
-    if (isGodModeActive) return true;
+    if (hasFullPaywallBypass) return true;
     return _currentProfile?.is18PlusVerified ?? false;
   }
 
   bool get hasVipSpeakeasyPass {
-    if (isGodModeActive) return true;
+    if (hasFullPaywallBypass || isVipUnlimitedActive) return true;
     return hasUnlockedScenePack('vip_speakeasy_pass') ||
         hasUnlockedScenePack('late_night');
   }
 
   bool get hasWatermarkFreePro {
-    if (isGodModeActive) return true;
+    if (hasFullPaywallBypass ||
+        isVipUnlimitedActive ||
+        _watermarkFreeEntitlement) {
+      return true;
+    }
     return hasUnlockedScenePack('watermark_free_pro');
   }
 
   bool get hasEmmyAndCultVault {
-    if (isGodModeActive) return true;
+    if (hasFullPaywallBypass || isVipUnlimitedActive) return true;
     return hasUnlockedScenePack('emmy_cult_bundle') ||
         hasUnlockedScenePack('all_era_bundle') ||
         hasUnlockedScenePack('emmy_vault') ||
@@ -296,7 +342,7 @@ class AuthService extends ChangeNotifier {
   }
 
   bool get hasAllEraBundle {
-    if (isGodModeActive) return true;
+    if (hasFullPaywallBypass || isVipUnlimitedActive) return true;
     return hasUnlockedScenePack('all_era_bundle');
   }
 
@@ -445,6 +491,264 @@ class AuthService extends ChangeNotifier {
     return _adminSimulatePaywall;
   }
 
+  /// Authenticates one of the 12 Hidden VIP Testers strictly via the server-side
+  /// bcrypt `verify_vip_tester_login` RPC (zero usernames/passwords stored client-side).
+  /// Assigns a unique persistent `profileId` (`viptester_<slot>_<username>`), grants
+  /// `isVipTesterBypass = true` and `999,999` AI tokens, and preserves first-time
+  /// onboarding state per tester profile.
+  Future<ActorProfileState> authenticateVipTesterAccount({
+    required String username,
+    required String password,
+    String avatarArchetypeId = 'the_method_actor',
+  }) async {
+    final cleanInputUser = username.trim().toLowerCase();
+    if (cleanInputUser.isEmpty || password.isEmpty) {
+      throw StateError('Invalid stage credentials.');
+    }
+    if (!AppConfig.hasCloudSupabase) {
+      throw StateError(
+        'Cloud connection required to verify VIP Tester credentials.',
+      );
+    }
+
+    final client = Supabase.instance.client;
+    final dynamic rawResp = await client
+        .rpc(
+          'verify_vip_tester_login',
+          params: <String, dynamic>{
+            'p_username': cleanInputUser,
+            'p_password': password,
+          },
+        )
+        .timeout(const Duration(seconds: 8));
+
+    final Map<String, dynamic> resp = rawResp is Map
+        ? Map<String, dynamic>.from(rawResp)
+        : const <String, dynamic>{};
+
+    if (resp['valid'] != true) {
+      throw StateError(
+        'Invalid stage credentials. Check your email or tester username and password.',
+      );
+    }
+
+    final int slotNumber = (resp['slot_number'] as num?)?.toInt() ?? 1;
+    final String verifiedUsername =
+        (resp['username'] ?? cleanInputUser).toString().trim().toLowerCase();
+    final String displayLabel =
+        (resp['display_label'] ?? 'VIP Tester #$slotNumber').toString().trim();
+    final bool bypass = resp['bypass_paywalls'] != false;
+    final String sanitizedUser =
+        verifiedUsername.replaceAll(RegExp(r'[^a-z0-9_]+'), '_');
+    final String profileId = 'viptester_${slotNumber}_$sanitizedUser';
+
+    final existingLocal = await _readLocalProfile(profileId);
+
+    _isFounderAdmin = false;
+    _adminSimulatePaywall = false;
+    _isVipTesterBypass = bypass;
+    _vipTesterSlotNumber = slotNumber;
+    _vipTesterUsername = verifiedUsername;
+    _vipTesterLabel = displayLabel;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kIsFounderAdminPrefsKey, false);
+      await prefs.setBool(_kAdminSimulatePaywallPrefsKey, false);
+      await prefs.setBool(_kIsVipTesterPrefsKey, _isVipTesterBypass);
+      await prefs.setInt(_kVipTesterSlotPrefsKey, slotNumber);
+      await prefs.setString(_kVipTesterUserPrefsKey, verifiedUsername);
+      await prefs.setString(_kVipTesterLabelPrefsKey, displayLabel);
+    } catch (_) {}
+
+    final vipProfile = ActorProfileState(
+      userId: profileId,
+      email: '$sanitizedUser@viptester.actlikeit.stage',
+      username: existingLocal?.username.trim().isNotEmpty == true
+          ? existingLocal!.username
+          : displayLabel,
+      birthYear: existingLocal?.birthYear ?? 1995,
+      favoriteEras: existingLocal?.favoriteEras ??
+          const <String>['1970–1999', '2000–2026'],
+      actingStrengths: existingLocal?.actingStrengths ??
+          const <String>['Method Drama', 'Improv Comedy'],
+      aiTokenBalance: kFounderInfiniteTokenDisplay,
+      unlockedScenePacks: const <String>[
+        'all_era_bundle',
+        'vip_speakeasy_pass',
+        'watermark_free_pro',
+        'emmy_cult_bundle',
+        'vip_studio_pass',
+      ],
+      onboardingCompleted: existingLocal?.onboardingCompleted ?? false,
+      avatarArchetypeId: existingLocal?.avatarArchetypeId ?? avatarArchetypeId,
+      castingTrack: 'vip_tester_slot_$slotNumber',
+      telemetryOptIn: existingLocal?.telemetryOptIn ?? true,
+      regionalDialect: existingLocal?.regionalDialect ?? 'Hollywood Standard',
+      vocalProjectionDb: existingLocal?.vocalProjectionDb ?? -18.5,
+      physicalStyle: existingLocal?.physicalStyle ?? 'High-Contrast Method',
+      careerXp: existingLocal?.careerXp ?? 1250,
+      facialBaseline: existingLocal?.facialBaseline,
+      storyProgress: existingLocal?.storyProgress,
+      updatedAt: DateTime.now().toUtc(),
+    );
+
+    _currentProfile = vipProfile;
+    await _writeLocalProfile(vipProfile);
+    notifyListeners();
+    return vipProfile;
+  }
+
+  /// Re-verifies an active VIP Tester slot against Supabase on boot so disabled
+  /// slots automatically lose paywall bypass cleanly.
+  Future<void> _reverifyVipTesterStatusOnline() async {
+    if (!_isVipTesterBypass ||
+        _vipTesterSlotNumber == null ||
+        _vipTesterUsername.isEmpty ||
+        !AppConfig.hasCloudSupabase) {
+      return;
+    }
+    try {
+      final dynamic rawResp = await Supabase.instance.client
+          .rpc(
+            'check_vip_tester_slot_status',
+            params: <String, dynamic>{
+              'p_slot_number': _vipTesterSlotNumber,
+              'p_username': _vipTesterUsername,
+            },
+          )
+          .timeout(const Duration(seconds: 5));
+      if (rawResp is Map) {
+        final bool stillActive = rawResp['active'] == true &&
+            rawResp['bypass_paywalls'] == true;
+        if (!stillActive) {
+          _isVipTesterBypass = false;
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool(_kIsVipTesterPrefsKey, false);
+          notifyListeners();
+        }
+      }
+    } catch (_) {
+      // Offline or transient network notice: retain last verified state until online.
+    }
+  }
+
+  /// Applies a server-verified promo / supporter redemption reward immediately.
+  Future<String> applyRedeemedReward(String rewardType) async {
+    final normalized = rewardType.trim().toLowerCase();
+    final prefs = await SharedPreferences.getInstance();
+    String summary;
+
+    switch (normalized) {
+      case 'vip_30d':
+      case 'vip_365d':
+        _promoVipActive = true;
+        _vipPlanType = normalized;
+        _watermarkFreeEntitlement = true;
+        await prefs.setBool(_kPromoVipActivePrefsKey, true);
+        await prefs.setString(_kVipPlanTypePrefsKey, normalized);
+        await prefs.setBool(_kWatermarkFreePrefsKey, true);
+        await unlockScenePack('vip_studio_pass');
+        await unlockScenePack('watermark_free_pro');
+        summary = normalized == 'vip_365d'
+            ? 'VIP Studio Pass (Annual) activated! All vaults, unlimited AI & 4K watermark-free exports unlocked.'
+            : 'VIP Studio Pass (30-Day) activated! All vaults, unlimited AI & 4K watermark-free exports unlocked.';
+        break;
+      case 'lifetime':
+        _promoVipActive = true;
+        _lifetimePass = true;
+        _vipPlanType = 'lifetime';
+        _watermarkFreeEntitlement = true;
+        await prefs.setBool(_kPromoVipActivePrefsKey, true);
+        await prefs.setBool(_kLifetimePassPrefsKey, true);
+        await prefs.setString(_kVipPlanTypePrefsKey, 'lifetime');
+        await prefs.setBool(_kWatermarkFreePrefsKey, true);
+        await unlockScenePack('vip_studio_pass');
+        await unlockScenePack('all_era_bundle');
+        await unlockScenePack('watermark_free_pro');
+        summary =
+            'Lifetime Studio Mogul Pass activated! Permanent all-access unlocked.';
+        break;
+      case 'tokens_50':
+        await topUpAiTokens(50);
+        summary = '+50 AI Director Tokens added to your balance!';
+        break;
+      case 'vault_all':
+        await unlockScenePack('all_era_bundle');
+        await unlockScenePack('emmy_cult_bundle');
+        await unlockScenePack('vip_speakeasy_pass');
+        summary = 'All Scene Vaults & Expansion Packs unlocked!';
+        break;
+      case 'watermark_pro':
+        _watermarkFreeEntitlement = true;
+        await prefs.setBool(_kWatermarkFreePrefsKey, true);
+        await unlockScenePack('watermark_free_pro');
+        summary = '4K Watermark-Free Creator Pro exports unlocked!';
+        break;
+      default:
+        summary = 'Promo reward applied to your Actor Profile!';
+    }
+    notifyListeners();
+    return summary;
+  }
+
+  /// Syncs cloud entitlements (`vip_active`, `lifetime_pass`, `watermark_free`,
+  /// `unlocked_packs`, or VIP tester slot status) without charging anything.
+  Future<String> refreshEntitlementsFromCloud() async {
+    if (_isVipTesterBypass) {
+      await _reverifyVipTesterStatusOnline();
+      return _isVipTesterBypass
+          ? 'VIP Tester All-Access verified active.'
+          : 'VIP Tester slot was revoked by studio admin.';
+    }
+    if (!AppConfig.hasCloudSupabase) {
+      return 'Local entitlements verified (offline mode).';
+    }
+    final client = Supabase.instance.client;
+    final authUser = client.auth.currentUser;
+    if (authUser == null) {
+      return 'Local entitlements refreshed.';
+    }
+    try {
+      final row = await client
+          .from('profiles')
+          .select(
+            'vip_active, vip_plan_type, lifetime_pass, watermark_free, unlocked_packs, is_vip_tester, ai_token_balance',
+          )
+          .eq('id', authUser.id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 6));
+
+      if (row != null) {
+        final prefs = await SharedPreferences.getInstance();
+        _promoVipActive = row['vip_active'] == true;
+        _lifetimePass = row['lifetime_pass'] == true;
+        _vipPlanType = (row['vip_plan_type'] ?? 'free').toString();
+        _watermarkFreeEntitlement = row['watermark_free'] == true;
+        await prefs.setBool(_kPromoVipActivePrefsKey, _promoVipActive);
+        await prefs.setBool(_kLifetimePassPrefsKey, _lifetimePass);
+        await prefs.setString(_kVipPlanTypePrefsKey, _vipPlanType);
+        await prefs.setBool(
+          _kWatermarkFreePrefsKey,
+          _watermarkFreeEntitlement,
+        );
+
+        final rawPacks = row['unlocked_packs'];
+        if (rawPacks is List) {
+          for (final p in rawPacks) {
+            final key = p.toString().trim();
+            if (key.isNotEmpty) {
+              await unlockScenePack(key);
+            }
+          }
+        }
+        notifyListeners();
+        return 'Cloud entitlements synced (${membershipStatusBadge})!';
+      }
+    } catch (_) {}
+    return 'Entitlements verified (${membershipStatusBadge}).';
+  }
+
   /// Initializes the service on app boot and restores any active Supabase session
   /// plus the multi-profile registry (`saved_actor_profiles_v1`).
   Future<void> initialize() async {
@@ -458,7 +762,19 @@ class AuthService extends ChangeNotifier {
         _isFounderAdmin = prefs.getBool(_kIsFounderAdminPrefsKey) ?? false;
         _adminSimulatePaywall =
             prefs.getBool(_kAdminSimulatePaywallPrefsKey) ?? false;
+        _isVipTesterBypass = prefs.getBool(_kIsVipTesterPrefsKey) ?? false;
+        _vipTesterSlotNumber = prefs.getInt(_kVipTesterSlotPrefsKey);
+        _vipTesterUsername = prefs.getString(_kVipTesterUserPrefsKey) ?? '';
+        _vipTesterLabel = prefs.getString(_kVipTesterLabelPrefsKey) ?? '';
+        _promoVipActive = prefs.getBool(_kPromoVipActivePrefsKey) ?? false;
+        _vipPlanType = prefs.getString(_kVipPlanTypePrefsKey) ?? 'free';
+        _lifetimePass = prefs.getBool(_kLifetimePassPrefsKey) ?? false;
+        _watermarkFreeEntitlement =
+            prefs.getBool(_kWatermarkFreePrefsKey) ?? false;
       } catch (_) {}
+      if (_isVipTesterBypass) {
+        unawaited(_reverifyVipTesterStatusOnline());
+      }
 
       if (AppConfig.hasCloudSupabase) {
         final client = Supabase.instance.client;
@@ -1160,7 +1476,7 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<bool> consumeAiToken() async {
-    if (isGodModeActive) {
+    if (hasFullPaywallBypass || isVipUnlimitedActive) {
       return true;
     }
     final profile = _currentProfile;
@@ -1226,15 +1542,16 @@ class AuthService extends ChangeNotifier {
   }
 
   bool hasUnlockedScenePack(String packKey) {
-    if (isGodModeActive) return true;
+    if (hasFullPaywallBypass || _promoVipActive || _lifetimePass) return true;
     final packs = _currentProfile?.unlockedScenePacks ?? const <String>[];
     if (packs.contains('all_era_bundle')) return true;
     return packs.contains(packKey);
   }
 
-  /// True when the active user holds Unlimited VIP Studio Pass or active Founder God Mode.
+  /// True when the active user holds Unlimited VIP Studio Pass, Promo VIP,
+  /// one of the 12 Hidden VIP Tester bypass passes, or active Founder God Mode.
   bool get isVipUnlimitedActive {
-    if (isGodModeActive) return true;
+    if (hasFullPaywallBypass || _promoVipActive || _lifetimePass) return true;
     final packs = _currentProfile?.unlockedScenePacks ?? const <String>[];
     return packs.contains('vip_studio_pass') ||
         packs.contains('vip_unlimited_pass') ||
@@ -1246,9 +1563,34 @@ class AuthService extends ChangeNotifier {
     _setLoading(true);
     try {
       if (AppConfig.hasCloudSupabase) {
-        await Supabase.instance.client.auth.signOut();
+        try {
+          await Supabase.instance.client.auth.signOut();
+        } catch (_) {}
       }
       _currentProfile = null;
+      _isFounderAdmin = false;
+      _adminSimulatePaywall = false;
+      _isVipTesterBypass = false;
+      _vipTesterSlotNumber = null;
+      _vipTesterUsername = '';
+      _vipTesterLabel = '';
+      _promoVipActive = false;
+      _vipPlanType = 'free';
+      _lifetimePass = false;
+      _watermarkFreeEntitlement = false;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_kIsFounderAdminPrefsKey);
+        await prefs.remove(_kAdminSimulatePaywallPrefsKey);
+        await prefs.remove(_kIsVipTesterPrefsKey);
+        await prefs.remove(_kVipTesterSlotPrefsKey);
+        await prefs.remove(_kVipTesterUserPrefsKey);
+        await prefs.remove(_kVipTesterLabelPrefsKey);
+        await prefs.remove(_kPromoVipActivePrefsKey);
+        await prefs.remove(_kVipPlanTypePrefsKey);
+        await prefs.remove(_kLifetimePassPrefsKey);
+        await prefs.remove(_kWatermarkFreePrefsKey);
+      } catch (_) {}
       notifyListeners();
     } finally {
       _setLoading(false);

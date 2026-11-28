@@ -1,91 +1,30 @@
-import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../auth/auth_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../auth/auth_service.dart';
-import '../offline_manager.dart';
+import '../legal/legal_documents_screen.dart';
+import '../main.dart';
 import '../qa/qa_overlay.dart';
 import '../social/cutting_room_feed.dart';
-import '../ui/game_app_bar.dart';
+import '../ui/soundstage_audio_controller.dart';
+import 'paywall_placeholder_service.dart';
 
-class SavedPaymentCard {
-  final String id;
-  final String cardholderName;
-  final String last4;
-  final String brand;
-  final String expiry;
-  final String billingZip;
-
-  const SavedPaymentCard({
-    required this.id,
-    required this.cardholderName,
-    required this.last4,
-    required this.brand,
-    required this.expiry,
-    required this.billingZip,
-  });
-
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        'id': id,
-        'cardholderName': cardholderName,
-        'last4': last4,
-        'brand': brand,
-        'expiry': expiry,
-        'billingZip': billingZip,
-      };
-
-  factory SavedPaymentCard.fromJson(Map<String, dynamic> json) {
-    return SavedPaymentCard(
-      id: (json['id'] ?? 'card_1').toString(),
-      cardholderName: (json['cardholderName'] ?? 'STAGE ACTOR').toString(),
-      last4: (json['last4'] ?? '4242').toString(),
-      brand: (json['brand'] ?? 'VISA').toString(),
-      expiry: (json['expiry'] ?? '08/28').toString(),
-      billingZip: (json['billingZip'] ?? '90028').toString(),
-    );
-  }
-}
-
-class BoxOfficeReceiptItem {
-  final String id;
-  final String title;
-  final String priceLabel;
-  final String paymentMethodLabel;
-  final DateTime purchasedAt;
-
-  const BoxOfficeReceiptItem({
-    required this.id,
-    required this.title,
-    required this.priceLabel,
-    required this.paymentMethodLabel,
-    required this.purchasedAt,
-  });
-
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        'id': id,
-        'title': title,
-        'priceLabel': priceLabel,
-        'paymentMethodLabel': paymentMethodLabel,
-        'purchasedAt': purchasedAt.toIso8601String(),
-      };
-
-  factory BoxOfficeReceiptItem.fromJson(Map<String, dynamic> json) {
-    return BoxOfficeReceiptItem(
-      id: (json['id'] ?? 'rcpt_1').toString(),
-      title: (json['title'] ?? 'Studio Upgrade').toString(),
-      priceLabel: (json['priceLabel'] ?? '\$4.99').toString(),
-      paymentMethodLabel:
-          (json['paymentMethodLabel'] ?? 'Google Play Billing').toString(),
-      purchasedAt: DateTime.tryParse('${json['purchasedAt'] ?? ''}') ??
-          DateTime.now().toUtc(),
-    );
-  }
-}
-
-/// PART 5: Google Play Store-Ready VIP Box Office & Payment Dashboard
+/// Drop-In Pre-Launch VIP Box Office & Promo Code Redemption Screen
 /// (`lib/monetization/payment_dashboard_screen.dart`).
+///
+/// Security & App-Store Compliance:
+/// - ZERO live billing SDKs yet (`purchases_flutter`, Stripe, Google Play Billing, itch.io).
+/// - ZERO raw credit card or CVC `TextField` inputs.
+/// - Automatic full unlock for Founder Tech-Staff (`isGodModeActive`) and all
+///   12 Hidden VIP Testers (`isVipTesterBypass` via `hasFullPaywallBypass`).
+/// - Working server-side VIP / Promo Code redemption (`redeem_supporter_code`),
+///   Casting Director Duty (+2 free tokens daily), Cloud Entitlement Refresh,
+///   and hosted Privacy Policy / Terms of Service links.
+typedef PaywallScreen = PaymentDashboardScreen;
+
 class PaymentDashboardScreen extends StatefulWidget {
   final String? highlightProductKey;
   final String? contextBannerText;
@@ -103,990 +42,572 @@ class PaymentDashboardScreen extends StatefulWidget {
 }
 
 class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
-    with TickerProviderStateMixin {
-  static const String _kSavedCardsPrefsKey = 'act_like_it_saved_cards_v1';
-  static const String _kReceiptsPrefsKey = 'act_like_it_receipts_v1';
-  static const String _kDefaultMethodPrefsKey = 'act_like_it_default_pay_v1';
-  static const String _kExpressCheckoutPrefsKey = 'act_like_it_express_pay_v1';
-
+    with SingleTickerProviderStateMixin {
   late final TabController _tabController;
-  late final AnimationController _goldenStampController;
-
-  final List<SavedPaymentCard> _savedCards = <SavedPaymentCard>[];
-  final List<BoxOfficeReceiptItem> _receipts = <BoxOfficeReceiptItem>[];
-  String _selectedPaymentMethodId = 'google_play_1tap';
-  bool _expressOneTapCheckout = true;
-  bool _showStampCelebration = false;
-  String _lastUnlockedTitle = '';
-
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _cardNumCtrl = TextEditingController();
-  final TextEditingController _expiryCtrl = TextEditingController();
-  final TextEditingController _cvcCtrl = TextEditingController();
-  final TextEditingController _zipCtrl = TextEditingController();
-  String? _cardFormError;
+  final TextEditingController _promoCodeCtrl = TextEditingController();
+  bool _isRedeemingCode = false;
+  bool _isRefreshing = false;
+  String? _promoStatusMessage;
+  bool _promoStatusIsError = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-    _goldenStampController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 950),
+    _tabController = TabController(length: 2, vsync: this);
+    unawaited(
+      SoundstageAudioController.instance.enterZone(
+        SoundstageZone.boxOfficeStore,
+      ),
     );
-    AuthService.instance.addListener(_onAuthUpdated);
-    _loadBillingState();
-  }
-
-  void _onAuthUpdated() {
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _loadBillingState() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      _selectedPaymentMethodId =
-          prefs.getString(_kDefaultMethodPrefsKey) ?? 'google_play_1tap';
-      _expressOneTapCheckout =
-          prefs.getBool(_kExpressCheckoutPrefsKey) ?? true;
-
-      final rawCards = prefs.getString(_kSavedCardsPrefsKey);
-      _savedCards.clear();
-      if (rawCards != null && rawCards.isNotEmpty) {
-        final decoded = jsonDecode(rawCards) as List;
-        for (final item in decoded) {
-          _savedCards.add(
-            SavedPaymentCard.fromJson(Map<String, dynamic>.from(item as Map)),
-          );
-        }
-      } else {
-        _savedCards.add(
-          const SavedPaymentCard(
-            id: 'card_studio_visa',
-            cardholderName: 'STUDIO VIP ACTOR',
-            last4: '4242',
-            brand: 'VISA',
-            expiry: '09/28',
-            billingZip: '90028',
-          ),
-        );
-      }
-
-      final rawReceipts = prefs.getString(_kReceiptsPrefsKey);
-      _receipts.clear();
-      if (rawReceipts != null && rawReceipts.isNotEmpty) {
-        final decoded = jsonDecode(rawReceipts) as List;
-        for (final item in decoded) {
-          _receipts.add(
-            BoxOfficeReceiptItem.fromJson(
-              Map<String, dynamic>.from(item as Map),
-            ),
-          );
-        }
-      }
-      if (mounted) setState(() {});
-    } catch (_) {}
-  }
-
-  Future<void> _persistBillingState() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kDefaultMethodPrefsKey, _selectedPaymentMethodId);
-      await prefs.setBool(_kExpressCheckoutPrefsKey, _expressOneTapCheckout);
-      await prefs.setString(
-        _kSavedCardsPrefsKey,
-        jsonEncode(_savedCards.map((c) => c.toJson()).toList()),
-      );
-      await prefs.setString(
-        _kReceiptsPrefsKey,
-        jsonEncode(_receipts.map((r) => r.toJson()).toList()),
-      );
-    } catch (_) {}
   }
 
   @override
   void dispose() {
-    AuthService.instance.removeListener(_onAuthUpdated);
     _tabController.dispose();
-    _goldenStampController.dispose();
-    _nameCtrl.dispose();
-    _cardNumCtrl.dispose();
-    _expiryCtrl.dispose();
-    _cvcCtrl.dispose();
-    _zipCtrl.dispose();
+    _promoCodeCtrl.dispose();
     super.dispose();
   }
 
-  String _detectCardBrand(String rawDigits) {
-    final clean = rawDigits.replaceAll(RegExp(r'\D'), '');
-    if (clean.startsWith('4')) return 'VISA';
-    if (clean.startsWith('5') || clean.startsWith('2')) return 'MASTERCARD';
-    if (clean.startsWith('34') || clean.startsWith('37')) return 'AMEX';
-    return 'STUDIO CARD';
+  Future<void> _handlePlaceholderTap(PaywallPlaceholderProduct product) async {
+    final unlocked = await PaywallPlaceholderService.instance
+        .requestPlaceholderPurchase(
+      context,
+      productId: product.productId,
+      surface: 'vip_box_office_store',
+    );
+    if (unlocked && widget.returnOnUnlock && mounted) {
+      Navigator.of(context).pop(true);
+    }
   }
 
-  String _activePaymentMethodLabel() {
-    if (_selectedPaymentMethodId == 'google_play_1tap') {
-      return 'Google Play Billing (1-Tap)';
+  Future<void> _handleInlinePromoRedeem() async {
+    final code = _promoCodeCtrl.text.trim().toUpperCase();
+    if (code.length < 4) {
+      setState(() {
+        _promoStatusIsError = true;
+        _promoStatusMessage =
+            'Enter a valid VIP or Promo code (e.g., ALI-VIP30-XXXXXX).';
+      });
+      return;
     }
-    final card = _savedCards.firstWhere(
-      (c) => c.id == _selectedPaymentMethodId,
-      orElse: () => _savedCards.isNotEmpty
-          ? _savedCards.first
-          : const SavedPaymentCard(
-              id: 'fallback',
-              cardholderName: 'VIP',
-              last4: '4242',
-              brand: 'VISA',
-              expiry: '09/28',
-              billingZip: '90028',
-            ),
-    );
-    return '${card.brand} •••• ${card.last4}';
-  }
-
-  Future<void> _executeContextualCheckout({
-    required String productKey,
-    required String title,
-    required String priceLabel,
-    int tokenGrant = 0,
-    List<String> unlockPacks = const <String>[],
-  }) async {
-    HapticFeedback.heavyImpact();
-
-    if (!_expressOneTapCheckout) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF0B0E17),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0xFFFFD700), width: 2),
-          ),
-          title: Text(
-            'CONFIRM BOX OFFICE CHECKOUT',
-            style: GoogleFonts.bebasNeue(
-              fontSize: 24,
-              letterSpacing: 1.4,
-              color: const Color(0xFFFFD700),
-            ),
-          ),
-          content: Text(
-            'Item: $title\nPrice: $priceLabel\nPayment Method: ${_activePaymentMethodLabel()}',
-            style: const TextStyle(color: Colors.white, height: 1.45),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('CANCEL'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
-                foregroundColor: const Color(0xFF05070B),
-              ),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text(
-                'AUTHORIZE & UNLOCK',
-                style: TextStyle(fontWeight: FontWeight.w900),
-              ),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
+    if (!AppConfig.hasCloudSupabase) {
+      setState(() {
+        _promoStatusIsError = true;
+        _promoStatusMessage =
+            'Cloud connection required to verify VIP / Promo codes.';
+      });
+      return;
     }
 
-    if (tokenGrant > 0) {
-      await AuthService.instance.topUpAiTokens(tokenGrant);
-    }
-    for (final pack in unlockPacks) {
-      await AuthService.instance.unlockScenePack(pack);
-    }
-
-    final receipt = BoxOfficeReceiptItem(
-      id: 'rcpt_${DateTime.now().millisecondsSinceEpoch}',
-      title: title,
-      priceLabel: priceLabel,
-      paymentMethodLabel: _activePaymentMethodLabel(),
-      purchasedAt: DateTime.now().toUtc(),
-    );
-    _receipts.insert(0, receipt);
-    await _persistBillingState();
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _isRedeemingCode = true;
+      _promoStatusMessage = null;
+      _promoStatusIsError = false;
+    });
 
     try {
-      final profile = AuthService.instance.currentProfile;
-      await QaTelemetryRepository.submitBugReport(
-        testerHandle: profile?.username ?? 'BetaTester',
-        bugType: 'PURCHASE_INTENT_TELEMETRY',
-        testerNote:
-            'PURCHASE_INTENT_TELEMETRY | product_key: $productKey | title: "$title" | price: $priceLabel | token_grant: $tokenGrant | packs: ${unlockPacks.join(",")} | tokens_after: ${AuthService.instance.aiTokenBalance}',
-        activeRoute: '/vip-box-office-store',
-        context: context,
+      final userId = AuthService.instance.currentProfile?.userId ?? '';
+      final dynamic rawResp = await Supabase.instance.client
+          .rpc(
+            'redeem_supporter_code',
+            params: <String, dynamic>{
+              'p_user_id': userId,
+              'p_code': code,
+            },
+          )
+          .timeout(const Duration(seconds: 8));
+
+      final Map<String, dynamic> resp = rawResp is Map
+          ? Map<String, dynamic>.from(rawResp)
+          : const <String, dynamic>{};
+
+      if (resp['success'] == true) {
+        final rewardType = (resp['reward_type'] ?? 'vip_30d').toString();
+        final summary =
+            await AuthService.instance.applyRedeemedReward(rewardType);
+        unawaited(
+          QaTelemetryRepository.instance.submitFeedback(
+            bugType: 'PURCHASE_INTENT_TELEMETRY',
+            testerNote: 'Promo code redeemed ($rewardType)',
+            activeRoute: 'vip_box_office_store',
+          ),
+        );
+        if (!mounted) return;
+        _promoCodeCtrl.clear();
+        setState(() {
+          _promoStatusIsError = false;
+          _promoStatusMessage = summary;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF065F46),
+            content: Text(
+              '🎟️ $summary',
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        );
+        if (widget.returnOnUnlock) {
+          Navigator.of(context).pop(true);
+        }
+      } else {
+        setState(() {
+          _promoStatusIsError = true;
+          _promoStatusMessage = (resp['error'] ??
+                  'Invalid, expired, or already-used promo code.')
+              .toString();
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _promoStatusIsError = true;
+        _promoStatusMessage =
+            'Could not verify promo code right now. Please check your connection.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isRedeemingCode = false);
+      }
+    }
+  }
+
+  Future<void> _handleRefreshEntitlements() async {
+    if (_isRefreshing) return;
+    HapticFeedback.selectionClick();
+    setState(() => _isRefreshing = true);
+    try {
+      final msg = await AuthService.instance.refreshEntitlementsFromCloud();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF0B101B),
+          content: Text(
+            msg,
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 11.5,
+              color: Color(0xFFF5DEB3),
+            ),
+          ),
+        ),
       );
-    } catch (_) {}
-
-    if (!mounted) return;
-    setState(() {
-      _lastUnlockedTitle = title;
-      _showStampCelebration = true;
-    });
-    await _goldenStampController.forward(from: 0.0);
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: const Color(0xFF065F46),
-        content: Text(
-          'VIP Box Office Unlocked: $title ($priceLabel) — Telemetry logged!',
-          style: const TextStyle(
-            fontFamily: 'monospace',
-            fontWeight: FontWeight.w900,
-            color: Colors.white,
-          ),
-        ),
-      ),
-    );
-
-    if (widget.returnOnUnlock && mounted) {
-      Navigator.of(context).pop(true);
-    } else if (mounted) {
-      setState(() => _showStampCelebration = false);
+    } finally {
+      if (mounted) {
+        setState(() => _isRefreshing = false);
+      }
     }
-  }
-
-  void _handleSaveNewCard() {
-    final name = _nameCtrl.text.trim();
-    final digits = _cardNumCtrl.text.replaceAll(RegExp(r'\D'), '');
-    final expiry = _expiryCtrl.text.trim();
-    final cvc = _cvcCtrl.text.replaceAll(RegExp(r'\D'), '');
-    final zip = _zipCtrl.text.trim();
-
-    if (name.isEmpty || digits.length < 12) {
-      setState(() {
-        _cardFormError = 'Enter a valid Cardholder Name and 16-digit Card Number.';
-      });
-      return;
-    }
-    if (!RegExp(r'^\d{2}/\d{2}$').hasMatch(expiry)) {
-      setState(() {
-        _cardFormError = 'Enter Expiration Date in MM/YY format (e.g., 08/28).';
-      });
-      return;
-    }
-    if (cvc.length < 3 || zip.length < 3) {
-      setState(() {
-        _cardFormError = 'Enter a valid 3-4 digit CVC and Billing ZIP Code.';
-      });
-      return;
-    }
-
-    HapticFeedback.heavyImpact();
-    final brand = _detectCardBrand(digits);
-    final last4 = digits.substring(digits.length - 4);
-    final newCard = SavedPaymentCard(
-      id: 'card_${DateTime.now().millisecondsSinceEpoch}',
-      cardholderName: name.toUpperCase(),
-      last4: last4,
-      brand: brand,
-      expiry: expiry,
-      billingZip: zip,
-    );
-
-    setState(() {
-      _cardFormError = null;
-      _savedCards.insert(0, newCard);
-      _selectedPaymentMethodId = newCard.id;
-      _nameCtrl.clear();
-      _cardNumCtrl.clear();
-      _expiryCtrl.clear();
-      _cvcCtrl.clear();
-      _zipCtrl.clear();
-    });
-    _persistBillingState();
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: const Color(0xFF10B981),
-        content: Text(
-          'Saved $brand •••• $last4 as active Box Office payment method!',
-          style: const TextStyle(
-            fontFamily: 'monospace',
-            fontWeight: FontWeight.w900,
-            color: Color(0xFF05070B),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _restorePurchases() async {
-    HapticFeedback.heavyImpact();
-    await AuthService.instance.topUpAiTokens(10);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        backgroundColor: Color(0xFF06B6D4),
-        content: Text(
-          'Google Play Billing Synced: Active entitlements & +10 bonus AI Tokens verified!',
-          style: TextStyle(
-            fontFamily: 'monospace',
-            fontWeight: FontWeight.w900,
-            color: Color(0xFF05070B),
-          ),
-        ),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final auth = AuthService.instance;
-    final tokens = auth.aiTokenBalance;
+    return ListenableBuilder(
+      listenable: AuthService.instance,
+      builder: (context, _) {
+        final auth = AuthService.instance;
+        final badge = auth.membershipStatusBadge;
+        final bool hasBypass = auth.hasFullPaywallBypass;
+        final Color badgeColor = auth.isGodModeActive
+            ? const Color(0xFFFFD700)
+            : (auth.isVipTesterBypass
+                ? const Color(0xFF00FF88)
+                : (auth.isVipUnlimitedActive
+                    ? const Color(0xFF0CB6D4)
+                    : const Color(0xFFF5DEB3)));
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF07090E),
-      appBar: GameAppBar(
-        title: 'VIP Box Office & Store',
-        subtitle:
-            '${auth.isGodModeActive ? "∞ ADMIN TOKENS" : "$tokens AI TOKENS"} · ${_activePaymentMethodLabel()}',
-      ),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          Column(
-            children: [
-              if (auth.isFounderAdmin)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1F1705),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFFFD700)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Text(
-                        '👑 FOUNDER GOD-MODE',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFFFFD700),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          auth.isGodModeActive
-                              ? 'All items unlocked · Toggle to test standard paywall'
-                              : 'Simulating standard user paywall',
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFFFDE68A),
-                          ),
-                        ),
-                      ),
-                      Switch(
-                        value: auth.adminSimulatePaywall,
-                        activeThumbColor: const Color(0xFFE11D48),
-                        onChanged: (_) => auth.toggleAdminSimulatePaywall(),
-                      ),
-                    ],
-                  ),
-                ),
-              if (widget.contextBannerText != null &&
-                  widget.contextBannerText!.isNotEmpty)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF2B0610),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: const Color(0xFFFFD700),
-                      width: 2.0,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.workspace_premium_rounded,
-                        color: Color(0xFFFFD700),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          widget.contextBannerText!,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFFF5DEB3),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              Container(
-                margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0E131F),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF1E293B), width: 1.5),
-                ),
-                child: TabBar(
-                  controller: _tabController,
-                  indicatorColor: const Color(0xFFFFD700),
-                  labelColor: const Color(0xFFFFD700),
-                  unselectedLabelColor: const Color(0xFF94A3B8),
-                  tabs: const [
-                    Tab(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '1. STORE & UPGRADES',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Tab(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '2. PAYMENT METHODS',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Tab(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '3. RECEIPTS & PRIVACY',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildStoreAndUpgradesTab(auth),
-                    _buildPaymentMethodsTab(),
-                    _buildReceiptsAndPrivacyTab(auth),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (_showStampCelebration)
-            Positioned.fill(
-              child: Container(
-                color: Colors.black.withValues(alpha: 0.72),
-                child: Center(
-                  child: ScaleTransition(
-                    scale: CurvedAnimation(
-                      parent: _goldenStampController,
-                      curve: Curves.elasticOut,
-                    ),
-                    child: Container(
-                      margin: const EdgeInsets.all(28),
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0B0E17),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: const Color(0xFFFFD700),
-                          width: 3.5,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.verified_rounded,
-                            color: Color(0xFFFFD700),
-                            size: 64,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'GOLDEN TICKET STAMPED!',
-                            style: GoogleFonts.bebasNeue(
-                              fontSize: 30,
-                              letterSpacing: 1.8,
-                              color: const Color(0xFFFFD700),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _lastUnlockedTitle,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+        return Scaffold(
+          backgroundColor: const Color(0xFF07090E),
+          appBar: AppBar(
+            backgroundColor: const Color(0xFF07090E),
+            iconTheme: const IconThemeData(color: Color(0xFFFFD700)),
+            title: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'VIP BOX OFFICE · PRE-LAUNCH',
+                style: GoogleFonts.cinzel(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  color: const Color(0xFFFFD700),
+                  letterSpacing: 1.0,
                 ),
               ),
             ),
-        ],
-      ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(color: badgeColor),
+                    ),
+                    child: Text(
+                      auth.aiTokenDisplayLabel,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: badgeColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            bottom: TabBar(
+              controller: _tabController,
+              indicatorColor: const Color(0xFFFFD700),
+              labelColor: const Color(0xFFFFD700),
+              unselectedLabelColor: const Color(0xFF94A3B8),
+              labelStyle: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 11,
+                fontWeight: FontWeight.w900,
+              ),
+              tabs: const <Tab>[
+                Tab(text: '1. PASSES & TOKENS'),
+                Tab(text: '2. REDEEM CODE & STATUS'),
+              ],
+            ),
+          ),
+          body: SafeArea(
+            child: TabBarView(
+              controller: _tabController,
+              children: <Widget>[
+                _buildStoreCatalogTab(auth, badge, badgeColor, hasBypass),
+                _buildRedeemAndEntitlementsTab(auth, badge, badgeColor),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildStoreAndUpgradesTab(AuthService auth) {
+  Widget _buildStoreCatalogTab(
+    AuthService auth,
+    String badge,
+    Color badgeColor,
+    bool hasBypass,
+  ) {
+    final highlightedId = widget.highlightProductKey != null
+        ? PaywallPlaceholderService.instance
+            .resolveProduct(widget.highlightProductKey!)
+            .productId
+        : null;
+
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
       children: [
-        // FIXTURE #16: "Casting Director Duty" — Free Daily AI Token Loop
+        // Membership status header card
         Container(
-          margin: const EdgeInsets.only(bottom: 16),
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFF0B2528), Color(0xFF0B0E17)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
+              colors: <Color>[Color(0xFF171324), Color(0xFF0A0E18)],
             ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFF10B981), width: 2.2),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xFF05070B),
-                offset: Offset(4, 4),
-                blurRadius: 0,
-              ),
-            ],
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: badgeColor, width: 1.6),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0x2610B981),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFF10B981)),
-                      ),
-                      child: const FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'FREE DAILY TOKEN LOOP · FIXTURE #16',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF10B981),
-                          ),
-                        ),
-                      ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    '+2 FREE TOKENS / DAY',
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 13,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFFFFD700),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(color: badgeColor),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                '🎬 Casting Director Duty (Judge 5 Community Reels)',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Running low on AI Tokens? Step into the Cutting Room Feed and rate 5 peer auditions to earn +2 Free AI Telemetrics Tokens daily.',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.38,
-                  color: Color(0xFFCBD5E1),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF10B981),
-                    foregroundColor: const Color(0xFF05070B),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () {
-                    HapticFeedback.heavyImpact();
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const CuttingRoomFeedScreen(),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.how_to_vote_rounded, size: 18),
-                  label: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      '🎬 LAUNCH CASTING DIRECTOR DUTY (+2 FREE TOKENS)',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        _buildSectionBanner(
-          'AI TELEMETRICS TOKEN PACKS',
-          'Power real-time Gemini 2.5 Flash facial micro-expression & vocal scans',
-          const Color(0xFFF59E0B),
-        ),
-        const SizedBox(height: 10),
-        _buildProductCard(
-          productKey: 'tokens_25',
-          badge: 'STARTER REEL',
-          title: '25 AI Tokens (Screen Test Pack)',
-          subtitle: '25 full multimodal Gemini AI Telemetrics stage evaluations.',
-          priceLabel: '\$1.99',
-          accent: const Color(0xFF06B6D4),
-          isUnlocked: false,
-          onBuy: () => _executeContextualCheckout(
-            productKey: 'tokens_25',
-            title: '25 AI Tokens (Screen Test Pack)',
-            priceLabel: '\$1.99',
-            tokenGrant: 25,
-          ),
-        ),
-        _buildProductCard(
-          productKey: 'tokens_100',
-          badge: 'MOST POPULAR · BEST VALUE',
-          title: '100 AI Tokens (Director\'s Bundle)',
-          subtitle: '100 multimodal AI Telemetrics scans for cast parties & duets.',
-          priceLabel: '\$4.99',
-          accent: const Color(0xFFFFD700),
-          isUnlocked: false,
-          onBuy: () => _executeContextualCheckout(
-            productKey: 'tokens_100',
-            title: '100 AI Tokens (Director\'s Bundle)',
-            priceLabel: '\$4.99',
-            tokenGrant: 100,
-          ),
-        ),
-        _buildProductCard(
-          productKey: 'tokens_300',
-          badge: 'STUDIO MOGUL VAULT',
-          title: '300 AI Tokens (Studio Mogul Vault)',
-          subtitle: '300 AI Telemetrics tokens for non-stop ensemble tournaments.',
-          priceLabel: '\$9.99',
-          accent: const Color(0xFFE11D48),
-          isUnlocked: false,
-          onBuy: () => _executeContextualCheckout(
-            productKey: 'tokens_300',
-            title: '300 AI Tokens (Studio Mogul Vault)',
-            priceLabel: '\$9.99',
-            tokenGrant: 300,
-          ),
-        ),
-        const SizedBox(height: 18),
-        _buildSectionBanner(
-          'HOST-PAYS SCENE VAULT EXPANSIONS (GUESTS PLAY FREE!)',
-          'Unlock once as Host — up to 8 friends in your 6-digit room play free',
-          const Color(0xFFA855F7),
-        ),
-        const SizedBox(height: 10),
-        _buildProductCard(
-          productKey: 'emmy_cult_bundle',
-          badge: 'ONE-TIME HOST UNLOCK',
-          title: 'Emmy Award & Cult Classics Vault Pass',
-          subtitle:
-              'Unlocks Prestige Television Showstoppers & Midnight Cult Classics for your entire room.',
-          priceLabel: '\$3.99',
-          accent: const Color(0xFFA855F7),
-          isUnlocked: auth.hasEmmyAndCultVault,
-          onBuy: () => _executeContextualCheckout(
-            productKey: 'emmy_cult_bundle',
-            title: 'Emmy Award & Cult Classics Vault Pass',
-            priceLabel: '\$3.99',
-            unlockPacks: const <String>[
-              'emmy_cult_bundle',
-              'emmy_vault',
-              'cult_classics',
-            ],
-          ),
-        ),
-        _buildProductCard(
-          productKey: 'all_era_bundle',
-          badge: 'COMPLETE STUDIO ARCHIVE',
-          title: 'All-Era Complete Box Office Bundle',
-          subtitle:
-              'Unlocks every current & future Scene Vault category + 40 bonus AI Tokens.',
-          priceLabel: '\$6.99',
-          accent: const Color(0xFF10B981),
-          isUnlocked: auth.hasAllEraBundle,
-          onBuy: () => _executeContextualCheckout(
-            productKey: 'all_era_bundle',
-            title: 'All-Era Complete Box Office Bundle',
-            priceLabel: '\$6.99',
-            tokenGrant: 40,
-            unlockPacks: const <String>[
-              'all_era_bundle',
-              'emmy_cult_bundle',
-              'emmy_vault',
-              'cult_classics',
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        _buildSectionBanner(
-          '18+ AFTER-HOURS MIDNIGHT SPEAKEASY SUBSCRIPTION',
-          'Uncensored R-Rated / TV-MA scripts, Velvet Rope access & monthly token drop',
-          const Color(0xFFE11D48),
-        ),
-        const SizedBox(height: 10),
-        _buildProductCard(
-          productKey: 'vip_speakeasy_pass',
-          badge: 'MONTHLY VIP SUBSCRIPTION',
-          title: 'VIP Speakeasy Monthly Pass (18+)',
-          subtitle:
-              'Unlocks uncensored 18+ Midnight Speakeasy scenes + 50 bonus AI Tokens every month.',
-          priceLabel: '\$4.99 / mo',
-          accent: const Color(0xFFE11D48),
-          isUnlocked: auth.hasVipSpeakeasyPass,
-          onBuy: () => _executeContextualCheckout(
-            productKey: 'vip_speakeasy_pass',
-            title: 'VIP Speakeasy Monthly Pass (18+)',
-            priceLabel: '\$4.99 / month',
-            tokenGrant: 50,
-            unlockPacks: const <String>['vip_speakeasy_pass', 'late_night'],
-          ),
-        ),
-        const SizedBox(height: 18),
-        _buildSectionBanner(
-          'PRO CREATOR UPGRADE',
-          '4K Watermark-Free exports for TikTok, Reels & YouTube Shorts',
-          const Color(0xFFFFD700),
-        ),
-        const SizedBox(height: 10),
-        _buildProductCard(
-          productKey: 'watermark_free_pro',
-          badge: 'CREATOR PRO UNLOCK',
-          title: 'Watermark-Free Premiere Reels & Golden Scorecards',
-          subtitle:
-              'Removes studio watermarks and unlocks 4K Golden Critic Scorecard exports.',
-          priceLabel: '\$2.99',
-          accent: const Color(0xFFFFD700),
-          isUnlocked: auth.hasWatermarkFreePro,
-          onBuy: () => _executeContextualCheckout(
-            productKey: 'watermark_free_pro',
-            title: 'Watermark-Free Premiere Reels & Golden Scorecards',
-            priceLabel: '\$2.99',
-            unlockPacks: const <String>['watermark_free_pro'],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSectionBanner(String title, String subtitle, Color accent) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0E131F),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: accent.withValues(alpha: 0.65), width: 1.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              title,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 11.5,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.0,
-                color: accent,
-              ),
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            subtitle,
-            style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProductCard({
-    required String productKey,
-    required String badge,
-    required String title,
-    required String subtitle,
-    required String priceLabel,
-    required Color accent,
-    required bool isUnlocked,
-    required VoidCallback onBuy,
-  }) {
-    final highlighted = widget.highlightProductKey == productKey;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: highlighted ? const Color(0xFF171324) : const Color(0xFF0B0E17),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: highlighted ? const Color(0xFFFFD700) : accent,
-          width: highlighted ? 2.8 : 1.8,
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0xFF05070B),
-            offset: Offset(4, 4),
-            blurRadius: 0,
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: accent),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
                     child: Text(
                       badge,
                       style: TextStyle(
                         fontFamily: 'monospace',
-                        fontSize: 9.5,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w900,
-                        color: accent,
+                        color: badgeColor,
                       ),
                     ),
+                  ),
+                  const Spacer(),
+                  const Text(
+                    'PRE-LAUNCH STORE',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF94A3B8),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                hasBypass
+                    ? 'BETA TESTER \$0.00 SANDBOX UNLOCK — All VIP Passes, Scene Vaults, 18+ Speakeasy & 4K Watermark-Free Exports are active on this account.'
+                    : 'Checkout is opening soon for commercial launch. Tap any item below to preview pricing or redeem an early-access VIP / Promo Code.',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: Color(0xFFE2E8F0),
+                ),
+              ),
+              if (widget.contextBannerText != null &&
+                  widget.contextBannerText!.trim().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0x26E11342),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE11342)),
+                  ),
+                  child: Text(
+                    widget.contextBannerText!,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFFF5DEB3),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Free Earn-to-Play: Casting Director Duty (+2 Free AI Tokens Daily)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0A1624),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFF0CB6D4), width: 1.4),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.theaters_rounded,
+                color: Color(0xFF0CB6D4),
+                size: 28,
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Casting Director Duty (+2 Free AI Tokens Daily)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Watch & rate takes in the Cutting Room Floor to earn free AI Tokens every day.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0CB6D4),
+                  foregroundColor: const Color(0xFF07090E),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+                onPressed: () {
+                  HapticFeedback.mediumImpact();
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CuttingRoomFeedScreen(),
+                    ),
+                  );
+                },
+                child: const Text(
+                  'EARN +2',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        const Text(
+          'VIP STUDIO PASSES & EXPANSIONS (COMING SOON)',
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+            color: Color(0xFFFFD700),
+            letterSpacing: 0.9,
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        for (final product in PaywallPlaceholderService.catalog)
+          _buildProductPlaceholderCard(
+            product: product,
+            isHighlighted: highlightedId == product.productId,
+            hasBypass: hasBypass,
+          ),
+
+        const SizedBox(height: 12),
+        _buildLegalFooterRow(),
+      ],
+    );
+  }
+
+  Widget _buildProductPlaceholderCard({
+    required PaywallPlaceholderProduct product,
+    required bool isHighlighted,
+    required bool hasBypass,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isHighlighted ? const Color(0xFF1A160B) : const Color(0xFF0E1320),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isHighlighted || product.isRecommended
+              ? product.accentColor
+              : const Color(0xFF283548),
+          width: isHighlighted || product.isRecommended ? 1.8 : 1.1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  product.title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Text(
-                isUnlocked ? 'UNLOCKED ✓' : priceLabel,
+                product.priceLabel,
                 style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 15,
                   fontWeight: FontWeight.w900,
-                  color: isUnlocked
-                      ? const Color(0xFF10B981)
-                      : const Color(0xFFFFD700),
+                  color: product.accentColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: product.accentColor.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  product.badgeLabel,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w900,
+                    color: product.accentColor,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E293B),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  hasBypass ? 'UNLOCKED VIA BYPASS' : 'COMING SOON',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    color: hasBypass
+                        ? const Color(0xFF00FF88)
+                        : const Color(0xFF94A3B8),
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            title,
+            product.tagline,
             style: const TextStyle(
-              fontSize: 16.5,
-              fontWeight: FontWeight.w900,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: const TextStyle(
-              fontSize: 12.5,
-              height: 1.38,
-              color: Color(0xFF94A3B8),
+              fontSize: 12,
+              color: Color(0xFFCBD5E1),
+              height: 1.35,
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor:
-                    isUnlocked ? const Color(0xFF1E293B) : const Color(0xFF10B981),
-                foregroundColor:
-                    isUnlocked ? const Color(0xFF10B981) : const Color(0xFF05070B),
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor:
+                  hasBypass ? const Color(0xFF10B981) : product.accentColor,
+              foregroundColor: const Color(0xFF07090E),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
               ),
-              onPressed: isUnlocked ? null : onBuy,
-              icon: Icon(
-                isUnlocked
-                    ? Icons.check_circle_rounded
-                    : Icons.science_rounded,
-                size: 18,
-              ),
-              label: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  isUnlocked
-                      ? 'ACTIVE IN YOUR STUDIO VAULT'
-                      : '🧪 BETA TESTER \$0.00 SANDBOX UNLOCK (WAS $priceLabel)',
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontWeight: FontWeight.w900,
-                  ),
+            ),
+            onPressed: () => _handlePlaceholderTap(product),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                hasBypass
+                    ? 'ACTIVE ON YOUR ACCOUNT'
+                    : 'PREVIEW PLACEHOLDER (${product.priceLabel})',
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w900,
                 ),
               ),
             ),
@@ -1096,251 +617,98 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
     );
   }
 
-  Widget _buildPaymentMethodsTab() {
+  Widget _buildRedeemAndEntitlementsTab(
+    AuthService auth,
+    String badge,
+    Color badgeColor,
+  ) {
+    final unlocked =
+        auth.currentProfile?.unlockedScenePacks ?? const <String>[];
+
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
       children: [
+        // Redeem VIP / Promo Code Box
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: const Color(0xFF0E131F),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF10B981), width: 1.8),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.flash_on_rounded, color: Color(0xFF10B981)),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '1-Tap Express Studio Checkout',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                      ),
-                    ),
-                    Text(
-                      'Fulfill AI Tokens & Scene Vault passes immediately with your default payment method.',
-                      style: TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
-                    ),
-                  ],
-                ),
-              ),
-              Switch.adaptive(
-                value: _expressOneTapCheckout,
-                activeColor: const Color(0xFF10B981),
-                onChanged: (v) {
-                  HapticFeedback.selectionClick();
-                  setState(() => _expressOneTapCheckout = v);
-                  _persistBillingState();
-                },
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'SAVED PAYMENT METHODS',
-          style: TextStyle(
-            fontFamily: 'monospace',
-            fontSize: 11,
-            fontWeight: FontWeight.w900,
-            color: Color(0xFFFFD700),
-          ),
-        ),
-        const SizedBox(height: 8),
-        RadioListTile<String>(
-          value: 'google_play_1tap',
-          groupValue: _selectedPaymentMethodId,
-          activeColor: const Color(0xFF10B981),
-          tileColor: const Color(0xFF0B0E17),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: Color(0xFF1E293B)),
-          ),
-          title: const Text(
-            'Google Play Billing (1-Tap)',
-            style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white),
-          ),
-          subtitle: const Text(
-            'Official Play Store In-App Purchase · Galaxy S26 Ultra Verified',
-            style: TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
-          ),
-          onChanged: (val) {
-            if (val == null) return;
-            HapticFeedback.selectionClick();
-            setState(() => _selectedPaymentMethodId = val);
-            _persistBillingState();
-          },
-        ),
-        const SizedBox(height: 8),
-        ..._savedCards.map((card) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: RadioListTile<String>(
-              value: card.id,
-              groupValue: _selectedPaymentMethodId,
-              activeColor: const Color(0xFFFFD700),
-              tileColor: const Color(0xFF0B0E17),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: Color(0xFF1E293B)),
-              ),
-              title: Text(
-                '${card.brand} •••• ${card.last4} (${card.cardholderName})',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-              subtitle: Text(
-                'Expires ${card.expiry} · Billing ZIP ${card.billingZip}',
-                style: const TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
-              ),
-              secondary: IconButton(
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: Color(0xFFE11D48),
-                ),
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  setState(() {
-                    _savedCards.removeWhere((c) => c.id == card.id);
-                    if (_selectedPaymentMethodId == card.id) {
-                      _selectedPaymentMethodId = 'google_play_1tap';
-                    }
-                  });
-                  _persistBillingState();
-                },
-              ),
-              onChanged: (val) {
-                if (val == null) return;
-                HapticFeedback.selectionClick();
-                setState(() => _selectedPaymentMethodId = val);
-                _persistBillingState();
-              },
-            ),
-          );
-        }),
-        const SizedBox(height: 18),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0B0E17),
-            borderRadius: BorderRadius.circular(16),
+            color: const Color(0xFF0E1320),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(color: const Color(0xFFFFD700), width: 1.6),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'ADD NEW CREDIT OR DEBIT CARD',
+                '🎟️ REDEEM VIP / PROMO CODE',
                 style: TextStyle(
                   fontFamily: 'monospace',
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w900,
                   color: Color(0xFFFFD700),
                 ),
               ),
+              const SizedBox(height: 6),
+              const Text(
+                'Enter an official studio promo or supporter code to activate VIP access, extra AI Tokens, Expansion Vaults, or 4K Watermark-Free Exports.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFFCBD5E1),
+                  height: 1.4,
+                ),
+              ),
               const SizedBox(height: 12),
               TextField(
-                controller: _nameCtrl,
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
-                  labelText: 'Cardholder Name',
-                  filled: true,
-                  fillColor: Color(0xFF07090E),
-                  border: OutlineInputBorder(),
+                controller: _promoCodeCtrl,
+                textCapitalization: TextCapitalization.characters,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _cardNumCtrl,
-                keyboardType: TextInputType.number,
-                style: const TextStyle(color: Colors.white),
-                onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  labelText: 'Card Number (XXXX XXXX XXXX XXXX)',
-                  suffixText: _detectCardBrand(_cardNumCtrl.text),
+                  labelText: 'VIP OR PROMO CODE',
+                  hintText: 'ALI-VIP30-XXXXXX',
+                  labelStyle: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11,
+                    color: Color(0xFFFFD700),
+                  ),
                   filled: true,
                   fillColor: const Color(0xFF07090E),
-                  border: const OutlineInputBorder(),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _expiryCtrl,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: const InputDecoration(
-                        labelText: 'Expiry (MM/YY)',
-                        hintText: '08/28',
-                        filled: true,
-                        fillColor: Color(0xFF07090E),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _cvcCtrl,
-                      keyboardType: TextInputType.number,
-                      obscureText: true,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: const InputDecoration(
-                        labelText: 'CVC',
-                        filled: true,
-                        fillColor: Color(0xFF07090E),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _zipCtrl,
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: const InputDecoration(
-                        labelText: 'ZIP Code',
-                        filled: true,
-                        fillColor: Color(0xFF07090E),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (_cardFormError != null) ...[
-                const SizedBox(height: 8),
+              if (_promoStatusMessage != null) ...[
+                const SizedBox(height: 10),
                 Text(
-                  _cardFormError!,
-                  style: const TextStyle(
+                  _promoStatusMessage!,
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFFE11D48),
+                    color: _promoStatusIsError
+                        ? const Color(0xFFFCA5A5)
+                        : const Color(0xFF6EE7B7),
                   ),
                 ),
               ],
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFFFD700),
-                  foregroundColor: const Color(0xFF05070B),
+                  foregroundColor: const Color(0xFF07090E),
                   padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
-                onPressed: _handleSaveNewCard,
-                icon: const Icon(Icons.credit_card_rounded),
-                label: const Text(
-                  'SAVE CARD & SET DEFAULT',
-                  style: TextStyle(
+                onPressed: _isRedeemingCode ? null : _handleInlinePromoRedeem,
+                icon: const Icon(Icons.confirmation_number_rounded, size: 18),
+                label: Text(
+                  _isRedeemingCode ? 'VERIFYING CODE...' : 'REDEEM CODE NOW',
+                  style: const TextStyle(
                     fontFamily: 'monospace',
                     fontWeight: FontWeight.w900,
                   ),
@@ -1349,216 +717,91 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
             ],
           ),
         ),
-      ],
-    );
-  }
+        const SizedBox(height: 16),
 
-  Widget _buildReceiptsAndPrivacyTab(AuthService auth) {
-    final unlocked = auth.currentProfile?.unlockedScenePacks ?? const <String>[];
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-      children: [
+        // Active Entitlements Card
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: const Color(0xFF0B0E17),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFF06B6D4), width: 1.6),
+            color: const Color(0xFF0E1320),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: badgeColor, width: 1.5),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'ACTIVE STUDIO ENTITLEMENTS',
+              Text(
+                'ACTIVE ENTITLEMENTS · $badge',
                 style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 11.5,
                   fontWeight: FontWeight.w900,
-                  color: Color(0xFF06B6D4),
+                  color: badgeColor,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Text(
-                '• AI Token Balance: ${auth.aiTokenBalance} Tokens\n'
-                '• 18+ Midnight Speakeasy VIP: ${auth.hasVipSpeakeasyPass ? "ACTIVE" : "NOT SUBSCRIBED"}\n'
+                '• AI Token Balance: ${auth.aiTokenDisplayLabel}\n'
+                '• Full Paywall Bypass: ${auth.hasFullPaywallBypass ? "ACTIVE" : "STANDARD"}\n'
+                '• 18+ Midnight Speakeasy VIP: ${auth.hasVipSpeakeasyPass ? "UNLOCKED" : "LOCKED"}\n'
                 '• Emmy & Cult Vault Pass: ${auth.hasEmmyAndCultVault ? "UNLOCKED" : "LOCKED"}\n'
                 '• Watermark-Free Creator Pro: ${auth.hasWatermarkFreePro ? "UNLOCKED" : "LOCKED"}\n'
                 '• Unlocked Pack Keys: ${unlocked.isEmpty ? "Starter Vault" : unlocked.join(", ")}',
                 style: const TextStyle(
-                  fontSize: 13,
-                  height: 1.5,
+                  fontSize: 12.5,
+                  height: 1.55,
                   color: Colors.white,
                 ),
               ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _restorePurchases,
-                  icon: const Icon(Icons.restore_rounded),
-                  label: const Text('Restore Google Play Purchases'),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF0CB6D4),
+                  side: const BorderSide(color: Color(0xFF0CB6D4)),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+                onPressed: _isRefreshing ? null : _handleRefreshEntitlements,
+                icon: const Icon(Icons.sync_rounded, size: 18),
+                label: Text(
+                  _isRefreshing ? 'SYNCING...' : 'Refresh Entitlements',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        const Text(
-          'ITEMIZED BOX OFFICE RECEIPT HISTORY',
-          style: TextStyle(
-            fontFamily: 'monospace',
-            fontSize: 11.5,
-            fontWeight: FontWeight.w900,
-            color: Color(0xFFFFD700),
+        _buildLegalFooterRow(),
+      ],
+    );
+  }
+
+  Widget _buildLegalFooterRow() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        TextButton(
+          onPressed: () => LegalDocumentsScreen.open(
+            context,
+            type: LegalDocumentType.privacyPolicy,
+          ),
+          child: const Text(
+            'Privacy Policy',
+            style: TextStyle(fontSize: 11.5, color: Color(0xFF0CB6D4)),
           ),
         ),
-        const SizedBox(height: 8),
-        if (_receipts.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0B0E17),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Text(
-              'No Box Office purchases recorded on this device yet.',
-              style: TextStyle(color: Color(0xFF94A3B8)),
-            ),
-          )
-        else
-          ..._receipts.map((r) {
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0B0E17),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF1E293B)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          r.title,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '${r.paymentMethodLabel} · ${r.purchasedAt.toLocal().toString().substring(0, 16)}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF94A3B8),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    r.priceLabel,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF10B981),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
-        const SizedBox(height: 18),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF140B12),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE11D48)),
+        const Text('·', style: TextStyle(color: Color(0xFF64748B))),
+        TextButton(
+          onPressed: () => LegalDocumentsScreen.open(
+            context,
+            type: LegalDocumentType.termsOfService,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'PRIVACY, TERMS & ACCOUNT MANAGEMENT',
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w900,
-                  color: Color(0xFFE11D48),
-                ),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  HapticFeedback.mediumImpact();
-                  await OfflineManager.instance.clearLocalCacheAndOfflineQueue();
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Cleared local scene cache & offline queues.',
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.cleaning_services_rounded, size: 18),
-                label: const Text('Clear Local Cache & Offline Queue'),
-              ),
-              const SizedBox(height: 8),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFE11D48),
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () async {
-                  final confirm = await showDialog<bool>(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      backgroundColor: const Color(0xFF0B0E17),
-                      title: const Text(
-                        'Delete Actor Profile & Account Data?',
-                        style: TextStyle(color: Colors.white),
-                      ),
-                      content: const Text(
-                        'This permanently removes your active Actor Profile and local data from this device and Supabase.',
-                        style: TextStyle(color: Color(0xFFCBD5E1)),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(ctx).pop(false),
-                          child: const Text('CANCEL'),
-                        ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFE11D48),
-                          ),
-                          onPressed: () => Navigator.of(ctx).pop(true),
-                          child: const Text('DELETE ACCOUNT'),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (confirm == true && mounted) {
-                    await AuthService.instance.deleteCurrentActorProfileAndData();
-                    if (!mounted) return;
-                    Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AuthScreen(),
-                      ),
-                      (_) => false,
-                    );
-                  }
-                },
-                icon: const Icon(Icons.delete_forever_rounded, size: 18),
-                label: const Text('Delete Actor Profile & Account Data'),
-              ),
-            ],
+          child: const Text(
+            'Terms of Service',
+            style: TextStyle(fontSize: 11.5, color: Color(0xFF0CB6D4)),
           ),
         ),
       ],

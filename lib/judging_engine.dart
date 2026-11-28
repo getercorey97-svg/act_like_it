@@ -20,6 +20,7 @@ import 'webrtc_manager.dart';
 import 'offline_manager.dart';
 import 'judging/feedback_engine.dart';
 import 'monetization/payment_dashboard_screen.dart';
+import 'monetization/paywall_placeholder_service.dart';
 import 'qa/qa_overlay.dart';
 import 'social/cutting_room_feed.dart';
 import 'ui/game_app_bar.dart';
@@ -5010,12 +5011,10 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
               ),
               onPressed: () {
                 HapticFeedback.mediumImpact();
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const PaymentDashboardScreen(
-                      highlightProductKey: 'watermark_free_pro',
-                    ),
-                  ),
+                PaywallPlaceholderService.instance.requestPlaceholderPurchase(
+                  context,
+                  productId: 'actlikeit_watermark_pro',
+                  surface: 'scorecard_watermark_export',
                 );
               },
               icon: Icon(
@@ -5029,7 +5028,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                 child: Text(
                   hasWatermarkPro
                       ? '4K WATERMARK-FREE PRO EXPORT ACTIVE'
-                      : 'REMOVE WATERMARK / UNLOCK 4K PRO EXPORT (\$2.99)',
+                      : 'REMOVE WATERMARK (PLACEHOLDER · \$2.99)',
                   style: const TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 11,

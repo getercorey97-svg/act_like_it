@@ -371,7 +371,7 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
         .clamp(0, prompts.isEmpty ? 0 : prompts.length - 1)
         .toInt();
     final activePrompt = prompts.isNotEmpty ? prompts[promptIndex] : null;
-    final isUnlocked = AuthService.instance.isGodModeActive ||
+    final isUnlocked = AuthService.instance.hasFullPaywallBypass ||
         AuthService.instance.hasAllEraBundle ||
         AuthService.instance.hasEmmyAndCultVault;
 

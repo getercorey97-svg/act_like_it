@@ -7,6 +7,7 @@ import '../auth/auth_service.dart';
 import '../auth/nda_tester_gate.dart';
 import '../auth/onboarding_flow.dart';
 import '../auth/onboarding_questionnaire.dart';
+import '../legal/legal_documents_screen.dart';
 import '../match_history_screen.dart';
 import '../monetization/payment_dashboard_screen.dart';
 import '../offline_manager.dart';
@@ -1452,18 +1453,47 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                 OutlinedButton.icon(
                   onPressed: () async {
                     HapticFeedback.mediumImpact();
-                    await AuthService.instance.topUpAiTokens(5);
+                    final msg = await AuthService.instance
+                        .refreshEntitlementsFromCloud();
                     if (!mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Restored Google Play Purchases & synced cloud entitlements!',
-                        ),
-                      ),
+                      SnackBar(content: Text(msg)),
                     );
                   },
-                  icon: const Icon(Icons.restore_rounded, size: 18),
-                  label: const Text('Restore Purchases'),
+                  icon: const Icon(Icons.sync_rounded, size: 18),
+                  label: const Text('Refresh Entitlements'),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => LegalDocumentsScreen.open(
+                          context,
+                          type: LegalDocumentType.privacyPolicy,
+                        ),
+                        icon: const Icon(Icons.privacy_tip_outlined, size: 16),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Privacy Policy'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => LegalDocumentsScreen.open(
+                          context,
+                          type: LegalDocumentType.termsOfService,
+                        ),
+                        icon: const Icon(Icons.gavel_rounded, size: 16),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Terms of Service'),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(

@@ -16,6 +16,14 @@ import 'auth_service.dart';
 /// Mandatory Closed Alpha NDA, Partnership Dossier, Dedicated Founder's Admin
 /// Login Page (`admin88` / `Cg0167853!8808`), State-of-the-Art Founder Command
 /// Center Dashboard, & Device-Bound Unique Passcode Security Gate.
+/// Optional Closed Alpha lockdown flag (default `false` for frictionless
+/// final testing & commercial release; pass `--dart-define=CLOSED_ALPHA_LOCKDOWN=true`
+/// if you ever need to re-enable the hard pre-boot NDA gate).
+const bool kClosedAlphaLockdownEnabled = bool.fromEnvironment(
+  'CLOSED_ALPHA_LOCKDOWN',
+  defaultValue: false,
+);
+
 typedef NdaTesterGate = OfficialClosedAlphaNdaGateWrapper;
 
 class OfficialClosedAlphaNdaGateWrapper extends StatefulWidget {
@@ -29,13 +37,14 @@ class OfficialClosedAlphaNdaGateWrapper extends StatefulWidget {
   static const String founderContactEmail = 'getercorey97@gmail.com';
   static const String approvalsTableName = 'nda_tester_approvals';
 
-  static bool _globalIsSessionUnlocked = true;
+  static bool _globalIsSessionUnlocked = !kClosedAlphaLockdownEnabled;
   static String preloadedDeviceFingerprint = 'DEV-ANDROID-INIT';
 
   /// Returns whether the root NDA & Tester Gate has been verified and unlocked.
-  /// Finalized production release defaults to unlocked (`true`) so users go
+  /// Finalized testing & production release defaults to unlocked (`true`) so users go
   /// directly to the Opening Cinematic and User Sign-In & Onboarding flow.
-  static bool isSessionUnlockedSync() => _globalIsSessionUnlocked;
+  static bool isSessionUnlockedSync() =>
+      !kClosedAlphaLockdownEnabled || _globalIsSessionUnlocked;
 
   /// Preloads the device fingerprint before `runApp()` so Frame 1 already has the exact state.
   static Future<void> preloadSessionFromPrefs(SharedPreferences prefs) async {
@@ -55,7 +64,7 @@ class OfficialClosedAlphaNdaGateWrapper extends StatefulWidget {
       }
       preloadedDeviceFingerprint = fp;
     } catch (_) {}
-    _globalIsSessionUnlocked = true;
+    _globalIsSessionUnlocked = !kClosedAlphaLockdownEnabled;
   }
 
   /// Preserved deep-link room code (e.g., from ?room=XXXXXX) across the gate lock.

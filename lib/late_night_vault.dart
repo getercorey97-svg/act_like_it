@@ -156,7 +156,7 @@ class LateNightVaultGateController extends ChangeNotifier {
   bool _midTakeTwistTriggered = false;
   Timer? _twistTimer;
 
-  bool get isUnlocked => _isUnlocked || AuthService.instance.isGodModeActive;
+  bool get isUnlocked => _isUnlocked || AuthService.instance.hasFullPaywallBypass;
   bool get isVerifying => _isVerifying;
   String? get errorMessage => _errorMessage;
   LateNightSpiceTier get selectedTier => _selectedTier;

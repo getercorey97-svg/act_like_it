@@ -102,7 +102,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
-    // Allow Founder Admin (admin88 / Cg0167853!8808) to sign in directly from User Sign-In
+    // 1. Founder Tech-Staff login (founder88 / admin88 verified via salted digests)
     if (!_isSignUpMode &&
         OfficialClosedAlphaNdaGateWrapper.verifyFounderAdminCredentials(
           email,
@@ -119,14 +119,10 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
         _statusMessage = null;
       });
       try {
-        await AuthService.instance.setFounderAdminStatus(true);
-        await AuthService.instance.saveOnboardingQuestionnaire(
-          username: 'Founder_Corey_Geter',
-          birthYear: 1997,
-          favoriteEras: const <String>['1970–1999', '2000–2026'],
-          actingStrengths: const <String>['Method Drama', 'Improv Comedy'],
+        await AuthService.instance.authenticateFounderAccount(
+          username: email,
+          password: password,
           avatarArchetypeId: _selectedArchetypeId,
-          castingTrack: 'founder_admin',
         );
         if (!mounted) return;
         await Navigator.of(context).pushReplacement(
@@ -142,9 +138,79 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
       return;
     }
 
+    // 2. 12 Hidden VIP Tester username/password login (no '@' -> server-side bcrypt RPC)
+    if (!_isSignUpMode && email.isNotEmpty && !email.contains('@')) {
+      if (password.length < 4) {
+        setState(() {
+          _statusMessage = 'Please enter your backstage password.';
+        });
+        return;
+      }
+      HapticFeedback.heavyImpact();
+      unawaited(
+        SoundstageAudioController.instance.playSfx(
+          SoundstageSfx.clapperSnap,
+        ),
+      );
+      setState(() {
+        _isSubmitting = true;
+        _statusMessage = null;
+      });
+      try {
+        final vipProfile =
+            await AuthService.instance.authenticateVipTesterAccount(
+          username: email,
+          password: password,
+          avatarArchetypeId: _selectedArchetypeId,
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF065F46),
+            content: Text(
+              'VIP ALL-ACCESS ACTIVE · Welcome, ${vipProfile.username}! ∞ Tokens & All Vaults Unlocked.',
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        );
+        if (!vipProfile.onboardingCompleted) {
+          await Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => OnboardingQuestionnaireScreen(
+                initialUsername: vipProfile.username,
+                initialBirthYear: vipProfile.birthYear,
+                initialArchetypeId: vipProfile.avatarArchetypeId,
+              ),
+            ),
+          );
+        } else {
+          await Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => const LivingMarqueeDashboardScreen(),
+            ),
+          );
+        }
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _statusMessage = _formatFriendlyAuthError(e);
+        });
+      } finally {
+        if (mounted) {
+          setState(() => _isSubmitting = false);
+        }
+      }
+      return;
+    }
+
     if (email.isEmpty || !email.contains('@')) {
       setState(() {
-        _statusMessage = 'Please enter a valid stage email address.';
+        _statusMessage =
+            'Please enter a valid stage email address (or tester username when signing in).';
       });
       return;
     }
@@ -737,8 +803,12 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
             keyboardType: TextInputType.emailAddress,
             style: const TextStyle(color: Colors.white),
             decoration: _inputDecoration(
-              label: 'STAGE EMAIL',
-              hint: 'actor@studio.com',
+              label: _isSignUpMode
+                  ? 'STAGE EMAIL'
+                  : 'STAGE EMAIL OR BACKSTAGE USERNAME',
+              hint: _isSignUpMode
+                  ? 'actor@studio.com'
+                  : 'actor@studio.com or username',
               icon: Icons.alternate_email_rounded,
               accent: const Color(0xFF06B6D4),
             ),
