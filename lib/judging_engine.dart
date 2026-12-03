@@ -28,9 +28,11 @@ import 'ui/match_finalization_screen.dart';
 import 'ui/opening_maestro_hero.dart';
 import 'ui/living_25d_animation_engine.dart';
 import 'ui/soundstage_audio_controller.dart';
+import 'ui/transitions.dart';
 import 'ui/tutorial_overlay.dart';
 import 'auth/auth_service.dart';
 import 'services/ai_failover_router.dart';
+import 'story/living_media_card.dart';
 import 'story/quick_play_catalog_15.dart';
 import 'story/quick_play_controller.dart';
 
@@ -2273,6 +2275,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   bool _expandedDirectorTelemetryReceipt = true;
   bool _directorMegaphoneReadingAloud = false;
   bool _hasAdvancedFromJudging = false;
+  bool _showVerdictEnvelopeStinger = true;
 
   final GlobalKey _scorecardBoundaryKey = GlobalKey();
   final TextEditingController _aiCalibrationCommentController =
@@ -2590,14 +2593,14 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                   ),
                 );
               } else {
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute(
-                    builder: (_) => LiveKitSoundstageScreen(
-                      lobbySession: updatedSession,
-                      localUserId: widget.localUserId ?? widget.performerUserId,
-                      localDisplayName: widget.localDisplayName ??
-                          widget.performerDisplayName,
-                    ),
+                BespokeTransitionEngine.navigateReplacement<void>(
+                  context: context,
+                  type: BespokeTransitionType.soundstageApertureEntry,
+                  destination: LiveKitSoundstageScreen(
+                    lobbySession: updatedSession,
+                    localUserId: widget.localUserId ?? widget.performerUserId,
+                    localDisplayName: widget.localDisplayName ??
+                        widget.performerDisplayName,
                   ),
                 );
               }
@@ -2696,8 +2699,11 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
           _handleStoryVerdictBack();
         }
       },
-      child: Scaffold(
-      backgroundColor: const Color(0xFF07090E),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Scaffold(
+            backgroundColor: const Color(0xFF07090E),
       appBar: GameAppBar(
         title: 'Tri-Modal Judging',
         activeRoomCode: widget.lobbySession.roomCode,
@@ -4270,6 +4276,16 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         ),
         ),
       ),
+      ),
+          if (_showVerdictEnvelopeStinger)
+            BespokeVideoStingerOverlay(
+              assetPath: DashboardMediaRegistry.transitionVerdictReveal,
+              onCompleted: () {
+                if (!mounted) return;
+                setState(() => _showVerdictEnvelopeStinger = false);
+              },
+            ),
+        ],
       ),
     );
   }

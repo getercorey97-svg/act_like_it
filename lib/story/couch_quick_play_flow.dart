@@ -11,6 +11,7 @@ import '../ui/lobby_models_and_realtime.dart';
 import '../ui/soundstage_audio_controller.dart';
 import '../ui/transitions.dart';
 import '../webrtc_manager.dart';
+import 'living_media_card.dart';
 import 'quick_play_catalog_15.dart';
 import 'quick_play_controller.dart';
 
@@ -793,6 +794,8 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
   bool _isMatchFinished = false;
   bool _isLaunchingTurn = false;
   bool _showStandings = false;
+  bool _showHandoffSpotlightStinger = false;
+  int _handoffStingerGeneration = 0;
   String? _lastSceneId;
   String? _lastCompletedBanner;
 
@@ -883,7 +886,7 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
       final double? returnedScore =
           await BespokeTransitionEngine.navigate<double?>(
         context: context,
-        type: BespokeTransitionType.clapperboardWipe,
+        type: BespokeTransitionType.soundstageApertureEntry,
         destination: LiveKitSoundstageScreen(
           lobbySession: session,
           localUserId: activeActor.userId,
@@ -895,8 +898,10 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
 
       if (!mounted) return;
       if (returnedScore != null) {
-        final safeScore =
-            returnedScore.isFinite ? returnedScore.clamp(0.0, 100.0).toDouble() : 0.0;
+        final safeScore = returnedScore.isFinite
+            ? returnedScore.clamp(0.0, 100.0).toDouble()
+            : 0.0;
+        bool advancedToNextActor = false;
         setState(() {
           _actors[_currentPlayerIdx] =
               _actors[_currentPlayerIdx].withAddedScore(safeScore);
@@ -905,11 +910,17 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
 
           if (_currentPlayerIdx + 1 < _actors.length) {
             _currentPlayerIdx += 1;
+            advancedToNextActor = true;
           } else if (_currentRound < widget.config.totalRounds) {
             _currentRound += 1;
             _currentPlayerIdx = 0;
+            advancedToNextActor = true;
           } else {
             _isMatchFinished = true;
+          }
+          if (advancedToNextActor) {
+            _handoffStingerGeneration += 1;
+            _showHandoffSpotlightStinger = true;
           }
         });
 
@@ -917,6 +928,11 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
           HapticFeedback.heavyImpact();
           unawaited(SoundstageAudioController.instance.playPremiereStinger());
         } else {
+          if (advancedToNextActor) {
+            unawaited(
+              SoundstageAudioController.instance.playTransitionBrassHit(),
+            );
+          }
           SoundstageAudioController.instance.enterZone(SoundstageZone.lobbyHype);
         }
       } else {
@@ -1003,10 +1019,24 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
             ),
         ],
       ),
-      body: SafeArea(
-        child: _isMatchFinished
-            ? _buildWinnerPodiumView()
-            : _buildPassThePhoneHandoffView(),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          SafeArea(
+            child: _isMatchFinished
+                ? _buildWinnerPodiumView()
+                : _buildPassThePhoneHandoffView(),
+          ),
+          if (_showHandoffSpotlightStinger)
+            BespokeVideoStingerOverlay(
+              key: ValueKey<int>(_handoffStingerGeneration),
+              assetPath: DashboardMediaRegistry.transitionCouchHandoff,
+              onCompleted: () {
+                if (!mounted) return;
+                setState(() => _showHandoffSpotlightStinger = false);
+              },
+            ),
+        ],
       ),
     );
   }

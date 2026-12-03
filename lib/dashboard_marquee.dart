@@ -131,47 +131,10 @@ const List<MarqueeTicketSpec> kSceneVaultTickets = [
   ),
 ];
 
-/// Media slot definitions for Dashboard Cards 3–7 (Cards 1 & 2 come from
-/// [StoryAssetRegistry.storyDoorCard] and [StoryAssetRegistry.quickPlayCard]).
-/// Automatically plays drop-in `.mp4` loops / `.webp` posters in
-/// `assets/dashboard/loops/` and renders the rich Midnight Premiere fallback
-/// canvas smoothly whenever an asset is not yet dropped in.
-class _DashboardCardSlots {
-  static const StoryMediaSlot multiplayer = StoryMediaSlot(
-    key: 'dashboard_multiplayer_soundstage',
-    label: 'Multiplayer Soundstage',
-    stillAssetPath: 'assets/dashboard/loops/03_multiplayer_card.webp',
-    videoAssetPath: 'assets/dashboard/loops/03_multiplayer_card.mp4',
-  );
-
-  static const StoryMediaSlot dressingRoom = StoryMediaSlot(
-    key: 'dashboard_dressing_room',
-    label: 'Dressing Room',
-    stillAssetPath: 'assets/dashboard/loops/04_dressing_room_card.webp',
-    videoAssetPath: 'assets/dashboard/loops/04_dressing_room_card.mp4',
-  );
-
-  static const StoryMediaSlot vipBoxOffice = StoryMediaSlot(
-    key: 'dashboard_vip_box_office',
-    label: 'VIP Box Office',
-    stillAssetPath: 'assets/dashboard/loops/05_vip_card.webp',
-    videoAssetPath: 'assets/dashboard/loops/05_vip_card.mp4',
-  );
-
-  static const StoryMediaSlot settings = StoryMediaSlot(
-    key: 'dashboard_settings',
-    label: 'Studio Settings',
-    stillAssetPath: 'assets/dashboard/loops/06_settings_card.webp',
-    videoAssetPath: 'assets/dashboard/loops/06_settings_card.mp4',
-  );
-
-  static const StoryMediaSlot instructions = StoryMediaSlot(
-    key: 'dashboard_instructions',
-    label: 'Instructions',
-    stillAssetPath: 'assets/dashboard/loops/07_instructions_card.webp',
-    videoAssetPath: 'assets/dashboard/loops/07_instructions_card.mp4',
-  );
-}
+/// Dashboard Cards 3–7 use [DashboardMediaRegistry] (exact committed disk
+/// paths in `assets/dashboard/loops/`, with cohesive Midnight Premiere fallback
+/// on Card 7 Instructions). Cards 1 & 2 use [StoryAssetRegistry.storyDoorCard]
+/// and [StoryAssetRegistry.quickPlayCard].
 
 /// Decluttered "Midnight Premiere & 24K Gold" Home Dashboard.
 ///
@@ -737,9 +700,9 @@ class _LivingMarqueeDashboardScreenState
         : (auth.isVipUnlimitedActive ? 'VIP PASS ACTIVE' : 'TOKEN VAULT & PASSES');
 
     final List<Widget> cards = <Widget>[
-      // Card 3: Multiplayer Soundstage
+      // Card 3: Multiplayer Soundstage (asset_466836665_1796268832265747.webp)
       _buildAnimatedDashboardCard(
-        slot: _DashboardCardSlots.multiplayer,
+        slot: DashboardMediaRegistry.multiplayerCardSlot,
         accentColor: const Color(0xFFE11342),
         icon: Icons.live_tv_rounded,
         badgeText: '6-DIGIT ROOMS · DUETS · VAULT',
@@ -753,9 +716,9 @@ class _LivingMarqueeDashboardScreenState
           destination: const MultiplayerSoundstageHubScreen(),
         ),
       ),
-      // Card 4: Dressing Room
+      // Card 4: Dressing Room (asset_522796419_1796268832597154.webp)
       _buildAnimatedDashboardCard(
-        slot: _DashboardCardSlots.dressingRoom,
+        slot: DashboardMediaRegistry.dressingRoomCardSlot,
         accentColor: const Color(0xFFF5DEB3),
         icon: Icons.face_retouching_natural_rounded,
         badgeText: 'CUSTOM CHARACTER STUDIO · COMING SOON',
@@ -769,9 +732,9 @@ class _LivingMarqueeDashboardScreenState
           destination: const ActorProfileScreen(),
         ),
       ),
-      // Card 5: VIP Box Office
+      // Card 5: VIP Box Office (asset_789614017_1796268833081220.webp)
       _buildAnimatedDashboardCard(
-        slot: _DashboardCardSlots.vipBoxOffice,
+        slot: DashboardMediaRegistry.vipBoxOfficeCardSlot,
         accentColor: const Color(0xFFFFD700),
         icon: Icons.workspace_premium_rounded,
         badgeText: vipLabel,
@@ -785,9 +748,9 @@ class _LivingMarqueeDashboardScreenState
           destination: const PaymentDashboardScreen(),
         ),
       ),
-      // Card 6: Settings
+      // Card 6: Settings (asset_143995372_1796268833420813.webp)
       _buildAnimatedDashboardCard(
-        slot: _DashboardCardSlots.settings,
+        slot: DashboardMediaRegistry.settingsCardSlot,
         accentColor: const Color(0xFF0CB6D4),
         icon: Icons.tune_rounded,
         badgeText: 'AUDIO MIXER · ${hw.shortTierBadge} HARDWARE',
@@ -801,9 +764,9 @@ class _LivingMarqueeDashboardScreenState
           destination: const StudioSettingsScreen(),
         ),
       ),
-      // Card 7: Instructions
+      // Card 7: Instructions (cohesive 60fps Midnight Premiere animated fallback)
       _buildAnimatedDashboardCard(
-        slot: _DashboardCardSlots.instructions,
+        slot: DashboardMediaRegistry.instructionsCardSlot,
         accentColor: const Color(0xFFA55577),
         icon: Icons.menu_book_rounded,
         badgeText: 'INTERACTIVE RULES MATRIX',
@@ -1170,15 +1133,14 @@ class _MultiplayerSoundstageHubScreenState
       activeScene: prompt,
       livekitRoomName: 'act_like_it_$roomCode',
     );
-    await Navigator.of(context).push(
-      StageSharedTransitionRoute(
-        page: LiveKitSoundstageScreen(
-          lobbySession: directSession,
-          localUserId: 'local-s26-actor',
-          localDisplayName:
-              AuthService.instance.currentProfile?.displayName ??
-                  'Studio Actor',
-        ),
+    await BespokeTransitionEngine.navigate<void>(
+      context: context,
+      type: BespokeTransitionType.soundstageApertureEntry,
+      destination: LiveKitSoundstageScreen(
+        lobbySession: directSession,
+        localUserId: 'local-s26-actor',
+        localDisplayName:
+            AuthService.instance.currentProfile?.displayName ?? 'Studio Actor',
       ),
     );
   }

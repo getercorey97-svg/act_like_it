@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
 import '../auth/auth_service.dart';
+import '../story/living_media_card.dart';
 import 'intro_cinematic.dart';
 import 'soundstage_audio_controller.dart';
 
@@ -57,6 +59,18 @@ enum BespokeTransitionType {
 
   /// Dashboard Card 7 (Instructions): Film-Reel Aperture Shutter.
   apertureShutter,
+
+  /// Transition 1 (`IntroCinematicScreen` -> `LoginScreen`): Premiere Red Carpet Intro Cut video.
+  introToLoginPremiere,
+
+  /// Transition 3 (Dashboard / Lobby -> `LiveKitSoundstageScreen`): Camera Aperture Soundstage Entry video.
+  soundstageApertureEntry,
+
+  /// Transition 4 (`CouchPassPlayMatchRunner` Pass-the-Phone Handoff): Spotlight Whip-Pan video.
+  couchSpotlightHandoff,
+
+  /// Transition 5 (Stage Take -> `TriModalJudgingScreen` Verdict): 24K Gold Academy Envelope Reveal video.
+  verdictEnvelopeReveal,
 }
 
 /// MODULE 3: Bespoke First-Person Transition Engine (`lib/ui/transitions.dart`).
@@ -99,14 +113,21 @@ class BespokeTransitionEngine {
     try {
       final audio = SoundstageAudioController.instance;
       switch (type) {
+        case BespokeTransitionType.introToLoginPremiere:
         case BespokeTransitionType.crimsonVelvetCurtain:
         case BespokeTransitionType.goldTicketFlip:
           HapticFeedback.heavyImpact();
           await audio.playPremiereStinger();
           break;
+        case BespokeTransitionType.verdictEnvelopeReveal:
+          HapticFeedback.heavyImpact();
+          await audio.playVerdictFanfare();
+          break;
         case BespokeTransitionType.clapperboardSnap:
         case BespokeTransitionType.clapperboardWipe:
         case BespokeTransitionType.soundstageDoorSlam:
+        case BespokeTransitionType.soundstageApertureEntry:
+        case BespokeTransitionType.couchSpotlightHandoff:
         case BespokeTransitionType.studioGatePushIn:
         case BespokeTransitionType.spotlightSweep:
         case BespokeTransitionType.velvetMirrorSlide:
@@ -126,12 +147,37 @@ class BespokeTransitionEngine {
     } catch (_) {}
   }
 
+  /// Resolves the exact committed transition `.mp4` path in `assets/videos/`
+  /// for the 5 primary cinematic video transition routes, or `null` when a route
+  /// uses the 60/120fps `CustomPainter` transition directly.
+  static String? videoAssetFor(BespokeTransitionType type) {
+    switch (type) {
+      case BespokeTransitionType.introToLoginPremiere:
+        return DashboardMediaRegistry.transitionIntroToLogin;
+      case BespokeTransitionType.crimsonVelvetCurtain:
+        return DashboardMediaRegistry.transitionLoginToDashboard;
+      case BespokeTransitionType.soundstageApertureEntry:
+      case BespokeTransitionType.soundstageDoorSlam:
+        return DashboardMediaRegistry.transitionSoundstageEntry;
+      case BespokeTransitionType.couchSpotlightHandoff:
+        return DashboardMediaRegistry.transitionCouchHandoff;
+      case BespokeTransitionType.verdictEnvelopeReveal:
+        return DashboardMediaRegistry.transitionVerdictReveal;
+      default:
+        return null;
+    }
+  }
+
   static Duration _forwardDurationFor(BespokeTransitionType type) {
     switch (type) {
       case BespokeTransitionType.silverElevatorVelvetRope:
         return const Duration(milliseconds: 1100);
       case BespokeTransitionType.crimsonVelvetCurtain:
-        return const Duration(milliseconds: 680);
+      case BespokeTransitionType.introToLoginPremiere:
+      case BespokeTransitionType.soundstageApertureEntry:
+      case BespokeTransitionType.couchSpotlightHandoff:
+      case BespokeTransitionType.verdictEnvelopeReveal:
+        return const Duration(milliseconds: 240);
       case BespokeTransitionType.studioGatePushIn:
       case BespokeTransitionType.clapperboardWipe:
       case BespokeTransitionType.spotlightSweep:
@@ -145,6 +191,29 @@ class BespokeTransitionEngine {
     }
   }
 
+  static CustomPainter _fallbackPainterFor(
+    BespokeTransitionType type,
+    double progress,
+  ) {
+    switch (type) {
+      case BespokeTransitionType.crimsonVelvetCurtain:
+      case BespokeTransitionType.velvetCurtainDraw:
+      case BespokeTransitionType.velvetMirrorSlide:
+        return _VelvetCurtainDrawTransitionPainter(progress: progress);
+      case BespokeTransitionType.soundstageApertureEntry:
+      case BespokeTransitionType.soundstageDoorSlam:
+      case BespokeTransitionType.studioGatePushIn:
+        return _SoundstageDoorSlamTransitionPainter(progress: progress);
+      case BespokeTransitionType.clapperboardSnap:
+      case BespokeTransitionType.clapperboardWipe:
+        return _ClapperboardSnapTransitionPainter(progress: progress);
+      case BespokeTransitionType.mobBossCigarSmoke:
+        return _MobBossCigarSmokeTransitionPainter(progress: progress);
+      default:
+        return _VintageFlashbulbPopTransitionPainter(progress: progress);
+    }
+  }
+
   static PageRouteBuilder<T> _buildRoute<T>({
     required BespokeTransitionType type,
     required Widget destination,
@@ -155,7 +224,31 @@ class BespokeTransitionEngine {
     final reverseDuration =
         type == BespokeTransitionType.silverElevatorVelvetRope
             ? const Duration(milliseconds: 500)
-            : const Duration(milliseconds: 320);
+            : const Duration(milliseconds: 280);
+    final String? videoAssetPath = videoAssetFor(type);
+
+    if (videoAssetPath != null) {
+      return PageRouteBuilder<T>(
+        transitionDuration: duration,
+        reverseTransitionDuration: reverseDuration,
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            _VideoTransitionRouteShell(
+          videoAssetPath: videoAssetPath,
+          fallbackPainterBuilder: (progress) =>
+              _fallbackPainterFor(type, progress),
+          child: destination,
+        ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOut,
+            ),
+            child: child,
+          );
+        },
+      );
+    }
 
     return PageRouteBuilder<T>(
       transitionDuration: duration,
@@ -241,9 +334,15 @@ class BespokeTransitionEngine {
   }) {
     HapticFeedback.heavyImpact();
     final route = PageRouteBuilder<T>(
-      transitionDuration: const Duration(milliseconds: 900),
-      reverseTransitionDuration: const Duration(milliseconds: 450),
-      pageBuilder: (context, animation, secondaryAnimation) => destination,
+      transitionDuration: const Duration(milliseconds: 560),
+      reverseTransitionDuration: const Duration(milliseconds: 360),
+      pageBuilder: (context, animation, secondaryAnimation) =>
+          _VideoTransitionRouteShell(
+        videoAssetPath: DashboardMediaRegistry.transitionIntroToLogin,
+        fallbackPainterBuilder: (progress) =>
+            _VintageFlashbulbPopTransitionPainter(progress: progress),
+        child: destination,
+      ),
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
         return AnimatedBuilder(
           animation: animation,
@@ -366,6 +465,7 @@ class _BespokeFirstPersonTransitionStage extends StatelessWidget {
           painter: _ClapperboardSnapTransitionPainter(progress: t),
         );
       case BespokeTransitionType.soundstageDoorSlam:
+      case BespokeTransitionType.soundstageApertureEntry:
       case BespokeTransitionType.studioGatePushIn:
         return CustomPaint(
           painter: _SoundstageDoorSlamTransitionPainter(progress: t),
@@ -381,6 +481,9 @@ class _BespokeFirstPersonTransitionStage extends StatelessWidget {
           painter: _VelvetCurtainDrawTransitionPainter(progress: t),
         );
       case BespokeTransitionType.vintageFlashbulbPop:
+      case BespokeTransitionType.introToLoginPremiere:
+      case BespokeTransitionType.couchSpotlightHandoff:
+      case BespokeTransitionType.verdictEnvelopeReveal:
       case BespokeTransitionType.spotlightSweep:
       case BespokeTransitionType.goldTicketFlip:
       case BespokeTransitionType.consoleIris:
@@ -1211,4 +1314,287 @@ class _SilverElevatorPortalPainter extends CustomPainter {
         oldDelegate.showVelvetRope != showVelvetRope;
   }
 }
+
+/// Route shell that mounts the destination screen underneath a one-shot
+/// [BespokeVideoStingerOverlay] so video transitions play with exact cut timing,
+/// zero black frames, automatic `CustomPainter` fallback, and immediate disposal.
+class _VideoTransitionRouteShell extends StatefulWidget {
+  final String videoAssetPath;
+  final CustomPainter Function(double progress) fallbackPainterBuilder;
+  final Widget child;
+
+  const _VideoTransitionRouteShell({
+    required this.videoAssetPath,
+    required this.fallbackPainterBuilder,
+    required this.child,
+  });
+
+  @override
+  State<_VideoTransitionRouteShell> createState() =>
+      _VideoTransitionRouteShellState();
+}
+
+class _VideoTransitionRouteShellState
+    extends State<_VideoTransitionRouteShell> {
+  bool _overlayFinished = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.child,
+        if (!_overlayFinished)
+          BespokeVideoStingerOverlay(
+            assetPath: widget.videoAssetPath,
+            fallbackPainterBuilder: widget.fallbackPainterBuilder,
+            onCompleted: () {
+              if (!mounted) return;
+              setState(() => _overlayFinished = true);
+            },
+          ),
+      ],
+    );
+  }
+}
+
+/// Reusable full-bleed muted `.mp4` stinger overlay for the 5 primary routes in
+/// `assets/videos/asset_*.mp4` (paired with real `.mp3` stingers from
+/// [SoundstageAudioController] — ZERO audio synthesizers).
+///
+/// Exact Video Cut Timing (Zero Black Tail / Zero Freeze):
+/// - Renders full-bleed `SizedBox.expand` + `FittedBox(fit: BoxFit.cover)` at `volume: 0.0`.
+/// - Pre-buffers the first frame up to `bufferTimeout` (`350ms`); if buffering exceeds
+///   `350ms` or fails, immediately falls back seamlessly to the 60/120fps `CustomPainter`.
+/// - Starts cleanly at `trimStart` (`80ms`).
+/// - Cross-fades smoothly (`180ms`) into the destination as soon as EITHER
+///   `position >= duration - 220ms` OR `elapsed >= maxPlayDuration` (`2200ms`).
+/// - Wraps in `IgnorePointer` during fade-out and disposes `VideoPlayerController`
+///   immediately after completion (zero decoder leaks on rapid navigation).
+class BespokeVideoStingerOverlay extends StatefulWidget {
+  final String assetPath;
+  final Duration trimStart;
+  final Duration trimEndMargin;
+  final Duration maxPlayDuration;
+  final Duration bufferTimeout;
+  final Duration crossFadeDuration;
+  final CustomPainter Function(double progress)? fallbackPainterBuilder;
+  final VoidCallback? onCompleted;
+
+  const BespokeVideoStingerOverlay({
+    super.key,
+    required this.assetPath,
+    this.trimStart = const Duration(milliseconds: 80),
+    this.trimEndMargin = const Duration(milliseconds: 220),
+    this.maxPlayDuration = const Duration(milliseconds: 2200),
+    this.bufferTimeout = const Duration(milliseconds: 350),
+    this.crossFadeDuration = const Duration(milliseconds: 180),
+    this.fallbackPainterBuilder,
+    this.onCompleted,
+  });
+
+  @override
+  State<BespokeVideoStingerOverlay> createState() =>
+      _VideoStingerTransitionOverlay();
+}
+
+class _VideoStingerTransitionOverlay extends State<BespokeVideoStingerOverlay>
+    with SingleTickerProviderStateMixin {
+  VideoPlayerController? _controller;
+  late final AnimationController _fallbackPainterController;
+  Timer? _maxPlayTimer;
+  Timer? _fadeCompleteTimer;
+
+  bool _isVideoReady = false;
+  bool _useFallbackPainter = false;
+  bool _isFadingOut = false;
+  bool _isDismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fallbackPainterController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && _useFallbackPainter) {
+          _beginCrossFadeOut();
+        }
+      });
+
+    unawaited(_initializeAndPlayVideo());
+  }
+
+  Future<void> _initializeAndPlayVideo() async {
+    VideoPlayerController? created;
+    try {
+      created = VideoPlayerController.asset(
+        widget.assetPath,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
+      await created.initialize().timeout(widget.bufferTimeout);
+      if (!mounted || _isFadingOut || _isDismissed) {
+        await created.dispose();
+        return;
+      }
+
+      await created.setLooping(false);
+      await created.setVolume(0.0);
+
+      final Duration dur = created.value.duration;
+      if (dur > widget.trimStart + widget.trimEndMargin) {
+        try {
+          await created.seekTo(widget.trimStart);
+        } catch (_) {}
+      }
+
+      created.addListener(_onVideoTick);
+      _controller = created;
+      await created.play();
+      if (!mounted) {
+        _disposeVideoImmediately();
+        return;
+      }
+
+      setState(() {
+        _isVideoReady = true;
+        _useFallbackPainter = false;
+      });
+
+      _maxPlayTimer = Timer(widget.maxPlayDuration, () {
+        _beginCrossFadeOut();
+      });
+    } catch (_) {
+      try {
+        await created?.dispose();
+      } catch (_) {}
+      _controller = null;
+      if (!mounted || _isDismissed) return;
+      setState(() {
+        _isVideoReady = false;
+        _useFallbackPainter = true;
+      });
+      _fallbackPainterController.forward(from: 0.0);
+    }
+  }
+
+  void _onVideoTick() {
+    final ctrl = _controller;
+    if (ctrl == null || _isFadingOut || _isDismissed) return;
+    final val = ctrl.value;
+    if (!val.isInitialized || val.duration <= Duration.zero) return;
+
+    final Duration cutThreshold = val.duration > widget.trimEndMargin
+        ? val.duration - widget.trimEndMargin
+        : val.duration;
+    if (val.position >= cutThreshold) {
+      _beginCrossFadeOut();
+    }
+  }
+
+  void _beginCrossFadeOut() {
+    if (_isFadingOut || _isDismissed) return;
+    _maxPlayTimer?.cancel();
+    _maxPlayTimer = null;
+    if (!mounted) {
+      _disposeVideoImmediately();
+      return;
+    }
+    setState(() {
+      _isFadingOut = true;
+    });
+    _fadeCompleteTimer = Timer(widget.crossFadeDuration, () {
+      _disposeVideoImmediately();
+      if (!mounted) return;
+      setState(() {
+        _isDismissed = true;
+      });
+      widget.onCompleted?.call();
+    });
+  }
+
+  void _disposeVideoImmediately() {
+    final ctrl = _controller;
+    _controller = null;
+    if (ctrl != null) {
+      ctrl.removeListener(_onVideoTick);
+      unawaited(ctrl.pause());
+      unawaited(ctrl.dispose());
+    }
+  }
+
+  @override
+  void dispose() {
+    _maxPlayTimer?.cancel();
+    _fadeCompleteTimer?.cancel();
+    _fallbackPainterController.dispose();
+    _disposeVideoImmediately();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isDismissed) return const SizedBox.shrink();
+
+    final ctrl = _controller;
+    final bool showVideo =
+        _isVideoReady && !_useFallbackPainter && ctrl != null && ctrl.value.isInitialized;
+
+    return IgnorePointer(
+      ignoring: _isFadingOut || _isDismissed,
+      child: AnimatedOpacity(
+        opacity: _isFadingOut ? 0.0 : 1.0,
+        duration: widget.crossFadeDuration,
+        curve: Curves.easeOutCubic,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Instant Midnight Premiere backdrop (zero black flash during pre-buffer)
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment.center,
+                  radius: 1.0,
+                  colors: <Color>[
+                    Color(0xFF1A0710),
+                    Color(0xFF07090E),
+                  ],
+                ),
+              ),
+            ),
+            if (showVideo)
+              SizedBox.expand(
+                child: FittedBox(
+                  fit: BoxFit.cover,
+                  clipBehavior: Clip.hardEdge,
+                  child: SizedBox(
+                    width: ctrl.value.size.width > 0
+                        ? ctrl.value.size.width
+                        : 1080,
+                    height: ctrl.value.size.height > 0
+                        ? ctrl.value.size.height
+                        : 1920,
+                    child: VideoPlayer(ctrl),
+                  ),
+                ),
+              )
+            else if (_useFallbackPainter && widget.fallbackPainterBuilder != null)
+              AnimatedBuilder(
+                animation: _fallbackPainterController,
+                builder: (context, _) {
+                  final double t = _fallbackPainterController.value
+                      .clamp(0.0, 1.0)
+                      .toDouble();
+                  return CustomPaint(
+                    painter: widget.fallbackPainterBuilder!(t),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 
