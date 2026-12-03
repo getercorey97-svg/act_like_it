@@ -1052,7 +1052,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   isVoiceCalibrated
-                                      ? 'CALIBRATED ✓ · ${vBaseline!.formattedCalibratedDate} (Floor ${vBaseline.noiseFloorDb.toStringAsFixed(0)} dB · Gain ${vBaseline.recommendedMicGain.toStringAsFixed(2)}x)'
+                                      ? 'CALIBRATED ✓ · ${vBaseline!.formattedCalibratedDate} (Floor ${vBaseline.ambientNoiseDb.toStringAsFixed(0)} dB · Gain ${vBaseline.recommendedMicGain.toStringAsFixed(2)}x)'
                                       : 'NOT CALIBRATED · Tap for 5s Mic Setup',
                                   style: TextStyle(
                                     fontFamily: 'monospace',

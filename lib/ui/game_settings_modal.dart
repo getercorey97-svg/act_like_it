@@ -2212,7 +2212,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                     title: '5-SECOND VOICE & MIC BASELINE',
                     calibrated: _voiceBaseline?.isCustomCalibrated == true,
                     statusLine: _voiceBaseline?.isCustomCalibrated == true
-                        ? 'CALIBRATED ✓ · ${_voiceBaseline!.formattedCalibratedDate} (Floor ${_voiceBaseline!.noiseFloorDb.toStringAsFixed(0)} dB · Gain ${_voiceBaseline!.recommendedMicGain.toStringAsFixed(2)}x)'
+                        ? 'CALIBRATED ✓ · ${_voiceBaseline!.formattedCalibratedDate} (Floor ${_voiceBaseline!.ambientNoiseDb.toStringAsFixed(0)} dB · Gain ${_voiceBaseline!.recommendedMicGain.toStringAsFixed(2)}x)'
                         : 'NOT CALIBRATED · Tap to calibrate mic floor & projection',
                     buttonLabel: _voiceBaseline?.isCustomCalibrated == true
                         ? 'RECALIBRATE VOICE (5s)'
