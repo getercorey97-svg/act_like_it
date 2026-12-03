@@ -126,12 +126,14 @@ class AudioProsodySampler {
 
   final List<_ProsodyTick> _ticks = <_ProsodyTick>[];
   VoiceBaseline? _voiceBaseline;
+  int _takeStartEpochMs = 0;
   int? _curveballTriggeredMs;
   double? _preCurveballBaselineDb;
   double? _curveballVocalSurgeMs;
   bool _isSampling = false;
 
   bool get isSampling => _isSampling;
+  int get sampleCount => _ticks.length;
   VoiceBaseline? get voiceBaseline => _voiceBaseline;
 
   double get _activeSpeechThresholdDb =>
@@ -146,10 +148,14 @@ class AudioProsodySampler {
     _voiceBaseline = baseline;
   }
 
-  void startTake({VoiceBaseline? voiceBaseline}) {
+  void startTake({int? startEpochMs, VoiceBaseline? voiceBaseline}) {
     if (voiceBaseline != null) {
       _voiceBaseline = voiceBaseline;
     }
+    _takeStartEpochMs =
+        (startEpochMs != null && startEpochMs > 0)
+            ? startEpochMs
+            : DateTime.now().millisecondsSinceEpoch;
     _ticks.clear();
     _curveballTriggeredMs = null;
     _preCurveballBaselineDb = null;
@@ -204,6 +210,23 @@ class AudioProsodySampler {
             (elapsedMs - _curveballTriggeredMs!).toDouble();
       }
     }
+  }
+
+  /// Convenience overload driven by live 100ms WebRTC/hardware VU polls.
+  void recordSampleDb(
+    double dbLevel, {
+    bool isHardwareSample = false,
+  }) {
+    if (!_isSampling) return;
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final int elapsedMs = _takeStartEpochMs > 0
+        ? math.max(0, nowMs - _takeStartEpochMs)
+        : (_ticks.length * 100);
+    recordSample(
+      elapsedMs: elapsedMs,
+      db: dbLevel,
+      isHardwareSample: isHardwareSample,
+    );
   }
 
   /// Computes a deterministic acoustic prosody report for the completed take.
@@ -319,5 +342,88 @@ class AudioProsodySampler {
       calibratedSpeechThresholdDb: speechThreshold,
       calibratedDynamicRatio: calibratedDynamicRatio,
     );
+  }
+
+  /// Formats millisecond offset as `MM:SS.mmm` for AI Director receipt stamps.
+  static String _formatStampMs(int ms) {
+    final safe = ms < 0 ? 0 : ms;
+    final mins = (safe ~/ 60000).toString().padLeft(2, '0');
+    final secs = ((safe % 60000) ~/ 1000).toString().padLeft(2, '0');
+    final millis = (safe % 1000).toString().padLeft(3, '0');
+    return '$mins:$secs.$millis';
+  }
+
+  /// Builds the structured 4-Channel Audio Prosody JSON payload consumed by
+  /// `TriModalJudgingEngine` and `OfflineManager`.
+  Map<String, dynamic> buildProsodySummaryJson({
+    required int takeDurationMs,
+    Map<String, dynamic>? facialTelemetrySummary,
+  }) {
+    final summary = buildSummary();
+    final int safeDurationMs = math.max(1000, takeDurationMs);
+    final double deadAirSeconds = double.parse(
+      ((1.0 - summary.activeSpeechRatio) * (safeDurationMs / 1000.0))
+          .clamp(0.0, safeDurationMs / 1000.0)
+          .toStringAsFixed(2),
+    );
+    final double postCurveballShiftDb = double.parse(
+      (summary.postCurveballAvgDb - summary.preCurveballAvgDb)
+          .toStringAsFixed(2),
+    );
+
+    // Count distinct vocal projection bursts spaced at least 600ms apart
+    final double burstThreshold =
+        math.max(_activeSpeechThresholdDb + 4.0, summary.avgDb + 4.5);
+    int vocalBurstCount = 0;
+    int lastBurstMs = -1000;
+    final List<String> peakVocalLabels = <String>[];
+    final List<_ProsodyTick> sortedByLoudness = List<_ProsodyTick>.from(_ticks)
+      ..sort((a, b) => b.db.compareTo(a.db));
+
+    for (final tick in _ticks) {
+      if (tick.db >= burstThreshold && (tick.elapsedMs - lastBurstMs) >= 600) {
+        vocalBurstCount++;
+        lastBurstMs = tick.elapsedMs;
+      }
+    }
+
+    for (final tick in sortedByLoudness) {
+      if (peakVocalLabels.length >= 3) break;
+      if (tick.db < _activeSpeechThresholdDb) break;
+      final stamp = _formatStampMs(tick.elapsedMs);
+      final label = '$stamp (${tick.db.toStringAsFixed(1)} dBFS)';
+      if (!peakVocalLabels.contains(label)) {
+        peakVocalLabels.add(label);
+      }
+    }
+
+    return <String, dynamic>{
+      ...summary.toJson(),
+      'available': _ticks.isNotEmpty,
+      'sampleCount': summary.totalSamples,
+      'takeDurationMs': safeDurationMs,
+      'meanDb': double.parse(summary.avgDb.toStringAsFixed(2)),
+      'peakDb': double.parse(summary.peakDb.toStringAsFixed(2)),
+      'activeSpeechRatio':
+          double.parse(summary.activeSpeechRatio.toStringAsFixed(3)),
+      'deadAirSeconds': deadAirSeconds,
+      'rmsDynamicRangeDb':
+          double.parse(summary.dynamicRangeDb.toStringAsFixed(2)),
+      'vocalBurstCount': vocalBurstCount,
+      'postCurveballVocalShiftDb': postCurveballShiftDb,
+      'curveballVocalSurgeMs': summary.curveballVocalSurgeMs?.round(),
+      'dramaticPauseCount': summary.dramaticPauseCount,
+      'vocalEnergyVariance':
+          double.parse(summary.vocalEnergyVariance.toStringAsFixed(2)),
+      'peakVocalLabels': peakVocalLabels,
+      'hasRealMicTelemetry': summary.hasRealMicTelemetry,
+      'voiceBaselineApplied': summary.voiceBaselineApplied,
+      'calibratedSpeechThresholdDb':
+          double.parse(summary.calibratedSpeechThresholdDb.toStringAsFixed(2)),
+      'calibratedDynamicRatio':
+          double.parse(summary.calibratedDynamicRatio.toStringAsFixed(3)),
+      if (facialTelemetrySummary != null)
+        'facialSyncPresent': facialTelemetrySummary['available'] == true,
+    };
   }
 }

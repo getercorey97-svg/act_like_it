@@ -238,6 +238,9 @@ class ActorProfileState {
   }
 
   String get displayName => username.trim().isNotEmpty ? username : 'StageStar';
+  int get aiTokens => aiTokenBalance;
+  String get avatarId => avatarArchetypeId;
+  String get stageHandle => username;
 }
 
 /// Global authentication, multi-profile switcher, and persistent profile state manager.

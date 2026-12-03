@@ -106,12 +106,6 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  @override
-  void dispose() {
-    stopAutoRefresh();
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
 
   static List<SystemServiceCheck> _buildBaselineChecks() {
     final now = DateTime.now().toUtc();
@@ -522,6 +516,8 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    stopAutoRefresh();
+    WidgetsBinding.instance.removeObserver(this);
     OfflineManager.instance.removeListener(_onOfflineManagerChanged);
     AiFailoverRouter.instance.removeListener(_onAiRouterChanged);
     super.dispose();

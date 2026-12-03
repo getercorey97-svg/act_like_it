@@ -44,7 +44,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties') }}
           restore-keys: |
             gradle-${{ runner.os }}-
 
@@ -81,8 +81,11 @@ jobs:
           ANALYZE_EXIT=$?
           set -e
 
-          echo "=== ERRORS & WARNINGS SUMMARY ==="
-          grep -E "^\s*(error|warning)\s•" analyze_output.txt || echo "Zero errors or warnings found."
+          echo "=== FATAL ANALYZER ERRORS ==="
+          grep -E "^\s*error\s+•" analyze_output.txt || echo "Zero fatal errors found."
+
+          echo "=== WARNINGS SUMMARY ==="
+          grep -E "^\s*warning\s+•" analyze_output.txt | head -n 40 || echo "Zero warnings found."
 
           if [ "$ANALYZE_EXIT" -ne 0 ]; then
             echo "::error::Static analysis found fatal compile errors (exit code $ANALYZE_EXIT)"
@@ -90,6 +93,34 @@ jobs:
             exit "$ANALYZE_EXIT"
           fi
           echo "Static Analysis Gate passed cleanly (zero fatal errors)."
+
+      - name: Upload Static Analysis Report (APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: act-like-it-analyze-apk
+          path: analyze_output.txt
+          if-no-files-found: ignore
+
+      - name: Preflight Public Runtime Config Check
+        shell: bash
+        env:
+          CFG_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          CFG_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          CFG_LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+        run: |
+          set -euo pipefail
+          MISSING=0
+          for VAR_NAME in CFG_SUPABASE_URL CFG_SUPABASE_ANON_KEY CFG_LIVEKIT_URL; do
+            if [ -z "${!VAR_NAME:-}" ]; then
+              PUBLIC_NAME="${VAR_NAME#CFG_}"
+              echo "::warning::Required public runtime config secret ${PUBLIC_NAME} is empty. App will fall back to offline/local mode until configured in GitHub Secrets."
+              MISSING=1
+            fi
+          done
+          if [ "$MISSING" -eq 0 ]; then
+            echo "Public runtime config preflight passed (all required keys present)."
+          fi
 
       - name: Build Release APK
         run: |
@@ -149,8 +180,11 @@ jobs:
           ANALYZE_EXIT=$?
           set -e
 
-          echo "=== ERRORS & WARNINGS SUMMARY ==="
-          grep -E "^\s*(error|warning)\s•" analyze_output.txt || echo "Zero errors or warnings found."
+          echo "=== FATAL ANALYZER ERRORS ==="
+          grep -E "^\s*error\s+•" analyze_output.txt || echo "Zero fatal errors found."
+
+          echo "=== WARNINGS SUMMARY ==="
+          grep -E "^\s*warning\s+•" analyze_output.txt | head -n 40 || echo "Zero warnings found."
 
           if [ "$ANALYZE_EXIT" -ne 0 ]; then
             echo "::error::Static analysis found fatal compile errors (exit code $ANALYZE_EXIT)"
@@ -158,6 +192,34 @@ jobs:
             exit "$ANALYZE_EXIT"
           fi
           echo "Static Analysis Gate passed cleanly (zero fatal errors)."
+
+      - name: Upload Static Analysis Report (Web)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: act-like-it-analyze-web
+          path: analyze_output.txt
+          if-no-files-found: ignore
+
+      - name: Preflight Public Runtime Config Check
+        shell: bash
+        env:
+          CFG_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          CFG_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          CFG_LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+        run: |
+          set -euo pipefail
+          MISSING=0
+          for VAR_NAME in CFG_SUPABASE_URL CFG_SUPABASE_ANON_KEY CFG_LIVEKIT_URL; do
+            if [ -z "${!VAR_NAME:-}" ]; then
+              PUBLIC_NAME="${VAR_NAME#CFG_}"
+              echo "::warning::Required public runtime config secret ${PUBLIC_NAME} is empty. Web build will run in offline/local fallback mode until configured in GitHub Secrets."
+              MISSING=1
+            fi
+          done
+          if [ "$MISSING" -eq 0 ]; then
+            echo "Public runtime config preflight passed (all required keys present)."
+          fi
 
       - name: Build Flutter Web (Release, No Source Maps)
         run: |

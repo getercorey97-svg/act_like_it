@@ -19,6 +19,7 @@ enum SoundstageZone {
   boxOfficeStore,
   afterHoursVault,
   lobbyHype,
+  multiplayerLobby,
   greenRoomLobby,
   liveSoundstage,
 }
@@ -42,6 +43,8 @@ enum SoundstageSfx {
   verdictFanfare,
   premiereStinger,
   transitionBrassHit,
+  callSheetStamp,
+  soundstageDoorThud,
 }
 
 /// Global studio audio controller (`lib/ui/soundstage_audio_controller.dart`).
@@ -76,6 +79,7 @@ class SoundstageAudioController extends ChangeNotifier
   static const String _prefsMusicKey = 'soundstage_music_enabled_v2';
   static const String _prefsPaparazziKey = 'soundstage_paparazzi_enabled_v2';
   static const String _prefsSfxKey = 'soundstage_sfx_enabled_v2';
+  static const String _prefsClickSfxKey = 'soundstage_click_sfx_enabled_v2';
   static const String _prefsVolumeKey = 'soundstage_master_volume_v2';
   static const String _prefsMusicVolKey = 'soundstage_music_volume_v2';
   static const String _prefsSfxVolKey = 'soundstage_sfx_volume_v2';
@@ -103,6 +107,7 @@ class SoundstageAudioController extends ChangeNotifier
   bool _musicEnabled = true;
   bool _paparazziEnabled = true;
   bool _sfxEnabled = true;
+  bool _clickSfxEnabled = true;
   double _masterVolume = 0.72;
   double _musicVolume = 0.42;
   double _sfxVolume = 0.75;
@@ -119,10 +124,15 @@ class SoundstageAudioController extends ChangeNotifier
   final math.Random _rng = math.Random();
   int _paparazziBurstCount = 0;
 
+  /// Optional visual flash callback synced to ambient paparazzi shutter bursts.
+  VoidCallback? onPaparazziFlashVisual;
+
   bool get masterEnabled => _masterEnabled;
+  bool get masterAudioEnabled => _masterEnabled;
   bool get musicEnabled => _musicEnabled;
   bool get paparazziEnabled => _paparazziEnabled;
   bool get sfxEnabled => _sfxEnabled;
+  bool get clickSfxEnabled => _clickSfxEnabled;
   double get masterVolume => _masterVolume;
   double get musicVolume => _musicVolume;
   double get sfxVolume => _sfxVolume;
@@ -148,6 +158,7 @@ class SoundstageAudioController extends ChangeNotifier
       case SoundstageZone.afterHoursVault:
         return _kLoungeThemeAsset;
       case SoundstageZone.lobbyHype:
+      case SoundstageZone.multiplayerLobby:
         return _kLobbyHypeThemeAsset;
       case SoundstageZone.greenRoomLobby:
       case SoundstageZone.liveSoundstage:
@@ -167,6 +178,7 @@ class SoundstageAudioController extends ChangeNotifier
       case SoundstageZone.afterHoursVault:
         return 0.28;
       case SoundstageZone.lobbyHype:
+      case SoundstageZone.multiplayerLobby:
         return 0.32;
       case SoundstageZone.greenRoomLobby:
       case SoundstageZone.liveSoundstage:
@@ -190,6 +202,7 @@ class SoundstageAudioController extends ChangeNotifier
       case SoundstageZone.afterHoursVault:
         return 'Midnight Speakeasy Lounge';
       case SoundstageZone.lobbyHype:
+      case SoundstageZone.multiplayerLobby:
         return 'Multiplayer Hype Lobby';
       case SoundstageZone.greenRoomLobby:
         return 'Green Room Setup (Silent)';
@@ -210,6 +223,7 @@ class SoundstageAudioController extends ChangeNotifier
       case SoundstageZone.afterHoursVault:
         return 'lounge_theme.mp3 · Velvet Jazz Loop';
       case SoundstageZone.lobbyHype:
+      case SoundstageZone.multiplayerLobby:
         return 'lobby_hype_theme.mp3 · Showtime Hype Loop';
       case SoundstageZone.greenRoomLobby:
       case SoundstageZone.liveSoundstage:
@@ -245,6 +259,7 @@ class SoundstageAudioController extends ChangeNotifier
       _musicEnabled = prefs.getBool(_prefsMusicKey) ?? true;
       _paparazziEnabled = prefs.getBool(_prefsPaparazziKey) ?? true;
       _sfxEnabled = prefs.getBool(_prefsSfxKey) ?? true;
+      _clickSfxEnabled = prefs.getBool(_prefsClickSfxKey) ?? true;
       _masterVolume =
           (prefs.getDouble(_prefsVolumeKey) ?? 0.72).clamp(0.0, 1.0).toDouble();
       _musicVolume =
@@ -476,9 +491,8 @@ class SoundstageAudioController extends ChangeNotifier
   }) async {
     await initialize();
     notifyUserGestureUnlocked();
-    if (!_masterEnabled || !_sfxEnabled) return;
     final double vol =
-        (_masterVolume * _sfxVolume * volumeMultiplier).clamp(0.0, 1.0).toDouble();
+        (_effectiveSfxVolume * volumeMultiplier).clamp(0.0, 1.0).toDouble();
     if (vol <= 0.005) return;
     try {
       await _stingerPlayer.stop();
@@ -495,12 +509,14 @@ class SoundstageAudioController extends ChangeNotifier
     String primaryAsset, {
     String? fallbackAsset,
     double volumeMultiplier = 0.72,
+    bool bypassSfxToggle = false,
   }) async {
     await initialize();
     notifyUserGestureUnlocked();
-    if (!_masterEnabled || !_sfxEnabled) return;
-    final double vol =
-        (_masterVolume * _sfxVolume * volumeMultiplier).clamp(0.0, 1.0).toDouble();
+    final double baseVol = bypassSfxToggle
+        ? (_masterEnabled ? (_masterVolume * _sfxVolume) : 0.0)
+        : _effectiveSfxVolume;
+    final double vol = (baseVol * volumeMultiplier).clamp(0.0, 1.0).toDouble();
     if (vol <= 0.005) return;
     try {
       await _sfxPlayer.stop();
@@ -529,6 +545,23 @@ class SoundstageAudioController extends ChangeNotifier
     await _playStingerAsset(_kVerdictFanfareAsset, volumeMultiplier: 0.88);
   }
 
+  /// Plays crisp bundled UI click SFX (`click_sfx.mp3` with `camclick.mp3` fallback).
+  Future<void> playClickSfx() async {
+    await initialize();
+    notifyUserGestureUnlocked();
+    if (!_masterEnabled || !_clickSfxEnabled) return;
+    await _playSfxAsset(
+      _kClickSfxAsset,
+      fallbackAsset: _kCamClickAsset,
+      volumeMultiplier: 0.52,
+      bypassSfxToggle: true,
+    );
+  }
+
+  /// Plays single DSLR shutter pop for camera/flash transitions.
+  Future<void> playShutterFlash() =>
+      playRealPaparazziCameraClickBurst(singleShot: true);
+
   Future<void> playSfx(SoundstageSfx sfx) async {
     await initialize();
     notifyUserGestureUnlocked();
@@ -551,6 +584,7 @@ class SoundstageAudioController extends ChangeNotifier
       case SoundstageSfx.velvetRopeWhoosh:
       case SoundstageSfx.curtainSwish:
       case SoundstageSfx.curveballSiren:
+      case SoundstageSfx.soundstageDoorThud:
         await playTransitionBrassHit();
         return;
       case SoundstageSfx.clapperSnap:
@@ -559,6 +593,7 @@ class SoundstageAudioController extends ChangeNotifier
       case SoundstageSfx.filmReelClick:
       case SoundstageSfx.dressingRoomVanity:
       case SoundstageSfx.selectSweep:
+      case SoundstageSfx.callSheetStamp:
         await _playSfxAsset(
           _kClickSfxAsset,
           fallbackAsset: _kCamClickAsset,
@@ -576,6 +611,10 @@ class SoundstageAudioController extends ChangeNotifier
     notifyUserGestureUnlocked();
     if (!_masterEnabled || !_paparazziEnabled) return;
     if (isSilentZone(_activeZone)) return;
+
+    try {
+      onPaparazziFlashVisual?.call();
+    } catch (_) {}
 
     final int shots = singleShot ? 1 : (2 + _rng.nextInt(3));
     for (int i = 0; i < shots; i++) {
@@ -642,7 +681,9 @@ class SoundstageAudioController extends ChangeNotifier
 
   // ---- Convenience SFX methods preserved for full backwards compatibility ----
   Future<void> playVaultLockTurnClunk() => playSfx(SoundstageSfx.vaultLockTurnClunk);
-  Future<void> playCountdownTick() => playSfx(SoundstageSfx.countdownTick);
+  Future<void> playCountdownTick({bool finalBeat = false}) => playSfx(
+        finalBeat ? SoundstageSfx.clapperSnap : SoundstageSfx.countdownTick,
+      );
   Future<void> playClapperSnap() => playSfx(SoundstageSfx.clapperSnap);
   Future<void> playClapperboardSnap() => playSfx(SoundstageSfx.clapperSnap);
   Future<void> playCurveballSiren() => playSfx(SoundstageSfx.curveballSiren);
@@ -652,6 +693,10 @@ class SoundstageAudioController extends ChangeNotifier
   Future<void> playCrowdOvation() => playSfx(SoundstageSfx.crowdOvation);
 
   // ---- Settings Controls (Master, Music, Paparazzi/Set SFX, Click SFX + Sliders) ----
+  Future<void> setMasterAudioEnabled(bool enabled) => setMasterEnabled(enabled);
+
+  Future<void> toggleMusicEnabled() => setMusicEnabled(!_musicEnabled);
+
   Future<void> setMasterEnabled(bool enabled) async {
     _masterEnabled = enabled;
     notifyListeners();
@@ -701,6 +746,15 @@ class SoundstageAudioController extends ChangeNotifier
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefsSfxKey, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setClickSfxEnabled(bool enabled) async {
+    _clickSfxEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsClickSfxKey, enabled);
     } catch (_) {}
   }
 

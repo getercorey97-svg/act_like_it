@@ -166,6 +166,11 @@ class VoiceBaselineStore {
     return null;
   }
 
+  static Future<VoiceBaseline?> loadForCurrentActor() async {
+    final key = resolveProfileKey(AuthService.instance.currentProfile);
+    return loadForProfile(key);
+  }
+
   static Future<void> saveForProfile(
     String profileKey,
     VoiceBaseline baseline,

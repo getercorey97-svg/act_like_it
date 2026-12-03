@@ -182,13 +182,6 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
     });
   }
 
-  void _triggerPaparazziFrenzy() {
-    HapticFeedback.heavyImpact();
-    _frenzyBurstController.forward(from: 0.0);
-    SoundstageAudioController.instance.playSfx(
-      SoundstageSfx.paparazziShutterFlash,
-    );
-  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -256,21 +249,6 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
     super.dispose();
   }
 
-  Future<void> _openCallSheetAndExecute(
-    VoidCallback onConfirmed, {
-    String? modeTitle,
-  }) async {
-    HapticFeedback.lightImpact();
-    final settings = await showModalBottomSheet<GameSettingsConfig>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => GameSettingsModal(modeTitle: modeTitle),
-    );
-    if (settings != null && mounted) {
-      onConfirmed();
-    }
-  }
 
   @override
   Widget build(BuildContext context) {

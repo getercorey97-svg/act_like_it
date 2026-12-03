@@ -13,6 +13,23 @@ enum HardwarePerformanceTier {
   saver,
 }
 
+/// Alias preserved for settings UI and cross-screen callers referencing
+/// [HardwareCapabilityTier].
+typedef HardwareCapabilityTier = HardwarePerformanceTier;
+
+extension HardwarePerformanceTierLabel on HardwarePerformanceTier {
+  String get label {
+    switch (this) {
+      case HardwarePerformanceTier.ultra:
+        return 'ULTRA';
+      case HardwarePerformanceTier.balanced:
+        return 'BALANCED';
+      case HardwarePerformanceTier.saver:
+        return 'SAVER';
+    }
+  }
+}
+
 /// User-selectable preference persisted across sessions.
 enum HardwareProfileOverride {
   auto,
@@ -80,6 +97,23 @@ class HardwareProfileService extends ChangeNotifier {
     }
   }
 
+  /// Convenience alias for [effectiveTier].
+  HardwareCapabilityTier get activeTier => effectiveTier;
+
+  /// Nullable manual tier override (`null` represents `AUTO`).
+  HardwareCapabilityTier? get userOverride {
+    switch (_overrideMode) {
+      case HardwareProfileOverride.ultra:
+        return HardwarePerformanceTier.ultra;
+      case HardwareProfileOverride.balanced:
+        return HardwarePerformanceTier.balanced;
+      case HardwareProfileOverride.saver:
+        return HardwarePerformanceTier.saver;
+      case HardwareProfileOverride.auto:
+        return null;
+    }
+  }
+
   String get effectiveTierLabel {
     switch (effectiveTier) {
       case HardwarePerformanceTier.ultra:
@@ -124,6 +158,9 @@ class HardwareProfileService extends ChangeNotifier {
         return '480p Saver';
     }
   }
+
+  /// Convenience alias for [cameraResolutionLabel].
+  String get cameraPresetLabel => cameraResolutionLabel;
 
   /// ML Kit / MediaPipe facial telemetry sampling interval in milliseconds.
   int get telemetryThrottleMs {
@@ -195,6 +232,21 @@ class HardwareProfileService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefsOverrideKey, mode.name);
     } catch (_) {}
+  }
+
+  /// Nullable tier override helper (`null` switches back to `AUTO`).
+  Future<void> setUserOverride(HardwareCapabilityTier? tier) {
+    if (tier == null) {
+      return setOverrideMode(HardwareProfileOverride.auto);
+    }
+    switch (tier) {
+      case HardwarePerformanceTier.ultra:
+        return setOverrideMode(HardwareProfileOverride.ultra);
+      case HardwarePerformanceTier.balanced:
+        return setOverrideMode(HardwareProfileOverride.balanced);
+      case HardwarePerformanceTier.saver:
+        return setOverrideMode(HardwareProfileOverride.saver);
+    }
   }
 
   Future<void> _loadPersistedOverride() async {

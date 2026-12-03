@@ -216,7 +216,6 @@ class _OfficialClosedAlphaNdaGateWrapperState
   static const String _prefsIssuedPasscodeRegistryKey =
       'act_like_it_nda_passcode_registry_v2';
 
-  bool _isCheckingStorage = false;
   bool _isUnlocked = true;
   String _deviceFingerprint = 'DEV-ANDROID-INIT';
 
@@ -420,7 +419,6 @@ class _OfficialClosedAlphaNdaGateWrapperState
               if (mounted) {
                 setState(() {
                   _isUnlocked = false;
-                  _isCheckingStorage = false;
                   _errorMessage =
                       '🚨 TAMPER ATTEMPT DETECTED: Cryptographic hardware seal is missing or invalid. Access permanently locked.';
                 });
@@ -438,7 +436,6 @@ class _OfficialClosedAlphaNdaGateWrapperState
               if (mounted) {
                 setState(() {
                   _isUnlocked = true;
-                  _isCheckingStorage = false;
                 });
               }
               // Non-blocking background check to verify Founder hasn't revoked access in Supabase
@@ -456,7 +453,6 @@ class _OfficialClosedAlphaNdaGateWrapperState
     if (mounted) {
       setState(() {
         _isUnlocked = true;
-        _isCheckingStorage = false;
       });
     }
   }

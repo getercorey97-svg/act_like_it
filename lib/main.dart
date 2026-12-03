@@ -181,10 +181,7 @@ class AppConfig {
       SafeBootDiagnostics.log(
         'Native SharedPreferences channel fallback (in-memory mode): $e',
       );
-      try {
-        SharedPreferences.setMockInitialValues({});
-        prefs = await SharedPreferences.getInstance();
-      } catch (_) {}
+      prefs = null;
     }
 
     if (prefs != null) {
