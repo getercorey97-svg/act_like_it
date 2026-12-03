@@ -107,7 +107,7 @@ class _Interactive3DHolographicMarqueeState
                               height: 150,
                               compact: true,
                               subtitle:
-                                  '2.5D GRAND PREMIERE SOUNDSTAGE · TAP FOR FLASH FRENZY',
+                                  'GRAND PREMIERE SOUNDSTAGE · TAP FOR FLASH FRENZY',
                               onTap: _handleMarqueeTap,
                             ),
                             if (widget.trailingControls != null)

@@ -3,12 +3,55 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/system_health_service.dart';
 
-/// Compact Midnight Premiere & 24K Gold Top System Operational Status Table.
-/// Displays a glowing Green (100%), Yellow (75%-99%), or Red (<75%) LED light
-/// plus compact `DB/RT`, `WEBRTC`, `AI`, and `CACHE` cells with `FittedBox`
-/// scaling so zero text truncates (`...`) or overflows on narrow screens.
-class SystemHealthTable extends StatelessWidget {
-  const SystemHealthTable({super.key});
+/// Minimalist Glowing System Status LED Pill for the Dashboard Top Bar.
+///
+/// - Collapsed by default: displays ONLY a pulsing circular status LED
+///   (`#00FF88` at 100%, `#FFD60A` at 75–99%, `#FF2A55` at <75%) + compact `%` badge.
+/// - Auto-refreshes every 48 seconds via [SystemHealthService].
+/// - Tapping the LED smoothly opens the collapsible telemetry drawer (`250ms` ease-out)
+///   and starts a 5-second inactivity auto-fade/collapse timer.
+/// - Tapping anywhere inside the revealed telemetry panel resets the 5s timer;
+///   tapping the LED again collapses it immediately.
+class SystemStatusLedIndicator extends StatefulWidget {
+  final bool showFullPanel;
+  final VoidCallback? onToggleExpanded;
+
+  const SystemStatusLedIndicator({
+    super.key,
+    this.showFullPanel = false,
+    this.onToggleExpanded,
+  });
+
+  @override
+  State<SystemStatusLedIndicator> createState() =>
+      _SystemStatusLedIndicatorState();
+}
+
+class _SystemStatusLedIndicatorState extends State<SystemStatusLedIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseController;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemHealthService.instance.startAutoRefresh();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  Color _ledColorForPercent(int pct) {
+    if (pct >= 100) return const Color(0xFF00FF88);
+    if (pct >= 75) return const Color(0xFFFFD60A);
+    return const Color(0xFFFF2A55);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -16,270 +59,152 @@ class SystemHealthTable extends StatelessWidget {
     return ListenableBuilder(
       listenable: health,
       builder: (context, _) {
-        final Color ledColor = health.indicatorColor;
-        final Color borderAccent = health.secondaryAccentColor;
-        final int pct = health.healthPercent;
-        final checks = health.checks;
+        final int pct = health.healthPercent.clamp(0, 100).toInt();
+        final Color ledColor = _ledColorForPercent(pct);
 
-        return GestureDetector(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            unawaited(showSystemHealthBreakdownSheet(context));
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: <Color>[
-                  Color(0xF207090E),
-                  Color(0xF215060C),
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              widget.onToggleExpanded?.call();
+            },
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 34, minWidth: 56),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xEB0B0F1A),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: widget.showFullPanel
+                      ? ledColor
+                      : ledColor.withValues(alpha: 0.65),
+                  width: widget.showFullPanel ? 1.6 : 1.2,
+                ),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: ledColor.withValues(alpha: 0.28),
+                    blurRadius: 10,
+                    spreadRadius: 0.5,
+                  ),
                 ],
               ),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: borderAccent.withValues(alpha: 0.78),
-                width: 1.4,
-              ),
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: ledColor.withValues(alpha: 0.22),
-                  blurRadius: 14,
-                  spreadRadius: 1,
-                ),
-                const BoxShadow(
-                  color: Color(0xFF05070B),
-                  offset: Offset(3, 3),
-                  blurRadius: 0,
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    _GlowingLedBeacon(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedBuilder(
+                    animation: _pulseController,
+                    builder: (context, _) {
+                      final double glow = 4.0 + (_pulseController.value * 6.0);
+                      return Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: ledColor,
+                          boxShadow: <BoxShadow>[
+                            BoxShadow(
+                              color: ledColor.withValues(alpha: 0.9),
+                              blurRadius: glow,
+                              spreadRadius: 1.2,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$pct%',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
                       color: ledColor,
-                      size: 11,
-                      isChecking: health.isChecking,
-                    ),
-                    const SizedBox(width: 8),
-                    const Flexible(
-                      flex: 3,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'SYSTEM STATUS',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.0,
-                            color: Color(0xFFF5DEB3),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ledColor.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(99),
-                        border: Border.all(
-                          color: ledColor.withValues(alpha: 0.9),
-                          width: 1.1,
-                        ),
-                      ),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          health.statusLabel,
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.7,
-                            color: ledColor,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.analytics_outlined,
-                      size: 14,
-                      color: const Color(0xFFF5DEB3).withValues(alpha: 0.8),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    for (int i = 0; i < checks.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 5),
-                      Expanded(
-                        child: _ServiceStatusCell(check: checks[i]),
-                      ),
-                    ],
-                  ],
-                ),
-                if (pct < 100) ...[
-                  const SizedBox(height: 5),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        health.statusSummary,
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                          color: ledColor.withValues(alpha: 0.92),
-                        ),
-                      ),
                     ),
                   ),
                 ],
-              ],
+              ),
             ),
           ),
         );
       },
     );
   }
-
-  static Future<void> showSystemHealthBreakdownSheet(
-    BuildContext context,
-  ) async {
-    unawaited(SystemHealthService.instance.refreshHealthChecks());
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF07090E),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: Color(0xFFF5DEB3), width: 1.8),
-      ),
-      builder: (ctx) => const _SystemHealthBreakdownSheet(),
-    );
-  }
 }
 
-class _GlowingLedBeacon extends StatelessWidget {
-  final Color color;
-  final double size;
-  final bool isChecking;
+/// Live System Status Telemetry Table & Collapsible 5-Second Auto-Fade Bar.
+///
+/// - When `compact == true` (Dashboard mode): collapsed by default (`opacity: 0.0`,
+///   zero height) until the user taps the LED light, then reveals smoothly (`250ms`
+///   ease-out) and automatically fades/collapses after 5 seconds of inactivity.
+/// - When `compact == false` (Founder Tech Dashboard / Diagnostics): renders the
+///   full subsystem breakdown table with manual refresh.
+class SystemHealthTable extends StatefulWidget {
+  final bool compact;
+  final bool initiallyExpanded;
 
-  const _GlowingLedBeacon({
-    required this.color,
-    required this.size,
-    required this.isChecking,
+  const SystemHealthTable({
+    super.key,
+    this.compact = false,
+    this.initiallyExpanded = false,
   });
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 280),
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
-        border: Border.all(
-          color: Colors.white.withValues(alpha: isChecking ? 0.9 : 0.45),
-          width: 1.0,
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: color.withValues(alpha: 0.95),
-            blurRadius: isChecking ? 16 : 11,
-            spreadRadius: isChecking ? 3.0 : 2.0,
-          ),
-        ],
-      ),
-    );
-  }
+  State<SystemHealthTable> createState() => _SystemHealthTableState();
 }
 
-class _ServiceStatusCell extends StatelessWidget {
-  final SystemServiceCheck check;
+class _SystemHealthTableState extends State<SystemHealthTable> {
+  static const Duration _kAutoCollapseDuration = Duration(seconds: 5);
 
-  const _ServiceStatusCell({required this.check});
+  bool _isExpanded = false;
+  Timer? _autoFadeTimer;
 
-  Color get _cellColor {
-    switch (check.state) {
-      case SystemServiceHealthState.healthy:
-        return const Color(0xFF00FF88);
-      case SystemServiceHealthState.degraded:
-        return const Color(0xFFFFD60A);
-      case SystemServiceHealthState.down:
-        return const Color(0xFFFF2A55);
-    }
+  @override
+  void initState() {
+    super.initState();
+    _isExpanded = !widget.compact || widget.initiallyExpanded;
+    SystemHealthService.instance.startAutoRefresh();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final color = _cellColor;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D111A),
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(
-          color: color.withValues(alpha: 0.55),
-          width: 1.0,
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: color,
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: color.withValues(alpha: 0.85),
-                  blurRadius: 6,
-                  spreadRadius: 1,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 4),
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                '${check.shortCode} ${check.score}',
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                  color: color,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  void dispose() {
+    _autoFadeTimer?.cancel();
+    _autoFadeTimer = null;
+    super.dispose();
   }
-}
 
-class _SystemHealthBreakdownSheet extends StatelessWidget {
-  const _SystemHealthBreakdownSheet();
+  void _toggleCompactPanel() {
+    if (_isExpanded) {
+      _collapseImmediately();
+    } else {
+      setState(() => _isExpanded = true);
+      _resetAutoFadeTimer();
+    }
+  }
+
+  void _resetAutoFadeTimer() {
+    if (!widget.compact) return;
+    _autoFadeTimer?.cancel();
+    _autoFadeTimer = Timer(_kAutoCollapseDuration, () {
+      if (!mounted) return;
+      setState(() => _isExpanded = false);
+    });
+  }
+
+  void _collapseImmediately() {
+    _autoFadeTimer?.cancel();
+    _autoFadeTimer = null;
+    if (!mounted) return;
+    setState(() => _isExpanded = false);
+  }
+
+  Color _ledColorForPercent(int pct) {
+    if (pct >= 100) return const Color(0xFF00FF88);
+    if (pct >= 75) return const Color(0xFFFFD60A);
+    return const Color(0xFFFF2A55);
+  }
 
   Color _colorForState(SystemServiceHealthState state) {
     switch (state) {
@@ -292,14 +217,14 @@ class _SystemHealthBreakdownSheet extends StatelessWidget {
     }
   }
 
-  String _tagForState(SystemServiceHealthState state) {
+  String _badgeForState(SystemServiceHealthState state) {
     switch (state) {
       case SystemServiceHealthState.healthy:
-        return 'ONLINE';
+        return 'OK';
       case SystemServiceHealthState.degraded:
-        return 'FALLBACK';
+        return 'WARN';
       case SystemServiceHealthState.down:
-        return 'CHECK';
+        return 'DOWN';
     }
   }
 
@@ -309,203 +234,227 @@ class _SystemHealthBreakdownSheet extends StatelessWidget {
     return ListenableBuilder(
       listenable: health,
       builder: (context, _) {
-        final ledColor = health.indicatorColor;
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    _GlowingLedBeacon(
-                      color: ledColor,
-                      size: 14,
-                      isChecking: health.isChecking,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'SYSTEM OPERATIONAL DIAGNOSTICS · ${health.statusLabel}',
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: ledColor,
+        final int pct = health.healthPercent.clamp(0, 100).toInt();
+        final Color statusColor = _ledColorForPercent(pct);
+
+        if (widget.compact) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SystemStatusLedIndicator(
+                showFullPanel: _isExpanded,
+                onToggleExpanded: _toggleCompactPanel,
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topLeft,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOut,
+                  opacity: _isExpanded ? 1.0 : 0.0,
+                  child: _isExpanded
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: GestureDetector(
+                            onTap: _resetAutoFadeTimer,
+                            child: _buildTelemetryCard(
+                              health: health,
+                              pct: pct,
+                              statusColor: statusColor,
+                              compactMode: true,
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            health.statusSummary,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFFF5DEB3),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                for (final item in health.checks) ...[
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0E131F),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: _colorForState(item.state).withValues(alpha: 0.7),
-                      ),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 3),
-                          child: _GlowingLedBeacon(
-                            color: _colorForState(item.state),
-                            size: 10,
-                            isChecking: false,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(
-                                          item.label,
-                                          style: const TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    flex: 0,
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        '${_tagForState(item.state)} · ${item.score}/${item.maxScore}',
-                                        style: TextStyle(
-                                          fontFamily: 'monospace',
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w900,
-                                          color: _colorForState(item.state),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                item.detail,
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 10.5,
-                                  color: Color(0xFFCBD5E1),
-                                  height: 1.3,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0B1019),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF1E293B)),
-                        ),
-                        child: const Text(
-                          'GREEN 100%: All Live · YELLOW 75–99%: Fallback Active · RED <75%: Check Needed',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 9.5,
-                            color: Color(0xFF94A3B8),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFF5DEB3),
-                    foregroundColor: const Color(0xFF07090E),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  onPressed: health.isChecking
-                      ? null
-                      : () async {
-                          HapticFeedback.mediumImpact();
-                          await SystemHealthService.instance
-                              .refreshHealthChecks();
-                        },
-                  icon: health.isChecking
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Color(0xFF07090E),
                           ),
                         )
-                      : const Icon(Icons.refresh_rounded, size: 18),
-                  label: Text(
-                    health.isChecking
-                        ? 'CHECKING CORE SERVICES...'
-                        : 'RE-CHECK SYSTEMS',
-                    style: const TextStyle(
+                      : const SizedBox.shrink(),
+                ),
+              ),
+            ],
+          );
+        }
+
+        return _buildTelemetryCard(
+          health: health,
+          pct: pct,
+          statusColor: statusColor,
+          compactMode: false,
+        );
+      },
+    );
+  }
+
+  Widget _buildTelemetryCard({
+    required SystemHealthService health,
+    required int pct,
+    required Color statusColor,
+    required bool compactMode,
+  }) {
+    final checks = health.checks;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xF20B0F1A),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: statusColor.withValues(alpha: 0.72),
+          width: 1.4,
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: statusColor.withValues(alpha: 0.16),
+            blurRadius: 16,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: statusColor,
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(color: statusColor, blurRadius: 8),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'STUDIO TELEMETRY · $pct% ONLINE · AUTO 48s',
+                    style: TextStyle(
                       fontFamily: 'monospace',
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w900,
-                      letterSpacing: 0.7,
+                      color: statusColor,
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _resetAutoFadeTimer();
+                  unawaited(health.refreshHealthChecks());
+                },
+                borderRadius: BorderRadius.circular(8),
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.refresh_rounded,
+                    color: Color(0xFF0CB6D4),
+                    size: 16,
+                  ),
+                ),
+              ),
+              if (compactMode)
+                InkWell(
+                  onTap: _collapseImmediately,
+                  borderRadius: BorderRadius.circular(8),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.close_rounded,
+                      color: Colors.white70,
+                      size: 16,
+                    ),
+                  ),
+                ),
+            ],
           ),
-        );
-      },
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: checks.map((item) {
+              final c = _colorForState(item.state);
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF07090E),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: c.withValues(alpha: 0.55)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: c,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '${item.shortCode}: ${_badgeForState(item.state)}',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w900,
+                        color: c,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+          if (!compactMode) ...[
+            const SizedBox(height: 10),
+            for (final item in checks)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        item.label,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFFF5DEB3),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        item.detail,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${item.score}/${item.maxScore}',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: _colorForState(item.state),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
     );
   }
 }

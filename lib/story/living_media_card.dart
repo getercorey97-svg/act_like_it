@@ -4,10 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../services/hardware_profile_service.dart';
 import '../ui/boondocks_character_rig.dart';
 import 'story_asset_registry.dart';
 
-/// Hybrid `.webp` -> `.mp4` -> 2.5D Fallback Living Media surface.
+/// Hybrid `.webp` -> `.mp4` -> Animated Fallback Living Media surface.
 ///
 /// Rendering contract:
 /// 1. Renders a rich Midnight Premiere & 24K Gold atmospheric canvas immediately (zero black frames).
@@ -55,6 +56,10 @@ class LivingMediaCard extends StatefulWidget {
 
 class _LivingMediaCardState extends State<LivingMediaCard>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  static final Set<Object> _activeLoopTokens = <Object>{};
+  final Object _loopToken = Object();
+  bool _holdsLoopSlot = false;
+
   VideoPlayerController? _controller;
   bool _videoReady = false;
   bool _videoFailed = false;
@@ -148,6 +153,20 @@ class _LivingMediaCardState extends State<LivingMediaCard>
       return;
     }
 
+    // Enforce HardwareProfileService simultaneous video loop budget for ambient looping cards.
+    // Non-looping full-screen Story Cutscenes always play without hitting the ambient loop cap.
+    if (widget.loop) {
+      final int budget =
+          HardwareProfileService.instance.maxSimultaneousVideoLoops;
+      if (!_holdsLoopSlot) {
+        if (_activeLoopTokens.length >= budget) {
+          return;
+        }
+        _activeLoopTokens.add(_loopToken);
+        _holdsLoopSlot = true;
+      }
+    }
+
     VideoPlayerController? created;
     try {
       if (assetPath != null && assetPath.isNotEmpty) {
@@ -201,15 +220,23 @@ class _LivingMediaCardState extends State<LivingMediaCard>
       } catch (_) {}
       if (kDebugMode) {
         debugPrint(
-          'LivingMediaCard fallback to .webp/2.5D for ${widget.slot.key}: $e',
+          'LivingMediaCard fallback to .webp/animated canvas for ${widget.slot.key}: $e',
         );
       }
+      _releaseLoopSlot();
       if (mounted) {
         setState(() {
           _videoReady = false;
           _videoFailed = true;
         });
       }
+    }
+  }
+
+  void _releaseLoopSlot() {
+    if (_holdsLoopSlot) {
+      _activeLoopTokens.remove(_loopToken);
+      _holdsLoopSlot = false;
     }
   }
 
@@ -226,6 +253,7 @@ class _LivingMediaCardState extends State<LivingMediaCard>
   }
 
   void _disposeController() {
+    _releaseLoopSlot();
     final ctrl = _controller;
     _controller = null;
     if (ctrl != null) {

@@ -116,6 +116,7 @@ class GameAppBar extends StatelessWidget implements PreferredSizeWidget {
     return AppBar(
       backgroundColor: const Color(0xFF07090E),
       automaticallyImplyLeading: !isRecordingCountdownActive,
+      leadingWidth: 52,
       leading: isRecordingCountdownActive
           ? const Padding(
               padding: EdgeInsets.all(14.0),
@@ -125,15 +126,20 @@ class GameAppBar extends StatelessWidget implements PreferredSizeWidget {
                 size: 18,
               ),
             )
-          : IconButton(
-              tooltip: 'Save & Back',
-              icon: const Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: Colors.white,
-                size: 18,
+          : SizedBox(
+              width: 48,
+              height: 48,
+              child: IconButton(
+                tooltip: 'Save & Back',
+                icon: const Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  color: Colors.white,
+                  size: 19,
+                ),
+                onPressed: () => _handleSafeBack(context),
               ),
-              onPressed: () => _handleSafeBack(context),
             ),
+      titleSpacing: 4,
       title: subtitle == null
           ? FittedBox(
               fit: BoxFit.scaleDown,
@@ -191,31 +197,67 @@ class GameAppBar extends StatelessWidget implements PreferredSizeWidget {
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: const Color(0xFFE11D48)),
             ),
-            child: const Text(
-              'ON AIR · LOCKED',
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFFE11D48),
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'ON AIR · LOCKED',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFE11D48),
+                ),
               ),
             ),
           )
         else ...[
-          TextButton.icon(
-            onPressed: () => _handleStartOver(context),
-            icon: const Icon(
-              Icons.restart_alt_rounded,
-              size: 16,
-              color: Color(0xFF06B6D4),
-            ),
-            label: const Text(
-              'Start Over',
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF06B6D4),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44, maxWidth: 118),
+              child: Material(
+                color: const Color(0x1A06B6D4),
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _handleStartOver(context),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0x6606B6D4),
+                        width: 1.0,
+                      ),
+                    ),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.restart_alt_rounded,
+                            size: 15,
+                            color: Color(0xFF06B6D4),
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Start Over',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF06B6D4),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

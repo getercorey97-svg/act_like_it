@@ -606,7 +606,7 @@ Future<void> showBoondocksCharacterSpotlightModal(
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          '2.5D LIVING PORTRAIT · ${archetype.roleBadge}',
+                          'LIVING STAGE PORTRAIT · ${archetype.roleBadge}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -713,7 +713,7 @@ Future<void> showBoondocksCharacterSpotlightModal(
                         SnackBar(
                           backgroundColor: const Color(0xFF0B0E17),
                           content: Text(
-                            'Equipped 2.5D Rig: ${archetype.name} (${archetype.roleBadge})',
+                            'Equipped Stage Rig: ${archetype.name} (${archetype.roleBadge})',
                             style: const TextStyle(color: Color(0xFFF5DEB3)),
                           ),
                         ),

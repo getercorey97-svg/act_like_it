@@ -253,7 +253,7 @@ class _VipGuestOnboardingFlowState extends State<VipGuestOnboardingFlow> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'Set your Stage Name, 18+ Vault clearance, and 2.5D Avatar so remote co-stars see your live persona on the Call Sheet.',
+                  'Set your Stage Name, 18+ Vault clearance, and Stage Avatar so remote co-stars see your live persona on the Call Sheet.',
                   style: TextStyle(
                     color: Colors.white70,
                     fontSize: 12,
@@ -343,7 +343,7 @@ class _VipGuestOnboardingFlowState extends State<VipGuestOnboardingFlow> {
                 ),
                 const SizedBox(height: 14),
                 const Text(
-                  'SELECT YOUR 2.5D STAGE AVATAR RIG',
+                  'SELECT YOUR STAGE AVATAR RIG',
                   style: TextStyle(
                     color: Color(0xFFFFD700),
                     fontSize: 11,
@@ -949,7 +949,7 @@ class _LocalCastRosterBottomSheetState
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'Select 2.5D Avatar:',
+                          'Select Stage Avatar:',
                           style: TextStyle(
                             color: Colors.white70,
                             fontSize: 11,

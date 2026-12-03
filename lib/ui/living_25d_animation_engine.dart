@@ -418,7 +418,7 @@ class _RedCarpetFlankShowcaseRowState extends State<RedCarpetFlankShowcaseRow>
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        '📸 2.5D RED CARPET PARALLAX FLANKS · NATIVE 4K RATIO',
+                        '📸 RED CARPET PARALLAX FLANKS · NATIVE 4K RATIO',
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 10.5,
@@ -1740,7 +1740,7 @@ class Living25DHeroCharactersTrioSection extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    '🎭 5-LAYER 2.5D LIVING HERO PORTRAITS · 60FPS NATIVE RIGS',
+                    '🎭 5-LAYER LIVING HERO PORTRAITS · 60FPS NATIVE RIGS',
                     style: GoogleFonts.chakraPetch(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w900,

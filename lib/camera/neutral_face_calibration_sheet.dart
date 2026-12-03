@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import '../platform/cross_platform_runtime.dart';
 import '../ui/soundstage_audio_controller.dart';
 import 'facial_telemetry.dart';
@@ -75,15 +76,34 @@ class _NeutralFaceCalibrationSheetState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_enableCalibrationWakelock());
+    SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
+      isLiveSoundstage: true,
+    );
     unawaited(_initializeFrontMirror());
+  }
+
+  Future<void> _enableCalibrationWakelock() async {
+    try {
+      await WakelockPlus.enable();
+    } catch (_) {}
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Ignore brief AppLifecycleState.inactive blips (notifications/gestures) so
+    // the calibration mirror does not tear down mid-scan.
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
+      try {
+        unawaited(WakelockPlus.disable());
+      } catch (_) {}
       unawaited(_teardownCamera());
+    } else if (state == AppLifecycleState.resumed && !_isComplete) {
+      unawaited(_enableCalibrationWakelock());
+      if (_cameraController == null && !_isInitializingCamera) {
+        unawaited(_initializeFrontMirror());
+      }
     }
   }
 
@@ -142,6 +162,11 @@ class _NeutralFaceCalibrationSheetState
                       : hw_cam.ImageFormatGroup.bgra8888,
             );
       await controller.initialize();
+      if (!kIsWeb) {
+        try {
+          await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
+        } catch (_) {}
+      }
       if (!mounted) {
         await controller.dispose();
         return;
@@ -310,6 +335,9 @@ class _NeutralFaceCalibrationSheetState
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    try {
+      unawaited(WakelockPlus.disable());
+    } catch (_) {}
     unawaited(_teardownCamera());
     unawaited(_telemetryEngine.dispose());
     super.dispose();
@@ -537,13 +565,29 @@ class _NeutralFaceCalibrationSheetState
                     width: 222,
                     height: 222,
                     child: cameraReady
-                        ? FittedBox(
-                            fit: BoxFit.cover,
-                            child: SizedBox(
-                              width: cam.value.previewSize?.height ?? 222,
-                              height: cam.value.previewSize?.width ?? 222,
-                              child: hw_cam.CameraPreview(cam),
-                            ),
+                        ? Builder(
+                            builder: (context) {
+                              final rawAspect = cam.value.aspectRatio;
+                              final bool isPortrait =
+                                  MediaQuery.of(context).orientation ==
+                                      Orientation.portrait;
+                              final double normalizedAspect =
+                                  (rawAspect.isFinite && rawAspect > 0)
+                                      ? (isPortrait && rawAspect > 1.0
+                                          ? (1.0 / rawAspect)
+                                          : rawAspect)
+                                      : (9.0 / 16.0);
+                              return ClipRect(
+                                child: FittedBox(
+                                  fit: BoxFit.cover,
+                                  child: SizedBox(
+                                    width: 1000.0 * normalizedAspect,
+                                    height: 1000.0,
+                                    child: hw_cam.CameraPreview(cam),
+                                  ),
+                                ),
+                              );
+                            },
                           )
                         : Container(
                             color: const Color(0xFF0E1320),

@@ -7,9 +7,16 @@ import '../auth/auth_service.dart';
 import '../ui/game_settings_modal.dart';
 import '../ui/lobby_models_and_realtime.dart';
 import '../webrtc_manager.dart';
+import 'couch_quick_play_flow.dart';
 import 'quick_play_catalog_15.dart';
 import 'story_economy_guard.dart';
 import 'story_state_manager.dart';
+
+/// Play mode inside the unified Quick Play card: Solo Instant Roll or Couch Pass & Play (2-8).
+enum QuickPlayPlayMode {
+  solo,
+  couchPassPlay,
+}
 
 /// Immutable snapshot of how many of the 15 Quick Play Parody Scenes the actor has mastered.
 class QuickPlayMasteryStats {
@@ -30,7 +37,7 @@ class QuickPlayMasteryStats {
       'EASY $easyMastered/5 · MED $mediumMastered/5 · HARD $hardMastered/5';
 }
 
-/// True 1-Tap Single-Player Quick Play Controller ("1-TAP INSTANT ROLL").
+/// True 1-Tap Single-Player & Couch Pass & Play Quick Play Controller ("1-TAP INSTANT ROLL").
 ///
 /// Rules:
 /// - Grants **2 Free Quick Plays per UTC day** tracked in `shared_preferences`
@@ -40,7 +47,7 @@ class QuickPlayMasteryStats {
 /// - Draws from the handcrafted **15-Scene Tiered Parody Catalog** (`quick_play_catalog_15.dart`)
 ///   respecting the persisted 4-pill filter (`SHUFFLE` | `EASY` | `MEDIUM` | `HARD`),
 ///   locks **100% AI Judging**, arms the 15s Curveball (plus Stone-Faced Hazard on `qp_hard_05`),
-///   and launches straight into `LiveKitSoundstageScreen` with ZERO Call Sheet menus!
+///   and supports BOTH Solo 1-Tap Roll AND Couch Pass & Play (2-8 local actors).
 class QuickPlayController {
   QuickPlayController._();
 
@@ -53,6 +60,10 @@ class QuickPlayController {
   static final math.Random _rng = math.Random();
   static bool _stateHydrated = false;
 
+  /// Reactive Solo vs. Couch Pass & Play (2-8) mode toggle for the Quick Play Dashboard card.
+  static final ValueNotifier<QuickPlayPlayMode> selectedPlayMode =
+      ValueNotifier<QuickPlayPlayMode>(QuickPlayPlayMode.solo);
+
   /// Reactive selected difficulty filter (`SHUFFLE` default) for Dashboard & Verdict strips.
   static final ValueNotifier<QuickPlayFilter> selectedFilter =
       ValueNotifier<QuickPlayFilter>(QuickPlayFilter.shuffle);
@@ -60,6 +71,11 @@ class QuickPlayController {
   /// Reactive mastery progress across Easy (5), Medium (5), and Hard (5).
   static final ValueNotifier<QuickPlayMasteryStats> masteryStats =
       ValueNotifier<QuickPlayMasteryStats>(const QuickPlayMasteryStats());
+
+  static void setSelectedPlayMode(QuickPlayPlayMode mode) {
+    HapticFeedback.selectionClick();
+    selectedPlayMode.value = mode;
+  }
 
   static String _todayQuotaKey() {
     final dateKey = StoryStateManager.todayUtcDateKey().replaceAll('-', '_');
@@ -374,6 +390,28 @@ class QuickPlayController {
         StageSharedTransitionRoute(page: destination),
       );
     }
+    return true;
+  }
+
+  /// Launches the synthesized Couch Pass & Play (2-8 local actors) Quick Play flow.
+  static Future<bool> launchCouchPassAndPlay({
+    required BuildContext context,
+    QuickPlayFilter? filterOverride,
+  }) async {
+    await ensureStateLoaded();
+    if (!context.mounted) return false;
+    final activeFilter = filterOverride ?? selectedFilter.value;
+    final CouchMatchConfig? config = await CouchPassPlaySetupSheet.show(
+      context,
+      initialFilter: activeFilter,
+    );
+    if (config == null || !context.mounted) return false;
+
+    await Navigator.of(context).push(
+      StageSharedTransitionRoute(
+        page: CouchPassPlayMatchRunner(config: config),
+      ),
+    );
     return true;
   }
 }

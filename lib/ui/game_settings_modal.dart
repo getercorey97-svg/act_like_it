@@ -1,9 +1,17 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../audio/voice_baseline.dart';
+import '../audio/voice_calibration_sheet.dart';
+import '../auth/auth_service.dart';
+import '../camera/neutral_face_baseline.dart';
+import '../camera/neutral_face_calibration_sheet.dart';
+import '../legal/legal_documents_screen.dart';
 import '../main.dart';
+import '../services/hardware_profile_service.dart';
 import 'living_25d_animation_engine.dart';
 import 'soundstage_audio_controller.dart';
 
@@ -1417,40 +1425,40 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
       );
     }
 
-    String bannerBadge = '2.5D SOUNDSTAGE TELEMETRY DECK';
+    String bannerBadge = 'SOUNDSTAGE TELEMETRY DECK';
     String bannerGraphicTitle = 'Real-Time 60fps Studio Rig';
     IconData primaryGraphicIcon = Icons.graphic_eq_rounded;
     IconData secondaryGraphicIcon = Icons.auto_awesome_rounded;
 
     if (lower.contains('stone-faced')) {
-      bannerBadge = '2.5D DEADPAN STARE VS. FLYING TOMATOES & SIREN';
+      bannerBadge = 'DEADPAN STARE VS. FLYING TOMATOES & SIREN';
       bannerGraphicTitle = 'Zero-Smirk Facial Lock (1.20x) · -15 Pt Siren';
       primaryGraphicIcon = Icons.sentiment_neutral_rounded;
       secondaryGraphicIcon = Icons.crisis_alert_rounded;
     } else if (lower.contains('3-act blockbuster')) {
-      bannerBadge = '2.5D 24K GOLDEN STATUETTE & 3-ACT FILM REEL';
+      bannerBadge = '24K GOLDEN STATUETTE & 3-ACT FILM REEL';
       bannerGraphicTitle = 'Act I Setup → Act II Twist → Act III 1.50x Climax';
       primaryGraphicIcon = Icons.emoji_events_rounded;
       secondaryGraphicIcon = Icons.movie_filter_rounded;
     } else if (lower.contains('tv / dex') || lower.contains('clean broadcast')) {
-      bannerBadge = '2.5D 3-MONITOR STUDIO CONTROL DECK';
+      bannerBadge = '3-MONITOR STUDIO CONTROL DECK';
       bannerGraphicTitle = '16:9 Widescreen HDMI / DeX / Stream-Safe Output';
       primaryGraphicIcon = Icons.desktop_windows_rounded;
       secondaryGraphicIcon = Icons.cast_connected_rounded;
     } else if (lower.contains('ai telemetrics')) {
-      bannerBadge = '2.5D GEMINI 2.5 FLASH TELEMETRY WAVEFORM';
+      bannerBadge = 'AI DIRECTOR TELEMETRY WAVEFORM';
       bannerGraphicTitle =
           'Normalized Weight: ${_actualAiWeight.toStringAsFixed(1)}% (Total 100%)';
       primaryGraphicIcon = Icons.psychology_alt_rounded;
       secondaryGraphicIcon = Icons.multitrack_audio_rounded;
     } else if (lower.contains('peer judging')) {
-      bannerBadge = '2.5D ENSEMBLE SCREENING ROOM SPOTLIGHT';
+      bannerBadge = 'ENSEMBLE SCREENING ROOM SPOTLIGHT';
       bannerGraphicTitle =
           'Normalized Weight: ${_actualPeerWeight.toStringAsFixed(1)}% (Total 100%)';
       primaryGraphicIcon = Icons.thumbs_up_down_rounded;
       secondaryGraphicIcon = Icons.groups_3_rounded;
     } else if (lower.contains('social judging')) {
-      bannerBadge = '2.5D CUTTING ROOM VIRAL REEL METER';
+      bannerBadge = 'CUTTING ROOM VIRAL REEL METER';
       bannerGraphicTitle =
           'Normalized Weight: ${_actualSocialWeight.toStringAsFixed(1)}% (Total 100%)';
       primaryGraphicIcon = Icons.local_fire_department_rounded;
@@ -2053,3 +2061,561 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
     );
   }
 }
+
+/// Full-Screen Dedicated Settings Console opened from Dashboard Card #6 (`SETTINGS`).
+///
+/// Houses:
+/// 1. ALL Studio Soundscape Audio Controls (Master, Music, Paparazzi/Set SFX, Click SFX + sliders)
+///    removed cleanly from the Main Dashboard.
+/// 2. Permanent 5-Second Neutral Face & 5-Second Voice Calibration Cards.
+/// 3. Auto-Detected Hardware Capability Profile + `AUTO | ULTRA | BALANCED | SAVER` selector.
+/// 4. Clean Broadcast / Screen-Share Mode Toggle.
+/// 5. Legal Documents & Privacy / Account Data Deletion Controls.
+class StudioSettingsScreen extends StatefulWidget {
+  const StudioSettingsScreen({super.key});
+
+  @override
+  State<StudioSettingsScreen> createState() => _StudioSettingsScreenState();
+}
+
+class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
+  NeutralFaceBaseline? _faceBaseline;
+  VoiceBaseline? _voiceBaseline;
+  bool _cleanBroadcast =
+      GameSettingsModal.latestConfig.cleanBroadcastScreenShareMode;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(HardwareProfileService.instance.ensureInitialized());
+    unawaited(_loadBaselines());
+  }
+
+  Future<void> _loadBaselines() async {
+    final profile = AuthService.instance.currentProfile;
+    final faceKey = NeutralFaceBaselineStore.resolveProfileKey(profile);
+    final voiceKey = VoiceBaselineStore.resolveProfileKey(profile);
+    final face = await NeutralFaceBaselineStore.loadForProfile(faceKey);
+    final voice = await VoiceBaselineStore.loadForProfile(voiceKey);
+    if (!mounted) return;
+    setState(() {
+      _faceBaseline = face;
+      _voiceBaseline = voice;
+    });
+  }
+
+  Future<void> _runFaceCalibration() async {
+    HapticFeedback.mediumImpact();
+    final key = NeutralFaceBaselineStore.resolveProfileKey(
+      AuthService.instance.currentProfile,
+    );
+    final result = await NeutralFaceCalibrationSheet.show(
+      context,
+      profileKey: key,
+      existingBaseline: _faceBaseline,
+    );
+    if (!mounted) return;
+    if (result != null) {
+      setState(() => _faceBaseline = result);
+    } else {
+      await _loadBaselines();
+    }
+  }
+
+  Future<void> _runVoiceCalibration() async {
+    HapticFeedback.mediumImpact();
+    final key = VoiceBaselineStore.resolveProfileKey(
+      AuthService.instance.currentProfile,
+    );
+    final result = await VoiceCalibrationSheet.show(
+      context,
+      profileKey: key,
+      existingBaseline: _voiceBaseline,
+    );
+    if (!mounted) return;
+    if (result != null) {
+      setState(() => _voiceBaseline = result);
+    } else {
+      await _loadBaselines();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final audio = SoundstageAudioController.instance;
+    final hw = HardwareProfileService.instance;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF07090E),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF07090E),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
+          onPressed: () {
+            HapticFeedback.lightImpact();
+            Navigator.of(context).pop();
+          },
+        ),
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'STUDIO SETTINGS & CALIBRATION',
+            style: GoogleFonts.bebasNeue(
+              fontSize: 24,
+              letterSpacing: 1.5,
+              color: const Color(0xFFFFD700),
+            ),
+          ),
+        ),
+      ),
+      body: SafeArea(
+        child: ListenableBuilder(
+          listenable: Listenable.merge(<Listenable>[audio, hw]),
+          builder: (context, _) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSectionHeader(
+                    icon: Icons.music_note_rounded,
+                    title: 'STUDIO SOUNDSCAPE & AUDIO MIXER',
+                    accent: const Color(0xFFFFD700),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildAudioMixerCard(audio),
+                  const SizedBox(height: 20),
+
+                  _buildSectionHeader(
+                    icon: Icons.tune_rounded,
+                    title: 'PERMANENT BIOMETRIC CALIBRATION',
+                    accent: const Color(0xFF0CB6D4),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildCalibrationStatusCard(
+                    icon: Icons.face_retouching_natural_rounded,
+                    title: '5-SECOND NEUTRAL FACE BASELINE',
+                    calibrated: _faceBaseline?.isCustomCalibrated == true,
+                    statusLine: _faceBaseline?.isCustomCalibrated == true
+                        ? 'CALIBRATED ✓ · ${_faceBaseline!.formattedCalibratedDate} (${_faceBaseline!.sampleCount} samples)'
+                        : 'NOT CALIBRATED · Tap to scan your resting expression',
+                    buttonLabel: _faceBaseline?.isCustomCalibrated == true
+                        ? 'RECALIBRATE FACE (5s)'
+                        : 'START FACE CALIBRATION (5s)',
+                    accent: const Color(0xFF10B981),
+                    onTap: _runFaceCalibration,
+                  ),
+                  const SizedBox(height: 12),
+                  _buildCalibrationStatusCard(
+                    icon: Icons.mic_rounded,
+                    title: '5-SECOND VOICE & MIC BASELINE',
+                    calibrated: _voiceBaseline?.isCustomCalibrated == true,
+                    statusLine: _voiceBaseline?.isCustomCalibrated == true
+                        ? 'CALIBRATED ✓ · ${_voiceBaseline!.formattedCalibratedDate} (Floor ${_voiceBaseline!.noiseFloorDb.toStringAsFixed(0)} dB · Gain ${_voiceBaseline!.recommendedMicGain.toStringAsFixed(2)}x)'
+                        : 'NOT CALIBRATED · Tap to calibrate mic floor & projection',
+                    buttonLabel: _voiceBaseline?.isCustomCalibrated == true
+                        ? 'RECALIBRATE VOICE (5s)'
+                        : 'START VOICE CALIBRATION (5s)',
+                    accent: const Color(0xFF0CB6D4),
+                    onTap: _runVoiceCalibration,
+                  ),
+                  const SizedBox(height: 20),
+
+                  _buildSectionHeader(
+                    icon: Icons.memory_rounded,
+                    title: 'AUTO-HARDWARE CAPABILITY PROFILE',
+                    accent: const Color(0xFFA55577),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildHardwareProfileCard(hw),
+                  const SizedBox(height: 20),
+
+                  _buildSectionHeader(
+                    icon: Icons.cast_connected_rounded,
+                    title: 'BROADCAST & PRIVACY CONTROLS',
+                    accent: const Color(0xFF10B981),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0E1320),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFF334155)),
+                    ),
+                    child: Column(
+                      children: [
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          activeColor: const Color(0xFF10B981),
+                          title: const Text(
+                            'Clean Broadcast / Screen-Share Mode',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Hides room join codes and private notices when streaming or casting on TV/DeX.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                          value: _cleanBroadcast,
+                          onChanged: (val) {
+                            HapticFeedback.selectionClick();
+                            setState(() => _cleanBroadcast = val);
+                            GameSettingsModal.latestConfig =
+                                GameSettingsModal.latestConfig.copyWith(
+                              cleanBroadcastScreenShareMode: val,
+                            );
+                          },
+                        ),
+                        const Divider(color: Color(0xFF1E293B)),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.gavel_rounded,
+                            color: Color(0xFFF5DEB3),
+                          ),
+                          title: const Text(
+                            'Privacy Policy, Terms & Data Deletion',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Review biometric data disclosures or permanently delete your account data.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                          trailing: const Icon(
+                            Icons.chevron_right_rounded,
+                            color: Color(0xFFFFD700),
+                          ),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const LegalDocumentsScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader({
+    required IconData icon,
+    required String title,
+    required Color accent,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, color: accent, size: 18),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 11.5,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.1,
+              color: accent,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAudioMixerCard(SoundstageAudioController audio) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0E1320),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0x55FFD700), width: 1.4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            activeColor: const Color(0xFFFFD700),
+            title: const Text(
+              'Master Studio Audio',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            value: audio.masterAudioEnabled,
+            onChanged: (v) => unawaited(audio.setMasterAudioEnabled(v)),
+          ),
+          Slider(
+            value: audio.masterVolume,
+            activeColor: const Color(0xFFFFD700),
+            inactiveColor: const Color(0xFF1E293B),
+            onChanged: audio.masterAudioEnabled
+                ? (v) => unawaited(audio.setMasterVolume(v))
+                : null,
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            activeColor: const Color(0xFF0CB6D4),
+            title: const Text(
+              'Background Music & Themes',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            value: audio.musicEnabled,
+            onChanged: audio.masterAudioEnabled
+                ? (v) => unawaited(audio.setMusicEnabled(v))
+                : null,
+          ),
+          Slider(
+            value: audio.musicVolume,
+            activeColor: const Color(0xFF0CB6D4),
+            inactiveColor: const Color(0xFF1E293B),
+            onChanged: (audio.masterAudioEnabled && audio.musicEnabled)
+                ? (v) => unawaited(audio.setMusicVolume(v))
+                : null,
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            activeColor: const Color(0xFFE11342),
+            title: const Text(
+              'Paparazzi, Stingers & Set SFX',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            value: audio.sfxEnabled,
+            onChanged: audio.masterAudioEnabled
+                ? (v) => unawaited(audio.setSfxEnabled(v))
+                : null,
+          ),
+          Slider(
+            value: audio.sfxVolume,
+            activeColor: const Color(0xFFE11342),
+            inactiveColor: const Color(0xFF1E293B),
+            onChanged: (audio.masterAudioEnabled && audio.sfxEnabled)
+                ? (v) => unawaited(audio.setSfxVolume(v))
+                : null,
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            activeColor: const Color(0xFFF5DEB3),
+            title: const Text(
+              'UI Button Click SFX',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            value: audio.clickSfxEnabled,
+            onChanged: audio.masterAudioEnabled
+                ? (v) => unawaited(audio.setClickSfxEnabled(v))
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCalibrationStatusCard({
+    required IconData icon,
+    required String title,
+    required bool calibrated,
+    required String statusLine,
+    required String buttonLabel,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    final borderColor = calibrated ? accent : const Color(0xFFFFD700);
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0E1320),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: borderColor, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFFF5DEB3),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      statusLine,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: borderColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: borderColor,
+              foregroundColor: const Color(0xFF07090E),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+            onPressed: onTap,
+            icon: Icon(
+              calibrated ? Icons.refresh_rounded : Icons.play_arrow_rounded,
+              size: 18,
+            ),
+            label: Text(
+              buttonLabel,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHardwareProfileCard(HardwareProfileService hw) {
+    final options = <({String label, HardwareCapabilityTier? tier})>[
+      (label: 'AUTO', tier: null),
+      (label: 'ULTRA', tier: HardwareCapabilityTier.ultra),
+      (label: 'BALANCED', tier: HardwareCapabilityTier.balanced),
+      (label: 'SAVER', tier: HardwareCapabilityTier.saver),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0E1320),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFA55577), width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'DETECTED DEVICE: ${hw.deviceModelLabel}',
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 11,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFFF5DEB3),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'ACTIVE TIER: ${hw.activeTier.label} · CAMERA: ${hw.cameraPresetLabel} · VIDEO LOOPS: ${hw.maxSimultaneousVideoLoops} · TELEMETRY: ${hw.telemetryThrottleMs}ms',
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 9.8,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF0CB6D4),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (int i = 0; i < options.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      unawaited(hw.setUserOverride(options[i].tier));
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: hw.userOverride == options[i].tier
+                            ? const Color(0x33FFD700)
+                            : const Color(0xFF07090E),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: hw.userOverride == options[i].tier
+                              ? const Color(0xFFFFD700)
+                              : const Color(0xFF334155),
+                          width: 1.4,
+                        ),
+                      ),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            options[i].label,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: hw.userOverride == options[i].tier
+                                  ? const Color(0xFFFFD700)
+                                  : Colors.white70,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+

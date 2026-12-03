@@ -1,941 +1,759 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'game_settings_modal.dart';
 
-/// The 8 distinct themed audio zones across ACT LIKE IT™.
-/// Note: `greenRoomLobby` (Setup Room) and `liveSoundstage` (Active Game Room)
-/// strictly silence background music so actors and live voice/video streams
-/// have 100% clean studio acoustics.
+/// Soundstage musical zones for ACT LIKE IT.
+///
+/// Maps every screen to a real bundled `.mp3` soundtrack in `assets/audio/`
+/// or strict silence during live recording, calibrations, and game setup.
 enum SoundstageZone {
   premiereEntrance,
   castingSignUpSet,
   redCarpetDashboard,
+  vipLounge,
   starDressingRoom,
   boxOfficeStore,
   afterHoursVault,
+  lobbyHype,
   greenRoomLobby,
   liveSoundstage,
 }
 
-/// The 8 bespoke theme-related interactive click & foley SFX.
+/// Interactive sound effects powered exclusively by bundled `.mp3` assets in `assets/audio/`.
+/// ZERO procedural synthesizers, ZERO PCM/WAV tone generators, ZERO audio editors.
 enum SoundstageSfx {
   clapperSnap,
+  velvetRopeWhoosh,
   paparazziShutterFlash,
   filmReelClick,
-  callSheetStamp,
+  vipDoorUnlock,
   dressingRoomVanity,
-  soundstageDoorThud,
   oscarTrophyChime,
-  velvetRopeHook,
+  vaultLockTurnClunk,
+  countdownTick,
+  curveballSiren,
+  selectSweep,
+  curtainSwish,
+  crowdOvation,
+  verdictFanfare,
+  premiereStinger,
+  transitionBrassHit,
 }
 
-/// Pure-Dart 16-bit PCM WAV Multi-Zone Music & Hollywood Foley Synthesizer.
-/// Synthesizes state-of-the-art polyphonic scores and authentic foley effects
-/// in memory with zero external network dependencies.
-class SoundstageWaveSynthesizer {
-  static final Map<SoundstageZone, Uint8List> _zoneMusicCache =
-      <SoundstageZone, Uint8List>{};
-  static final Map<SoundstageSfx, Uint8List> _sfxCache =
-      <SoundstageSfx, Uint8List>{};
+/// Global studio audio controller (`lib/ui/soundstage_audio_controller.dart`).
+///
+/// Plays ONLY real bundled `.mp3` tracks from `assets/audio/`:
+/// - Looping music (`_musicPlayer`):
+///   * `assets/audio/dashboard_theme.mp3` (Main Dashboard / Sign-In)
+///   * `assets/audio/lounge_theme.mp3` (Dressing Room / VIP Box Office / Speakeasy / Settings)
+///   * `assets/audio/lobby_hype_theme.mp3` (Multiplayer Lobby / Pre-Match Hype)
+/// - One-shot stingers (`_stingerPlayer`):
+///   * `assets/audio/intro_theme.mp3`
+///   * `assets/audio/premiere_stinger.mp3`
+///   * `assets/audio/verdict_fanfare.mp3`
+///   * `assets/audio/transition_brass_hit.mp3`
+/// - Set / UI SFX (`_sfxPlayer`):
+///   * `assets/audio/camclick.mp3`
+///   * optional drop-in `assets/audio/paparazzi_flash.mp3` & `assets/audio/click_sfx.mp3`
+///
+/// Features smooth 400ms fade-out -> swap -> 400ms fade-in crossfades,
+/// immediate silence on `silenceMusicForSetupOrGameRoom(isLiveSoundstage: true)`,
+/// Web/iOS Safari AudioContext unlock on first tap, and safe `try/catch` fallbacks.
+class SoundstageAudioController extends ChangeNotifier
+    with WidgetsBindingObserver {
+  SoundstageAudioController._internal() {
+    WidgetsBinding.instance.addObserver(this);
+  }
 
-  static bool isSilentGameZone(SoundstageZone zone) {
+  static final SoundstageAudioController instance =
+      SoundstageAudioController._internal();
+
+  static const String _prefsMasterKey = 'soundstage_master_enabled_v2';
+  static const String _prefsMusicKey = 'soundstage_music_enabled_v2';
+  static const String _prefsPaparazziKey = 'soundstage_paparazzi_enabled_v2';
+  static const String _prefsSfxKey = 'soundstage_sfx_enabled_v2';
+  static const String _prefsVolumeKey = 'soundstage_master_volume_v2';
+  static const String _prefsMusicVolKey = 'soundstage_music_volume_v2';
+  static const String _prefsSfxVolKey = 'soundstage_sfx_volume_v2';
+
+  static const String _kIntroThemeAsset = 'audio/intro_theme.mp3';
+  static const String _kDashboardThemeAsset = 'audio/dashboard_theme.mp3';
+  static const String _kLoungeThemeAsset = 'audio/lounge_theme.mp3';
+  static const String _kLobbyHypeThemeAsset = 'audio/lobby_hype_theme.mp3';
+  static const String _kVerdictFanfareAsset = 'audio/verdict_fanfare.mp3';
+  static const String _kPremiereStingerAsset = 'audio/premiere_stinger.mp3';
+  static const String _kTransitionBrassHitAsset = 'audio/transition_brass_hit.mp3';
+  static const String _kCamClickAsset = 'audio/camclick.mp3';
+  static const String _kPaparazziFlashAsset = 'audio/paparazzi_flash.mp3';
+  static const String _kClickSfxAsset = 'audio/click_sfx.mp3';
+
+  final AudioPlayer _musicPlayer = AudioPlayer();
+  final AudioPlayer _stingerPlayer = AudioPlayer();
+  final AudioPlayer _sfxPlayer = AudioPlayer();
+  final AudioPlayer _camClickPlayerA = AudioPlayer();
+  final AudioPlayer _camClickPlayerB = AudioPlayer();
+
+  bool _initialized = false;
+  bool _webAudioUnlocked = !kIsWeb;
+  bool _masterEnabled = true;
+  bool _musicEnabled = true;
+  bool _paparazziEnabled = true;
+  bool _sfxEnabled = true;
+  double _masterVolume = 0.72;
+  double _musicVolume = 0.42;
+  double _sfxVolume = 0.75;
+
+  SoundstageZone _activeZone = SoundstageZone.redCarpetDashboard;
+  String? _currentMusicAsset;
+  bool _musicPlaying = false;
+  bool _isCrossfading = false;
+  bool _isBackgrounded = false;
+  int _transitionToken = 0;
+
+  Timer? _paparazziTimer;
+  bool _useAlternateCamPlayer = false;
+  final math.Random _rng = math.Random();
+  int _paparazziBurstCount = 0;
+
+  bool get masterEnabled => _masterEnabled;
+  bool get musicEnabled => _musicEnabled;
+  bool get paparazziEnabled => _paparazziEnabled;
+  bool get sfxEnabled => _sfxEnabled;
+  double get masterVolume => _masterVolume;
+  double get musicVolume => _musicVolume;
+  double get sfxVolume => _sfxVolume;
+  SoundstageZone get activeZone => _activeZone;
+  bool get isMusicPlaying => _musicPlaying;
+  bool get isSilentZoneActive => isSilentZone(_activeZone);
+  int get paparazziBurstCount => _paparazziBurstCount;
+
+  static bool isSilentZone(SoundstageZone zone) {
     return zone == SoundstageZone.greenRoomLobby ||
         zone == SoundstageZone.liveSoundstage;
+  }
+
+  static String? musicAssetForZone(SoundstageZone zone) {
+    switch (zone) {
+      case SoundstageZone.premiereEntrance:
+      case SoundstageZone.castingSignUpSet:
+      case SoundstageZone.redCarpetDashboard:
+        return _kDashboardThemeAsset;
+      case SoundstageZone.vipLounge:
+      case SoundstageZone.starDressingRoom:
+      case SoundstageZone.boxOfficeStore:
+      case SoundstageZone.afterHoursVault:
+        return _kLoungeThemeAsset;
+      case SoundstageZone.lobbyHype:
+        return _kLobbyHypeThemeAsset;
+      case SoundstageZone.greenRoomLobby:
+      case SoundstageZone.liveSoundstage:
+        return null;
+    }
+  }
+
+  static double defaultGainForZone(SoundstageZone zone) {
+    switch (zone) {
+      case SoundstageZone.redCarpetDashboard:
+      case SoundstageZone.premiereEntrance:
+      case SoundstageZone.castingSignUpSet:
+        return 0.30;
+      case SoundstageZone.vipLounge:
+      case SoundstageZone.starDressingRoom:
+      case SoundstageZone.boxOfficeStore:
+      case SoundstageZone.afterHoursVault:
+        return 0.28;
+      case SoundstageZone.lobbyHype:
+        return 0.32;
+      case SoundstageZone.greenRoomLobby:
+      case SoundstageZone.liveSoundstage:
+        return 0.0;
+    }
   }
 
   static String zoneTitle(SoundstageZone zone) {
     switch (zone) {
       case SoundstageZone.premiereEntrance:
-        return 'PREMIERE GRAND ENTRANCE OVERTURE';
+        return 'Premiere Red Carpet';
       case SoundstageZone.castingSignUpSet:
-        return 'ON-SET CASTING CALL & SIGN-UP GROOVE';
+        return 'Casting Call Entrance';
       case SoundstageZone.redCarpetDashboard:
-        return 'RED CARPET ANTHEM & PAPARAZZI FRENZY';
-      case SoundstageZone.starDressingRoom:
-        return 'STAR DRESSING ROOM & VANITY LOUNGE';
+        return 'Studio Main Stage';
+      case SoundstageZone.vipLounge:
       case SoundstageZone.boxOfficeStore:
-        return 'VIP BOX OFFICE & STUDIO CONCIERGE';
+        return 'VIP Box Office Lounge';
+      case SoundstageZone.starDressingRoom:
+        return 'Star Dressing Room';
       case SoundstageZone.afterHoursVault:
-        return 'AFTER-HOURS 18+ VELVET NOIR';
+        return 'Midnight Speakeasy Lounge';
+      case SoundstageZone.lobbyHype:
+        return 'Multiplayer Hype Lobby';
       case SoundstageZone.greenRoomLobby:
-        return 'GREEN ROOM CALL SHEET (QUIET SET — NO BGM)';
+        return 'Green Room Setup (Silent)';
       case SoundstageZone.liveSoundstage:
-        return 'LIVE SOUNDSTAGE ON-AIR (QUIET SET — NO BGM)';
+        return 'Live Soundstage (Silent Mic)';
     }
   }
 
   static String zoneSubtitle(SoundstageZone zone) {
     switch (zone) {
       case SoundstageZone.premiereEntrance:
-        return 'Klieg searchlight brass swell, red carpet fanfare & clapperboard strike';
       case SoundstageZone.castingSignUpSet:
-        return 'Backstage film-set groove, call-sheet clipboard stamp & stage dimmer clicks';
       case SoundstageZone.redCarpetDashboard:
-        return 'Inspiring superstar premiere anthem + live paparazzi DSLR crowd shutters & flashbulbs';
+        return 'dashboard_theme.mp3 · Studio Brass Loop';
+      case SoundstageZone.vipLounge:
       case SoundstageZone.starDressingRoom:
-        return 'Warm neo-soul green-room Rhodes, vanity mirror bulb pings & wardrobe rack foley';
       case SoundstageZone.boxOfficeStore:
-        return 'Warm obsidian & 24K gold premiere lobby chords with velvet-rope concierge ambience';
       case SoundstageZone.afterHoursVault:
-        return 'Midnight speakeasy Rhodes, upright bass pulse & steel vault lock tumblers';
-      case SoundstageZone.greenRoomLobby:
-        return 'Background music silenced for Green Room setup, turn draw & voice check';
-      case SoundstageZone.liveSoundstage:
-        return 'Background music silenced for live acting, director cues & vocal telemetry';
-    }
-  }
-
-  /// Synthesizes a rich, seamless 8-second polyphonic loop for each themed zone.
-  static Uint8List buildZoneMusicWav(SoundstageZone zone) {
-    final cached = _zoneMusicCache[zone];
-    if (cached != null) return cached;
-
-    const int sampleRate = 22050;
-    const int durationSec = 8;
-    const int numSamples = sampleRate * durationSec;
-    final Int16List samples = Int16List(numSamples);
-    if (isSilentGameZone(zone)) {
-      final Uint8List silentWav = _encodePcm16MonoWav(samples, sampleRate);
-      _zoneMusicCache[zone] = silentWav;
-      return silentWav;
-    }
-    final math.Random rng = math.Random(zone.index + 101);
-
-    late final List<List<double>> chords;
-    late final List<double> bass;
-    late final List<double> motif;
-    late final double bpm;
-
-    switch (zone) {
-      case SoundstageZone.premiereEntrance:
-        bpm = 118.0;
-        chords = const <List<double>>[
-          <double>[261.63, 329.63, 392.00, 493.88, 587.33], // Cmaj9
-          <double>[293.66, 369.99, 440.00, 523.25, 659.25], // D13
-          <double>[349.23, 440.00, 523.25, 659.25, 783.99], // Fmaj9
-          <double>[392.00, 493.88, 587.33, 698.46, 880.00], // G13
-        ];
-        bass = const <double>[130.81, 146.83, 174.61, 196.00];
-        motif = const <double>[
-          523.25,
-          659.25,
-          783.99,
-          1046.50,
-          987.77,
-          783.99,
-          659.25,
-          783.99,
-        ];
-        break;
-
-      case SoundstageZone.castingSignUpSet:
-        bpm = 112.0;
-        chords = const <List<double>>[
-          <double>[329.63, 392.00, 493.88, 587.33], // Em7
-          <double>[220.00, 277.18, 329.63, 440.00], // A9
-          <double>[293.66, 369.99, 440.00, 523.25], // Dmaj7
-          <double>[246.94, 311.13, 369.99, 493.88], // B7sus4
-        ];
-        bass = const <double>[82.41, 110.00, 146.83, 123.47];
-        motif = const <double>[
-          659.25,
-          587.33,
-          493.88,
-          587.33,
-          659.25,
-          739.99,
-          659.25,
-          493.88,
-        ];
-        break;
-
-      case SoundstageZone.redCarpetDashboard:
-        bpm = 124.0;
-        chords = const <List<double>>[
-          <double>[220.00, 277.18, 329.63, 415.30, 493.88], // Amaj9
-          <double>[185.00, 220.00, 277.18, 329.63, 415.30], // F#m9
-          <double>[293.66, 369.99, 440.00, 554.37, 659.25], // Dmaj9
-          <double>[329.63, 415.30, 493.88, 587.33, 739.99], // E13
-        ];
-        bass = const <double>[110.00, 92.50, 146.83, 164.81];
-        motif = const <double>[
-          440.00,
-          554.37,
-          659.25,
-          880.00,
-          830.61,
-          659.25,
-          739.99,
-          880.00,
-        ];
-        break;
-
-      case SoundstageZone.starDressingRoom:
-        bpm = 96.0;
-        chords = const <List<double>>[
-          <double>[174.61, 220.00, 261.63, 329.63, 392.00], // Fmaj9
-          <double>[164.81, 196.00, 246.94, 293.66, 349.23], // Em7b5/A7
-          <double>[146.83, 174.61, 220.00, 261.63, 329.63], // Dm9
-          <double>[196.00, 233.08, 293.66, 349.23, 440.00], // Gm9/C13
-        ];
-        bass = const <double>[87.31, 82.41, 73.42, 98.00];
-        motif = const <double>[
-          523.25,
-          440.00,
-          392.00,
-          349.23,
-          440.00,
-          523.25,
-          587.33,
-          523.25,
-        ];
-        break;
-
-      case SoundstageZone.boxOfficeStore:
-        // Warm obsidian & 24K gold premiere lobby ambient progression
-        bpm = 92.0;
-        chords = const <List<double>>[
-          <double>[155.56, 196.00, 233.08, 293.66, 349.23], // Ebmaj9
-          <double>[130.81, 155.56, 196.00, 233.08, 293.66], // Cm9
-          <double>[207.65, 261.63, 311.13, 392.00, 466.16], // Abmaj9
-          <double>[233.08, 293.66, 349.23, 415.30, 523.25], // Bb13
-        ];
-        bass = const <double>[77.78, 65.41, 103.83, 116.54];
-        motif = const <double>[
-          466.16,
-          523.25,
-          587.33,
-          466.16,
-          392.00,
-          466.16,
-          523.25,
-          466.16,
-        ];
-        break;
-
-      case SoundstageZone.afterHoursVault:
+        return 'lounge_theme.mp3 · Velvet Jazz Loop';
+      case SoundstageZone.lobbyHype:
+        return 'lobby_hype_theme.mp3 · Showtime Hype Loop';
       case SoundstageZone.greenRoomLobby:
       case SoundstageZone.liveSoundstage:
-        bpm = 88.0;
-        chords = const <List<double>>[
-          <double>[261.63, 311.13, 392.00, 466.16, 587.33], // Cm11
-          <double>[207.65, 261.63, 311.13, 392.00, 466.16], // Abmaj9
-          <double>[174.61, 207.65, 261.63, 311.13, 392.00], // Fm9
-          <double>[196.00, 246.94, 293.66, 349.23, 415.30], // G7alt
-        ];
-        bass = const <double>[65.41, 103.83, 87.31, 98.00];
-        motif = const <double>[
-          523.25,
-          466.16,
-          392.00,
-          311.13,
-          349.23,
-          392.00,
-          311.13,
-          261.63,
-        ];
-        break;
+        return 'Background music silenced for clean live audio capture';
     }
-
-    final double barSec = 2.0; // 4 bars across 8 seconds
-    final double stepSec = 60.0 / bpm / 2.0; // 8th-note pulse
-
-    for (int i = 0; i < numSamples; i++) {
-      final double t = i / sampleRate;
-      final int barIdx = (t ~/ barSec) % chords.length;
-      final double barLocalT = t % barSec;
-      final int stepIdx = (t ~/ stepSec);
-      final double stepLocalT = t % stepSec;
-
-      double signal = 0.0;
-
-      // 1. Warm Polyphonic Chord Pad / Electric Piano
-      final List<double> chord = chords[barIdx];
-      final double chordEnv =
-          (1.0 - math.exp(-barLocalT * 24.0)) * math.exp(-barLocalT * 1.15);
-      for (int c = 0; c < chord.length; c++) {
-        final double freq = chord[c];
-        signal += (math.sin(2.0 * math.pi * freq * t) * 0.075 +
-                math.sin(2.0 * math.pi * (freq * 2.0) * t) * 0.022) *
-            chordEnv;
-      }
-
-      // 2. Motivating Bassline Pulse
-      final double bassFreq =
-          bass[barIdx] * ((stepIdx % 4 == 2) ? 1.5 : 1.0);
-      final double bassEnv =
-          (1.0 - math.exp(-stepLocalT * 45.0)) * math.exp(-stepLocalT * 6.5);
-      signal += (math.sin(2.0 * math.pi * bassFreq * t) * 0.22 +
-              math.sin(2.0 * math.pi * (bassFreq * 2.0) * t) * 0.08) *
-          bassEnv;
-
-      // 3. Lead Arpeggio / Inspiring Motif
-      final double leadFreq = motif[stepIdx % motif.length];
-      final double leadEnv =
-          (1.0 - math.exp(-stepLocalT * 55.0)) * math.exp(-stepLocalT * 7.5);
-      signal += (math.sin(2.0 * math.pi * leadFreq * t) * 0.12 +
-              math.sin(2.0 * math.pi * (leadFreq * 1.5) * t) * 0.035) *
-          leadEnv;
-
-      // 4. Subtle Studio Percussion / Set Rhythm
-      if (zone == SoundstageZone.redCarpetDashboard ||
-          zone == SoundstageZone.castingSignUpSet ||
-          zone == SoundstageZone.premiereEntrance) {
-        if (stepLocalT < 0.035 && stepIdx % 2 == 1) {
-          final double hatEnv = math.exp(-stepLocalT * 95.0);
-          signal += (rng.nextDouble() * 2.0 - 1.0) * 0.08 * hatEnv;
-        }
-      }
-
-      // Smooth crossfade at loop boundary
-      double loopEnv = 1.0;
-      if (t < 0.08) {
-        loopEnv = t / 0.08;
-      } else if (t > durationSec - 0.12) {
-        loopEnv = (durationSec - t) / 0.12;
-      }
-
-      final int pcm = ((signal * loopEnv).clamp(-0.88, 0.88) * 32767.0).round();
-      samples[i] = pcm.clamp(-32768, 32767);
-    }
-
-    final Uint8List wav = _encodePcm16MonoWav(samples, sampleRate);
-    _zoneMusicCache[zone] = wav;
-    return wav;
   }
 
-  /// Synthesizes bespoke Hollywood foley & prop SFX for every interaction and ambient cue.
-  static Uint8List buildSfxWav(SoundstageSfx sfx) {
-    final cached = _sfxCache[sfx];
-    if (cached != null) return cached;
-
-    const int sampleRate = 22050;
-    final math.Random rng = math.Random(sfx.index + 303);
-    late final Int16List samples;
-
-    switch (sfx) {
-      case SoundstageSfx.paparazziShutterFlash:
-        // Authentic Multi-Photographer DSLR Press Line Burst:
-        // 5 staggered camera shutters (0.00s, 0.065s, 0.14s, 0.23s, 0.31s)
-        // combining 1st-curtain release + reflex mirror slap (175-390Hz) +
-        // 2nd-curtain titanium snap (1850-3400Hz) + xenon flash discharge pop
-        const double dur = 0.68;
-        final int count = (sampleRate * dur).round();
-        samples = Int16List(count);
-        const List<double> shutterOffsets = <double>[
-          0.00,
-          0.065,
-          0.140,
-          0.230,
-          0.310,
-        ];
-        const List<double> pitchScales = <double>[
-          1.00,
-          0.94,
-          1.07,
-          0.97,
-          1.04,
-        ];
-        for (int i = 0; i < count; i++) {
-          final double t = i / sampleRate;
-          double sig = 0.0;
-
-          for (int c = 0; c < shutterOffsets.length; c++) {
-            final double offset = shutterOffsets[c];
-            final double pScale = pitchScales[c];
-            // 1st curtain + mirror up
-            if (t >= offset && t < offset + 0.028) {
-              final double dt = t - offset;
-              final double env = math.exp(-dt * 125.0);
-              final double mirrorUp =
-                  math.sin(2.0 * math.pi * (210.0 * pScale) * dt) * 0.44;
-              final double bladeRelease =
-                  math.sin(2.0 * math.pi * (1980.0 * pScale) * dt) * 0.28;
-              final double mechTransient =
-                  (rng.nextDouble() * 2.0 - 1.0) * 0.34;
-              sig += (mirrorUp + bladeRelease + mechTransient) * env;
-            }
-            // 2nd curtain + mirror return slap (+18ms later)
-            final double returnOffset = offset + 0.018;
-            if (t >= returnOffset && t < returnOffset + 0.032) {
-              final double dt = t - returnOffset;
-              final double env = math.exp(-dt * 110.0);
-              final double mirrorDown =
-                  math.sin(2.0 * math.pi * (162.0 * pScale) * dt) * 0.50;
-              final double titaniumSnap =
-                  math.sin(2.0 * math.pi * (2640.0 * pScale) * dt) * 0.24;
-              final double curtainNoise =
-                  (rng.nextDouble() * 2.0 - 1.0) * 0.28;
-              sig += (mirrorDown + titaniumSnap + curtainNoise) * env;
-            }
-          }
-
-          samples[i] = (sig.clamp(-0.88, 0.88) * 32767.0).round();
-        }
-        break;
-
-      case SoundstageSfx.clapperSnap:
-        const double dur = 0.38;
-        final int count = (sampleRate * dur).round();
-        samples = Int16List(count);
-        for (int i = 0; i < count; i++) {
-          final double t = i / sampleRate;
-          final double env = math.exp(-t * 32.0);
-          final double wood = math.sin(2.0 * math.pi * 840.0 * t) * 0.48 +
-              math.sin(2.0 * math.pi * 1490.0 * t) * 0.32 +
-              math.sin(2.0 * math.pi * 350.0 * t) * 0.25;
-          final double crack =
-              (rng.nextDouble() * 2.0 - 1.0) * math.exp(-t * 55.0) * 0.6;
-          samples[i] =
-              (((wood * env) + crack).clamp(-0.92, 0.92) * 32767.0).round();
-        }
-        break;
-
-      case SoundstageSfx.filmReelClick:
-        const double dur = 0.16;
-        final int count = (sampleRate * dur).round();
-        samples = Int16List(count);
-        for (int i = 0; i < count; i++) {
-          final double t = i / sampleRate;
-          final double env = math.exp(-t * 58.0);
-          final double sprocket =
-              math.sin(2.0 * math.pi * 1880.0 * t) * 0.55 +
-                  (rng.nextDouble() * 2.0 - 1.0) * 0.35;
-          samples[i] = ((sprocket * env).clamp(-0.9, 0.9) * 32767.0).round();
-        }
-        break;
-
-      case SoundstageSfx.callSheetStamp:
-        const double dur = 0.34;
-        final int count = (sampleRate * dur).round();
-        samples = Int16List(count);
-        for (int i = 0; i < count; i++) {
-          final double t = i / sampleRate;
-          final double thudEnv = math.exp(-t * 28.0);
-          final double thud =
-              math.sin(2.0 * math.pi * (190.0 - t * 320.0) * t) * 0.65;
-          final double paperSnap = t >= 0.025
-              ? (rng.nextDouble() * 2.0 - 1.0) *
-                  math.exp(-(t - 0.025) * 45.0) *
-                  0.45
-              : 0.0;
-          samples[i] =
-              (((thud * thudEnv) + paperSnap).clamp(-0.9, 0.9) * 32767.0)
-                  .round();
-        }
-        break;
-
-      case SoundstageSfx.dressingRoomVanity:
-        // Warm incandescent vanity bulb chime + silk wardrobe rack shimmer
-        const double dur = 0.55;
-        final int count = (sampleRate * dur).round();
-        samples = Int16List(count);
-        const List<double> bulbNotes = <double>[587.33, 880.0, 1174.66, 1479.98];
-        for (int i = 0; i < count; i++) {
-          final double t = i / sampleRate;
-          double sig = 0.0;
-          for (int n = 0; n < bulbNotes.length; n++) {
-            final double start = n * 0.06;
-            if (t >= start) {
-              final double dt = t - start;
-              final double env =
-                  (1.0 - math.exp(-dt * 60.0)) * math.exp(-dt * 8.5);
-              sig += math.sin(2.0 * math.pi * bulbNotes[n] * dt) * 0.25 * env;
-            }
-          }
-          samples[i] = (sig.clamp(-0.9, 0.9) * 32767.0).round();
-        }
-        break;
-
-      case SoundstageSfx.soundstageDoorThud:
-        const double dur = 0.52;
-        final int count = (sampleRate * dur).round();
-        samples = Int16List(count);
-        for (int i = 0; i < count; i++) {
-          final double t = i / sampleRate;
-          final double env = math.exp(-t * 14.0);
-          final double sub =
-              math.sin(2.0 * math.pi * (135.0 - t * 140.0) * t) * 0.72;
-          final double air = (rng.nextDouble() * 2.0 - 1.0) * 0.28 * env;
-          samples[i] = (((sub * env) + air).clamp(-0.9, 0.9) * 32767.0).round();
-        }
-        break;
-
-      case SoundstageSfx.oscarTrophyChime:
-        const double dur = 0.88;
-        final int count = (sampleRate * dur).round();
-        samples = Int16List(count);
-        const List<double> fanfare = <double>[
-          523.25,
-          659.25,
-          783.99,
-          987.77,
-          1174.66,
-          1567.98,
-        ];
-        for (int i = 0; i < count; i++) {
-          final double t = i / sampleRate;
-          double sig = 0.0;
-          for (int n = 0; n < fanfare.length; n++) {
-            final double start = n * 0.065;
-            if (t >= start) {
-              final double dt = t - start;
-              final double env =
-                  (1.0 - math.exp(-dt * 50.0)) * math.exp(-dt * 4.8);
-              sig += math.sin(2.0 * math.pi * fanfare[n] * dt) * 0.22 * env;
-            }
-          }
-          samples[i] = (sig.clamp(-0.9, 0.9) * 32767.0).round();
-        }
-        break;
-
-      case SoundstageSfx.velvetRopeHook:
-        const double dur = 0.18;
-        final int count = (sampleRate * dur).round();
-        samples = Int16List(count);
-        for (int i = 0; i < count; i++) {
-          final double t = i / sampleRate;
-          final double env = math.exp(-t * 42.0);
-          final double freq = 1120.0 + t * 2800.0;
-          final double sig = math.sin(2.0 * math.pi * freq * t) * 0.55 * env;
-          samples[i] = (sig.clamp(-0.9, 0.9) * 32767.0).round();
-        }
-        break;
+  double get _effectiveMusicTargetVolume {
+    if (!_masterEnabled || !_musicEnabled || isSilentZone(_activeZone)) {
+      return 0.0;
     }
-
-    final Uint8List wav = _encodePcm16MonoWav(samples, sampleRate);
-    _sfxCache[sfx] = wav;
-    return wav;
+    final double zoneBase = defaultGainForZone(_activeZone);
+    final double scaled = zoneBase * (_masterVolume / 0.72) * (_musicVolume / 0.42);
+    return scaled.clamp(0.0, 1.0).toDouble();
   }
 
-  static Uint8List _encodePcm16MonoWav(Int16List samples, int sampleRate) {
-    final int dataSize = samples.length * 2;
-    final ByteData buffer = ByteData(44 + dataSize);
-    const List<int> riff = <int>[0x52, 0x49, 0x46, 0x46]; // "RIFF"
-    const List<int> wave = <int>[0x57, 0x41, 0x56, 0x45]; // "WAVE"
-    const List<int> fmt = <int>[0x66, 0x6D, 0x74, 0x20]; // "fmt "
-    const List<int> data = <int>[0x64, 0x61, 0x74, 0x61]; // "data"
-
-    for (int i = 0; i < 4; i++) {
-      buffer.setUint8(i, riff[i]);
-      buffer.setUint8(8 + i, wave[i]);
-      buffer.setUint8(12 + i, fmt[i]);
-      buffer.setUint8(36 + i, data[i]);
-    }
-    buffer.setUint32(4, 36 + dataSize, Endian.little);
-    buffer.setUint32(16, 16, Endian.little);
-    buffer.setUint16(20, 1, Endian.little);
-    buffer.setUint16(22, 1, Endian.little);
-    buffer.setUint32(24, sampleRate, Endian.little);
-    buffer.setUint32(28, sampleRate * 2, Endian.little);
-    buffer.setUint16(32, 2, Endian.little);
-    buffer.setUint16(34, 16, Endian.little);
-    buffer.setUint32(40, dataSize, Endian.little);
-
-    for (int i = 0; i < samples.length; i++) {
-      buffer.setInt16(44 + i * 2, samples[i], Endian.little);
-    }
-    return buffer.buffer.asUint8List();
+  double get _effectiveSfxVolume {
+    if (!_masterEnabled || !_sfxEnabled) return 0.0;
+    return (_masterVolume * _sfxVolume).clamp(0.0, 1.0).toDouble();
   }
-}
 
-/// Global Multi-Zone Soundstage Audio & Foley Controller.
-/// Controls background theme music per screen, periodic Paparazzi camera shutter
-/// bursts & dressing room ambience, and unique prop click SFX with persistent
-/// user toggles accessible from the Sign-In/Sign-Up menu, Dressing Room,
-/// Red Carpet Dashboard, and Settings Modal.
-/// Strictly silences background music in the Green Room Setup (`greenRoomLobby`)
-/// and Live Soundstage (`liveSoundstage`).
-class SoundstageAudioController extends ChangeNotifier {
-  static final SoundstageAudioController instance =
-      SoundstageAudioController._internal();
+  double get _effectivePaparazziVolume {
+    if (!_masterEnabled || !_paparazziEnabled) return 0.0;
+    return (_masterVolume * _sfxVolume * 0.52).clamp(0.0, 1.0).toDouble();
+  }
 
-  SoundstageAudioController._internal();
-
-  static const String _kPrefMasterEnabled = 'ali_audio_master_enabled_v2';
-  static const String _kPrefMusicEnabled = 'ali_audio_music_enabled_v2';
-  static const String _kPrefPaparazziEnabled = 'ali_audio_paparazzi_enabled_v2';
-  static const String _kPrefSfxEnabled = 'ali_audio_sfx_enabled_v2';
-  static const String _kPrefMasterVolume = 'ali_audio_master_volume_v2';
-
-  final AudioPlayer _musicPlayer = AudioPlayer();
-  final AudioPlayer _sfxPlayer = AudioPlayer();
-  final AudioPlayer _ambiencePlayer = AudioPlayer();
-  final List<AudioPlayer> _paparazziCrowdPlayers = List<AudioPlayer>.generate(
-    3,
-    (_) => AudioPlayer(),
-  );
-
-  Timer? _ambienceLoopTimer;
-  SoundstageZone _activeZone = SoundstageZone.castingSignUpSet;
-  bool _initialized = false;
-
-  bool _masterEnabled = true;
-  bool _musicEnabled = true;
-  bool _paparazziAmbienceEnabled = true;
-  bool _interactiveSfxEnabled = true;
-  double _masterVolume = 0.65;
-
-  VoidCallback? onPaparazziFlashVisual;
-
-  SoundstageZone get activeZone => _activeZone;
-  bool get masterEnabled => _masterEnabled;
-  bool get musicEnabled => _musicEnabled;
-  bool get paparazziAmbienceEnabled => _paparazziAmbienceEnabled;
-  bool get interactiveSfxEnabled => _interactiveSfxEnabled;
-  double get masterVolume => _masterVolume;
-
-  Future<void> ensureInitialized() async {
+  Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
     try {
       final prefs = await SharedPreferences.getInstance();
-      _masterEnabled = prefs.getBool(_kPrefMasterEnabled) ?? true;
-      _musicEnabled = prefs.getBool(_kPrefMusicEnabled) ?? true;
-      _paparazziAmbienceEnabled =
-          prefs.getBool(_kPrefPaparazziEnabled) ?? true;
-      _interactiveSfxEnabled = prefs.getBool(_kPrefSfxEnabled) ?? true;
-      _masterVolume = prefs.getDouble(_kPrefMasterVolume) ?? 0.65;
-      GameSettingsModal.masterAudioVolume = _masterVolume;
+      _masterEnabled = prefs.getBool(_prefsMasterKey) ?? true;
+      _musicEnabled = prefs.getBool(_prefsMusicKey) ?? true;
+      _paparazziEnabled = prefs.getBool(_prefsPaparazziKey) ?? true;
+      _sfxEnabled = prefs.getBool(_prefsSfxKey) ?? true;
+      _masterVolume =
+          (prefs.getDouble(_prefsVolumeKey) ?? 0.72).clamp(0.0, 1.0).toDouble();
+      _musicVolume =
+          (prefs.getDouble(_prefsMusicVolKey) ?? 0.42).clamp(0.0, 1.0).toDouble();
+      _sfxVolume =
+          (prefs.getDouble(_prefsSfxVolKey) ?? 0.75).clamp(0.0, 1.0).toDouble();
     } catch (_) {}
-    _startAmbienceTimer();
+
+    try {
+      await _musicPlayer.setReleaseMode(ReleaseMode.loop);
+      await _stingerPlayer.setReleaseMode(ReleaseMode.stop);
+      await _sfxPlayer.setReleaseMode(ReleaseMode.stop);
+      await _camClickPlayerA.setReleaseMode(ReleaseMode.stop);
+      await _camClickPlayerB.setReleaseMode(ReleaseMode.stop);
+    } catch (_) {}
     notifyListeners();
   }
 
-  Future<void> _persistSettings() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_kPrefMasterEnabled, _masterEnabled);
-      await prefs.setBool(_kPrefMusicEnabled, _musicEnabled);
-      await prefs.setBool(_kPrefPaparazziEnabled, _paparazziAmbienceEnabled);
-      await prefs.setBool(_kPrefSfxEnabled, _interactiveSfxEnabled);
-      await prefs.setDouble(_kPrefMasterVolume, _masterVolume);
-    } catch (_) {}
+  /// Safely unlocks Web/iOS Safari AudioContext on the first user gesture and resumes
+  /// the active zone's music track if music is enabled.
+  void notifyUserGestureUnlocked() {
+    if (_webAudioUnlocked) return;
+    _webAudioUnlocked = true;
+    if (_masterEnabled &&
+        _musicEnabled &&
+        !isSilentZone(_activeZone) &&
+        !_musicPlaying &&
+        !_isBackgrounded) {
+      unawaited(enterZone(_activeZone, forceRestart: true));
+    }
   }
 
-  /// Strictly stops background music and ambient loops when entering the
-  /// Green Room Setup (`greenRoomLobby`) or Live Soundstage (`liveSoundstage`).
-  Future<void> silenceMusicForSetupOrGameRoom({
-    bool isLiveSoundstage = false,
+  Future<void> enterZone(
+    SoundstageZone zone, {
+    bool forceRestart = false,
   }) async {
-    await enterZone(
-      isLiveSoundstage
-          ? SoundstageZone.liveSoundstage
-          : SoundstageZone.greenRoomLobby,
-    );
-  }
-
-  Future<void> enterZone(SoundstageZone zone, {bool forceRestart = false}) async {
-    await ensureInitialized();
+    await initialize();
     final bool zoneChanged = _activeZone != zone;
     _activeZone = zone;
-    notifyListeners();
 
-    // STRICT REQUIREMENT: No background music in the Setup Room (Green Room) or Game Room (Live Soundstage)
-    if (SoundstageWaveSynthesizer.isSilentGameZone(zone) ||
-        !_masterEnabled ||
-        !_musicEnabled ||
-        _masterVolume <= 0.0) {
-      try {
-        await _musicPlayer.stop();
-        await _ambiencePlayer.stop();
-      } catch (_) {}
+    if (isSilentZone(zone)) {
+      await _stopMusicImmediately();
+      _stopPaparazziLoop();
+      notifyListeners();
       return;
     }
 
-    if (zoneChanged || forceRestart || _musicPlayer.state != PlayerState.playing) {
-      late final double zoneVolumeScale;
-      switch (zone) {
-        case SoundstageZone.premiereEntrance:
-          zoneVolumeScale = 0.58;
-          break;
-        case SoundstageZone.castingSignUpSet:
-          zoneVolumeScale = 0.54;
-          break;
-        case SoundstageZone.redCarpetDashboard:
-          zoneVolumeScale = 0.55;
-          break;
-        case SoundstageZone.starDressingRoom:
-          zoneVolumeScale = 0.50;
-          break;
-        case SoundstageZone.boxOfficeStore:
-          // Warm obsidian/gold lobby ambient profile
-          zoneVolumeScale = 0.48;
-          break;
-        case SoundstageZone.afterHoursVault:
-          zoneVolumeScale = 0.52;
-          break;
-        case SoundstageZone.greenRoomLobby:
-        case SoundstageZone.liveSoundstage:
-          zoneVolumeScale = 0.0;
-          break;
-      }
-      try {
-        await _musicPlayer.setReleaseMode(ReleaseMode.loop);
-        await _musicPlayer.setVolume(
-          (_masterVolume * zoneVolumeScale).clamp(0.0, 1.0).toDouble(),
+    if (!_masterEnabled || !_musicEnabled || _isBackgrounded) {
+      await _stopMusicImmediately();
+      _syncPaparazziLoop();
+      notifyListeners();
+      return;
+    }
+
+    final targetAsset = musicAssetForZone(zone);
+    if (targetAsset == null) {
+      await _stopMusicImmediately();
+      notifyListeners();
+      return;
+    }
+
+    if (!forceRestart &&
+        !zoneChanged &&
+        _musicPlaying &&
+        _currentMusicAsset == targetAsset) {
+      await _applyMusicVolume(_effectiveMusicTargetVolume);
+      _syncPaparazziLoop();
+      notifyListeners();
+      return;
+    }
+
+    if (!forceRestart && _musicPlaying && _currentMusicAsset == targetAsset) {
+      await _applyMusicVolume(_effectiveMusicTargetVolume);
+      _syncPaparazziLoop();
+      notifyListeners();
+      return;
+    }
+
+    await _crossfadeToMusicAsset(targetAsset);
+    _syncPaparazziLoop();
+    notifyListeners();
+  }
+
+  /// Smooth 400ms fade-out -> track swap -> 400ms fade-in crossfade between looping themes.
+  Future<void> _crossfadeToMusicAsset(String targetAsset) async {
+    final int myToken = ++_transitionToken;
+    _isCrossfading = true;
+    try {
+      if (_musicPlaying) {
+        final double startVol = _effectiveMusicTargetVolume;
+        await _fadeMusicVolume(
+          from: startVol,
+          to: 0.0,
+          durationMs: 400,
+          token: myToken,
         );
-        final Uint8List wavBytes =
-            SoundstageWaveSynthesizer.buildZoneMusicWav(zone);
-        await _musicPlayer.play(BytesSource(wavBytes));
-      } catch (_) {}
-    }
-  }
-
-  void _startAmbienceTimer() {
-    _ambienceLoopTimer?.cancel();
-    _ambienceLoopTimer = Timer.periodic(
-      const Duration(milliseconds: 3800),
-      (_) {
-        if (!_masterEnabled ||
-            !_paparazziAmbienceEnabled ||
-            _masterVolume <= 0 ||
-            SoundstageWaveSynthesizer.isSilentGameZone(_activeZone)) {
-          return;
-        }
-        switch (_activeZone) {
-          case SoundstageZone.redCarpetDashboard:
-          case SoundstageZone.premiereEntrance:
-            unawaited(
-              playSfx(
-                SoundstageSfx.paparazziShutterFlash,
-                isAmbientLayer: true,
-              ),
-            );
-            onPaparazziFlashVisual?.call();
-            break;
-          case SoundstageZone.starDressingRoom:
-            unawaited(
-              playSfx(
-                SoundstageSfx.dressingRoomVanity,
-                isAmbientLayer: true,
-              ),
-            );
-            break;
-          case SoundstageZone.boxOfficeStore:
-            unawaited(
-              playSfx(
-                SoundstageSfx.velvetRopeHook,
-                isAmbientLayer: true,
-              ),
-            );
-            break;
-          case SoundstageZone.castingSignUpSet:
-            unawaited(
-              playSfx(
-                SoundstageSfx.callSheetStamp,
-                isAmbientLayer: true,
-              ),
-            );
-            break;
-          case SoundstageZone.afterHoursVault:
-            unawaited(
-              playSfx(
-                SoundstageSfx.filmReelClick,
-                isAmbientLayer: true,
-              ),
-            );
-            break;
-          case SoundstageZone.greenRoomLobby:
-          case SoundstageZone.liveSoundstage:
-            break;
-        }
-      },
-    );
-  }
-
-  Future<void> _playLayeredPaparazziCrowdAsset(double baseVolume) async {
-    const List<int> delaysMs = <int>[0, 75, 165];
-    const List<double> rates = <double>[1.0, 0.94, 1.06];
-    for (int i = 0; i < _paparazziCrowdPlayers.length; i++) {
-      final int delay = delaysMs[i];
-      final double rate = rates[i];
-      final AudioPlayer player = _paparazziCrowdPlayers[i];
-      Future<void>.delayed(Duration(milliseconds: delay), () async {
+        if (myToken != _transitionToken) return;
         try {
-          await player.setVolume((baseVolume * (0.92 - i * 0.14)).clamp(0.0, 1.0));
-          await player.setPlaybackRate(rate);
-          await player.play(AssetSource('audio/camclick.mp3'));
+          await _musicPlayer.stop();
         } catch (_) {}
-      });
-    }
-  }
-
-  Future<void> playSfx(
-    SoundstageSfx sfx, {
-    bool isAmbientLayer = false,
-  }) async {
-    if (!_masterEnabled || _masterVolume <= 0.0) return;
-    if (isAmbientLayer && !_paparazziAmbienceEnabled) return;
-    if (!isAmbientLayer && !_interactiveSfxEnabled) return;
-
-    try {
-      final AudioPlayer targetPlayer =
-          isAmbientLayer ? _ambiencePlayer : _sfxPlayer;
-      final double vol = isAmbientLayer
-          ? (_masterVolume * 0.46).clamp(0.0, 1.0)
-          : (_masterVolume * 0.82).clamp(0.0, 1.0);
-      await targetPlayer.setVolume(vol);
-      if (sfx == SoundstageSfx.paparazziShutterFlash) {
-        unawaited(_playLayeredPaparazziCrowdAsset(vol));
       }
-      final Uint8List wavBytes = SoundstageWaveSynthesizer.buildSfxWav(sfx);
-      await targetPlayer.play(BytesSource(wavBytes));
-    } catch (_) {}
-  }
 
-  Future<void> toggleMasterEnabled() async {
-    HapticFeedback.selectionClick();
-    _masterEnabled = !_masterEnabled;
-    await _persistSettings();
-    notifyListeners();
-    if (_masterEnabled) {
-      await playSfx(SoundstageSfx.velvetRopeHook);
-      await enterZone(_activeZone, forceRestart: true);
-    } else {
-      try {
-        await _musicPlayer.pause();
-        await _ambiencePlayer.stop();
-      } catch (_) {}
+      if (myToken != _transitionToken ||
+          !_masterEnabled ||
+          !_musicEnabled ||
+          _isBackgrounded ||
+          isSilentZone(_activeZone)) {
+        _musicPlaying = false;
+        return;
+      }
+
+      await _musicPlayer.setReleaseMode(ReleaseMode.loop);
+      await _musicPlayer.setVolume(0.0);
+      await _musicPlayer.play(AssetSource(targetAsset));
+      _currentMusicAsset = targetAsset;
+      _musicPlaying = true;
+
+      final double targetVol = _effectiveMusicTargetVolume;
+      await _fadeMusicVolume(
+        from: 0.0,
+        to: targetVol,
+        durationMs: 400,
+        token: myToken,
+      );
+    } catch (e) {
+      debugPrint('SoundstageAudioController music playback fallback ($targetAsset): $e');
+      _musicPlaying = false;
+    } finally {
+      if (myToken == _transitionToken) {
+        _isCrossfading = false;
+      }
     }
   }
 
-  Future<void> toggleMusicEnabled() async {
-    HapticFeedback.selectionClick();
-    _musicEnabled = !_musicEnabled;
-    await _persistSettings();
-    notifyListeners();
-    await playSfx(SoundstageSfx.velvetRopeHook);
-    if (_musicEnabled && _masterEnabled) {
-      await enterZone(_activeZone, forceRestart: true);
-    } else {
-      try {
-        await _musicPlayer.pause();
-      } catch (_) {}
+  Future<void> _fadeMusicVolume({
+    required double from,
+    required double to,
+    required int durationMs,
+    required int token,
+  }) async {
+    const int steps = 8;
+    final int stepMs = math.max(16, (durationMs / steps).round());
+    for (int i = 1; i <= steps; i++) {
+      if (token != _transitionToken) return;
+      final double t = i / steps;
+      final double vol = (from + ((to - from) * t)).clamp(0.0, 1.0).toDouble();
+      await _applyMusicVolume(vol);
+      await Future<void>.delayed(Duration(milliseconds: stepMs));
     }
   }
 
-  Future<void> togglePaparazziAmbienceEnabled() async {
-    HapticFeedback.selectionClick();
-    _paparazziAmbienceEnabled = !_paparazziAmbienceEnabled;
-    await _persistSettings();
-    notifyListeners();
-    if (_paparazziAmbienceEnabled && _masterEnabled) {
-      await playSfx(SoundstageSfx.paparazziShutterFlash, isAmbientLayer: true);
-    }
-  }
-
-  Future<void> toggleInteractiveSfxEnabled() async {
-    HapticFeedback.selectionClick();
-    _interactiveSfxEnabled = !_interactiveSfxEnabled;
-    await _persistSettings();
-    notifyListeners();
-    if (_interactiveSfxEnabled && _masterEnabled) {
-      await playSfx(SoundstageSfx.clapperSnap);
-    }
-  }
-
-  Future<void> setMasterVolume(double value) async {
-    _masterVolume = value.clamp(0.0, 1.0);
-    GameSettingsModal.masterAudioVolume = _masterVolume;
-    GameSettingsModal.volumeNotifier.value = _masterVolume;
-    await _persistSettings();
-    notifyListeners();
+  Future<void> _applyMusicVolume(double volume) async {
     try {
-      await _musicPlayer.setVolume((_masterVolume * 0.55).clamp(0.0, 1.0));
+      await _musicPlayer.setVolume(volume.clamp(0.0, 1.0).toDouble());
     } catch (_) {}
   }
 
-  Future<void> pauseAllForBackground() async {
+  Future<void> _stopMusicImmediately() async {
+    _transitionToken++;
+    _musicPlaying = false;
+    _isCrossfading = false;
+    try {
+      await _musicPlayer.stop();
+    } catch (_) {}
+  }
+
+  /// Immediately silences looping music and paparazzi shutter bursts for live mic capture,
+  /// calibrations, room setup, or full-audio Story Mode cutscenes.
+  Future<void> silenceMusicForSetupOrGameRoom({
+    bool isLiveSoundstage = false,
+  }) async {
+    _activeZone = isLiveSoundstage
+        ? SoundstageZone.liveSoundstage
+        : SoundstageZone.greenRoomLobby;
+    await _stopMusicImmediately();
+    _stopPaparazziLoop();
+    notifyListeners();
+  }
+
+  Future<void> pauseAllForBackgroundOrVideo() async {
+    _transitionToken++;
+    _musicPlaying = false;
+    _stopPaparazziLoop();
     try {
       await _musicPlayer.pause();
     } catch (_) {}
+    try {
+      await _stingerPlayer.stop();
+    } catch (_) {}
+    notifyListeners();
   }
 
-  Future<void> resumeIfEnabled() async {
-    if (_masterEnabled && _musicEnabled) {
-      await enterZone(_activeZone, forceRestart: false);
+  /// Plays the dedicated intro music (`assets/audio/intro_theme.mp3`).
+  Future<void> playIntroTheme() async {
+    await initialize();
+    if (!_masterEnabled || !_musicEnabled) return;
+    await _stopMusicImmediately();
+    try {
+      await _stingerPlayer.stop();
+      await _stingerPlayer.setReleaseMode(ReleaseMode.stop);
+      final double vol = (_masterVolume * 0.65).clamp(0.0, 1.0).toDouble();
+      await _stingerPlayer.setVolume(vol);
+      await _stingerPlayer.play(AssetSource(_kIntroThemeAsset));
+    } catch (e) {
+      debugPrint('Intro theme fallback: $e');
     }
   }
 
-  Future<void> playVaultLockTurnClunk() =>
-      playSfx(SoundstageSfx.soundstageDoorThud);
-
-  Future<void> playCountdownTick({bool finalBeat = false}) => playSfx(
-        finalBeat ? SoundstageSfx.clapperSnap : SoundstageSfx.filmReelClick,
-      );
-
-  Future<void> playClapperSnap() => playSfx(SoundstageSfx.clapperSnap);
-
-  Future<void> playClapperboardSnap() => playSfx(SoundstageSfx.clapperSnap);
-
-  Future<void> playCurveballSiren() => playSfx(SoundstageSfx.oscarTrophyChime);
-
-  Future<void> playSelectSweep() => playSfx(SoundstageSfx.callSheetStamp);
-
-  Future<void> playPaparazziFlashBurst() =>
-      playSfx(SoundstageSfx.paparazziShutterFlash);
-
-  Future<void> playCurtainSwish() async {
-    if (!_masterEnabled || !_interactiveSfxEnabled) return;
+  /// Smoothly fades out `intro_theme.mp3` over `durationMs` (default 300ms).
+  Future<void> fadeOutIntroTheme({int durationMs = 300}) async {
     try {
-      await HapticFeedback.selectionClick();
-    } catch (_) {}
-    try {
-      await playSfx(SoundstageSfx.velvetRopeHook);
+      final double startVol = (_masterVolume * 0.65).clamp(0.0, 1.0).toDouble();
+      const int steps = 6;
+      final int stepMs = math.max(16, (durationMs / steps).round());
+      for (int i = 1; i <= steps; i++) {
+        final double vol =
+            (startVol * (1.0 - (i / steps))).clamp(0.0, 1.0).toDouble();
+        await _stingerPlayer.setVolume(vol);
+        await Future<void>.delayed(Duration(milliseconds: stepMs));
+      }
+      await _stingerPlayer.stop();
     } catch (_) {}
   }
 
-  Future<void> playCrowdOvation() async {
-    if (!_masterEnabled || !_interactiveSfxEnabled) return;
+  /// Plays a real bundled one-shot stinger asset via `_stingerPlayer`.
+  Future<void> _playStingerAsset(
+    String assetPath, {
+    double volumeMultiplier = 0.78,
+  }) async {
+    await initialize();
+    notifyUserGestureUnlocked();
+    if (!_masterEnabled || !_sfxEnabled) return;
+    final double vol =
+        (_masterVolume * _sfxVolume * volumeMultiplier).clamp(0.0, 1.0).toDouble();
+    if (vol <= 0.005) return;
     try {
-      await HapticFeedback.mediumImpact();
-    } catch (_) {}
+      await _stingerPlayer.stop();
+      await _stingerPlayer.setReleaseMode(ReleaseMode.stop);
+      await _stingerPlayer.setVolume(vol);
+      await _stingerPlayer.play(AssetSource(assetPath));
+    } catch (e) {
+      debugPrint('Stinger fallback ($assetPath): $e');
+    }
+  }
+
+  /// Plays a real bundled short SFX asset via `_sfxPlayer` with optional fallback asset.
+  Future<void> _playSfxAsset(
+    String primaryAsset, {
+    String? fallbackAsset,
+    double volumeMultiplier = 0.72,
+  }) async {
+    await initialize();
+    notifyUserGestureUnlocked();
+    if (!_masterEnabled || !_sfxEnabled) return;
+    final double vol =
+        (_masterVolume * _sfxVolume * volumeMultiplier).clamp(0.0, 1.0).toDouble();
+    if (vol <= 0.005) return;
     try {
-      await playSfx(SoundstageSfx.oscarTrophyChime);
-    } catch (_) {}
+      await _sfxPlayer.stop();
+      await _sfxPlayer.setReleaseMode(ReleaseMode.stop);
+      await _sfxPlayer.setVolume(vol);
+      await _sfxPlayer.play(AssetSource(primaryAsset));
+    } catch (_) {
+      if (fallbackAsset != null && fallbackAsset != primaryAsset) {
+        try {
+          await _sfxPlayer.setVolume(vol);
+          await _sfxPlayer.play(AssetSource(fallbackAsset));
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<void> playPremiereStinger() async {
+    await _playStingerAsset(_kPremiereStingerAsset, volumeMultiplier: 0.85);
+  }
+
+  Future<void> playTransitionBrassHit() async {
+    await _playStingerAsset(_kTransitionBrassHitAsset, volumeMultiplier: 0.76);
   }
 
   Future<void> playVerdictFanfare() async {
-    if (!_masterEnabled || !_interactiveSfxEnabled) return;
+    await _playStingerAsset(_kVerdictFanfareAsset, volumeMultiplier: 0.88);
+  }
+
+  Future<void> playSfx(SoundstageSfx sfx) async {
+    await initialize();
+    notifyUserGestureUnlocked();
+    if (!_masterEnabled) return;
+
+    switch (sfx) {
+      case SoundstageSfx.paparazziShutterFlash:
+        await playRealPaparazziCameraClickBurst(singleShot: true);
+        return;
+      case SoundstageSfx.verdictFanfare:
+      case SoundstageSfx.oscarTrophyChime:
+      case SoundstageSfx.crowdOvation:
+        await playVerdictFanfare();
+        return;
+      case SoundstageSfx.premiereStinger:
+      case SoundstageSfx.vipDoorUnlock:
+        await playPremiereStinger();
+        return;
+      case SoundstageSfx.transitionBrassHit:
+      case SoundstageSfx.velvetRopeWhoosh:
+      case SoundstageSfx.curtainSwish:
+      case SoundstageSfx.curveballSiren:
+        await playTransitionBrassHit();
+        return;
+      case SoundstageSfx.clapperSnap:
+      case SoundstageSfx.vaultLockTurnClunk:
+      case SoundstageSfx.countdownTick:
+      case SoundstageSfx.filmReelClick:
+      case SoundstageSfx.dressingRoomVanity:
+      case SoundstageSfx.selectSweep:
+        await _playSfxAsset(
+          _kClickSfxAsset,
+          fallbackAsset: _kCamClickAsset,
+          volumeMultiplier: 0.58,
+        );
+        return;
+    }
+  }
+
+  /// Plays layered DSLR shutter clicks using `assets/audio/camclick.mp3` (and optional `paparazzi_flash.mp3`).
+  Future<void> playRealPaparazziCameraClickBurst({
+    bool singleShot = false,
+  }) async {
+    await initialize();
+    notifyUserGestureUnlocked();
+    if (!_masterEnabled || !_paparazziEnabled) return;
+    if (isSilentZone(_activeZone)) return;
+
+    final int shots = singleShot ? 1 : (2 + _rng.nextInt(3));
+    for (int i = 0; i < shots; i++) {
+      if (!_masterEnabled || !_paparazziEnabled || isSilentZone(_activeZone)) {
+        break;
+      }
+      final player =
+          _useAlternateCamPlayer ? _camClickPlayerB : _camClickPlayerA;
+      _useAlternateCamPlayer = !_useAlternateCamPlayer;
+      final double jitter = 0.72 + (_rng.nextDouble() * 0.35);
+      final double vol =
+          (_effectivePaparazziVolume * jitter).clamp(0.05, 0.90).toDouble();
+      try {
+        await player.stop();
+        await player.setVolume(vol);
+        await player.play(AssetSource('audio/camclick.mp3'));
+        _paparazziBurstCount += 1;
+      } catch (_) {
+        try {
+          await player.play(AssetSource(_kPaparazziFlashAsset));
+        } catch (_) {}
+      }
+      if (i + 1 < shots) {
+        final int gapMs = 95 + _rng.nextInt(155);
+        await Future<void>.delayed(Duration(milliseconds: gapMs));
+      }
+    }
+  }
+
+  void _syncPaparazziLoop() {
+    final bool shouldRun = _masterEnabled &&
+        _paparazziEnabled &&
+        !_isBackgrounded &&
+        (_activeZone == SoundstageZone.redCarpetDashboard ||
+            _activeZone == SoundstageZone.premiereEntrance);
+    if (!shouldRun) {
+      _stopPaparazziLoop();
+      return;
+    }
+    if (_paparazziTimer != null) return;
+    _scheduleNextPaparazziBurst();
+  }
+
+  void _scheduleNextPaparazziBurst() {
+    _paparazziTimer?.cancel();
+    final int delayMs = 4600 + _rng.nextInt(4200);
+    _paparazziTimer = Timer(Duration(milliseconds: delayMs), () {
+      _paparazziTimer = null;
+      if (!_masterEnabled ||
+          !_paparazziEnabled ||
+          _isBackgrounded ||
+          isSilentZone(_activeZone)) {
+        return;
+      }
+      unawaited(playRealPaparazziCameraClickBurst());
+      _scheduleNextPaparazziBurst();
+    });
+  }
+
+  void _stopPaparazziLoop() {
+    _paparazziTimer?.cancel();
+    _paparazziTimer = null;
+  }
+
+  // ---- Convenience SFX methods preserved for full backwards compatibility ----
+  Future<void> playVaultLockTurnClunk() => playSfx(SoundstageSfx.vaultLockTurnClunk);
+  Future<void> playCountdownTick() => playSfx(SoundstageSfx.countdownTick);
+  Future<void> playClapperSnap() => playSfx(SoundstageSfx.clapperSnap);
+  Future<void> playClapperboardSnap() => playSfx(SoundstageSfx.clapperSnap);
+  Future<void> playCurveballSiren() => playSfx(SoundstageSfx.curveballSiren);
+  Future<void> playSelectSweep() => playSfx(SoundstageSfx.selectSweep);
+  Future<void> playPaparazziFlashBurst() => playRealPaparazziCameraClickBurst();
+  Future<void> playCurtainSwish() => playSfx(SoundstageSfx.curtainSwish);
+  Future<void> playCrowdOvation() => playSfx(SoundstageSfx.crowdOvation);
+
+  // ---- Settings Controls (Master, Music, Paparazzi/Set SFX, Click SFX + Sliders) ----
+  Future<void> setMasterEnabled(bool enabled) async {
+    _masterEnabled = enabled;
+    notifyListeners();
     try {
-      await HapticFeedback.heavyImpact();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsMasterKey, enabled);
     } catch (_) {}
+    if (!enabled) {
+      await _stopMusicImmediately();
+      _stopPaparazziLoop();
+      try {
+        await _stingerPlayer.stop();
+        await _sfxPlayer.stop();
+      } catch (_) {}
+    } else {
+      await enterZone(_activeZone, forceRestart: true);
+    }
+  }
+
+  Future<void> setMusicEnabled(bool enabled) async {
+    _musicEnabled = enabled;
+    notifyListeners();
     try {
-      await playSfx(SoundstageSfx.oscarTrophyChime);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsMusicKey, enabled);
+    } catch (_) {}
+    if (!enabled) {
+      await _stopMusicImmediately();
+    } else {
+      await enterZone(_activeZone, forceRestart: true);
+    }
+  }
+
+  Future<void> setPaparazziEnabled(bool enabled) async {
+    _paparazziEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsPaparazziKey, enabled);
+    } catch (_) {}
+    _syncPaparazziLoop();
+  }
+
+  Future<void> setSfxEnabled(bool enabled) async {
+    _sfxEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsSfxKey, enabled);
     } catch (_) {}
   }
 
-  Future<void> playElevatorDing() async {
-    if (!_masterEnabled || !_interactiveSfxEnabled) return;
+  Future<void> setMasterVolume(double value) async {
+    _masterVolume = value.clamp(0.0, 1.0).toDouble();
+    notifyListeners();
+    if (!_isCrossfading && _musicPlaying) {
+      await _applyMusicVolume(_effectiveMusicTargetVolume);
+    }
     try {
-      await HapticFeedback.lightImpact();
-    } catch (_) {}
-    try {
-      await playSfx(SoundstageSfx.velvetRopeHook);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefsVolumeKey, _masterVolume);
     } catch (_) {}
   }
 
-  Future<void> playFlashbulbWhine() async {
-    if (!_masterEnabled || !_interactiveSfxEnabled) return;
+  Future<void> setMusicVolume(double value) async {
+    _musicVolume = value.clamp(0.0, 1.0).toDouble();
+    notifyListeners();
+    if (!_isCrossfading && _musicPlaying) {
+      await _applyMusicVolume(_effectiveMusicTargetVolume);
+    }
     try {
-      await HapticFeedback.selectionClick();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefsMusicVolKey, _musicVolume);
     } catch (_) {}
+  }
+
+  Future<void> setSfxVolume(double value) async {
+    _sfxVolume = value.clamp(0.0, 1.0).toDouble();
+    notifyListeners();
     try {
-      await playSfx(SoundstageSfx.paparazziShutterFlash);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefsSfxVolKey, _sfxVolume);
     } catch (_) {}
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _isBackgrounded = true;
+      unawaited(pauseAllForBackgroundOrVideo());
+    } else if (state == AppLifecycleState.resumed) {
+      _isBackgrounded = false;
+      if (_masterEnabled && _musicEnabled && !isSilentZone(_activeZone)) {
+        unawaited(enterZone(_activeZone, forceRestart: true));
+      }
+    }
   }
 }
 
-/// Compact, high-contrast Hollywood Soundstage Audio Console Bar that can be
-/// embedded directly on the Sign-In / Sign-Up Menu, NDA Gate, Dressing Room,
-/// and Main Red Carpet Dashboard so the user can toggle every part of the
-/// music and sound effects on or off at any time.
+/// Compact reusable Studio Audio Console Bar for Settings & Dressing Room.
+/// (Removed from the Main Dashboard so the Dashboard stays decluttered.)
 class SoundstageAudioConsoleBar extends StatelessWidget {
   final SoundstageZone zone;
   final bool compact;
@@ -948,49 +766,39 @@ class SoundstageAudioConsoleBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = SoundstageAudioController.instance;
+    final audio = SoundstageAudioController.instance;
     return ListenableBuilder(
-      listenable: controller,
+      listenable: audio,
       builder: (context, _) {
-        final bool masterOn = controller.masterEnabled;
-        final bool musicOn = masterOn && controller.musicEnabled;
-        final bool ambienceOn = masterOn && controller.paparazziAmbienceEnabled;
-        final bool sfxOn = masterOn && controller.interactiveSfxEnabled;
+        final bool isSilent = SoundstageAudioController.isSilentZone(zone);
+        final Color borderColor = audio.masterEnabled
+            ? const Color(0xFFFFD700)
+            : const Color(0xFF475569);
 
         return Container(
           padding: EdgeInsets.symmetric(
-            horizontal: compact ? 12 : 14,
-            vertical: compact ? 10 : 12,
+            horizontal: compact ? 10 : 14,
+            vertical: compact ? 8 : 12,
           ),
           decoration: BoxDecoration(
-            color: const Color(0xFF0B0E17).withValues(alpha: 0.94),
+            color: const Color(0xEB0B0F1A),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: masterOn
-                  ? const Color(0xFFF59E0B).withValues(alpha: 0.65)
-                  : const Color(0xFF334155),
+              color: borderColor.withValues(alpha: 0.7),
               width: 1.4,
             ),
-            boxShadow: <BoxShadow>[
-              if (masterOn)
-                BoxShadow(
-                  color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
-                  blurRadius: 16,
-                  spreadRadius: 1,
-                ),
-            ],
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Row(
-                children: <Widget>[
+                children: [
                   Icon(
-                    masterOn
-                        ? Icons.graphic_eq_rounded
+                    audio.masterEnabled
+                        ? Icons.music_note_rounded
                         : Icons.volume_off_rounded,
-                    color: masterOn
-                        ? const Color(0xFFF59E0B)
+                    color: audio.masterEnabled
+                        ? const Color(0xFFFFD700)
                         : const Color(0xFF64748B),
                     size: 18,
                   ),
@@ -998,118 +806,80 @@ class SoundstageAudioConsoleBar extends StatelessWidget {
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            SoundstageAudioController.zoneTitle(zone).toUpperCase(),
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFF5DEB3),
+                            ),
+                          ),
+                        ),
                         Text(
-                          'STUDIO SOUNDSCAPE · ${SoundstageWaveSynthesizer.zoneTitle(zone)}',
+                          isSilent
+                              ? 'Mic Protection Active (Music Paused)'
+                              : SoundstageAudioController.zoneSubtitle(zone),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.8,
-                            color: Color(0xFFFDE68A),
+                            fontSize: 10,
+                            color: Color(0xFF94A3B8),
                           ),
                         ),
-                        if (!compact)
-                          Text(
-                            SoundstageWaveSynthesizer.zoneSubtitle(zone),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              color: Color(0xFF94A3B8),
-                            ),
-                          ),
                       ],
                     ),
                   ),
-                  if (zone == SoundstageZone.redCarpetDashboard ||
-                      zone == SoundstageZone.premiereEntrance)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: InkWell(
-                        onTap: () {
-                          controller.playSfx(
-                            SoundstageSfx.paparazziShutterFlash,
-                          );
-                          controller.onPaparazziFlashVisual?.call();
-                        },
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF06B6D4).withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: const Color(0xFF06B6D4),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(
-                                Icons.camera_alt_outlined,
-                                size: 12,
-                                color: Color(0xFF67E8F9),
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'FLASH',
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF67E8F9),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                  const SizedBox(width: 8),
+                  _toggleChip(
+                    label: audio.masterEnabled ? 'SOUND ON' : 'MUTED',
+                    active: audio.masterEnabled,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      unawaited(audio.setMasterEnabled(!audio.masterEnabled));
+                    },
+                  ),
+                ],
+              ),
+              if (!compact) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _toggleChip(
+                      label: 'MUSIC ${audio.musicEnabled ? "ON" : "OFF"}',
+                      active: audio.masterEnabled && audio.musicEnabled,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        unawaited(audio.setMusicEnabled(!audio.musicEnabled));
+                      },
                     ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: <Widget>[
-                  _buildChannelChip(
-                    label: masterOn ? 'MASTER: ON' : 'MASTER: OFF',
-                    icon: masterOn
-                        ? Icons.power_settings_new_rounded
-                        : Icons.power_off_rounded,
-                    active: masterOn,
-                    activeColor: const Color(0xFF10B981),
-                    onTap: () => controller.toggleMasterEnabled(),
-                  ),
-                  _buildChannelChip(
-                    label: musicOn ? 'MUSIC: ON' : 'MUSIC: OFF',
-                    icon: Icons.music_note_rounded,
-                    active: musicOn,
-                    activeColor: const Color(0xFFF59E0B),
-                    onTap: () => controller.toggleMusicEnabled(),
-                  ),
-                  _buildChannelChip(
-                    label: ambienceOn ? 'PAPARAZZI/SET: ON' : 'PAPARAZZI/SET: OFF',
-                    icon: Icons.camera_enhance_rounded,
-                    active: ambienceOn,
-                    activeColor: const Color(0xFF06B6D4),
-                    onTap: () => controller.togglePaparazziAmbienceEnabled(),
-                  ),
-                  _buildChannelChip(
-                    label: sfxOn ? 'CLICK SFX: ON' : 'CLICK SFX: OFF',
-                    icon: Icons.movie_creation_outlined,
-                    active: sfxOn,
-                    activeColor: const Color(0xFFA855F7),
-                    onTap: () => controller.toggleInteractiveSfxEnabled(),
-                  ),
-                ],
-              ),
+                    _toggleChip(
+                      label: 'PAPARAZZI ${audio.paparazziEnabled ? "ON" : "OFF"}',
+                      active: audio.masterEnabled && audio.paparazziEnabled,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        unawaited(
+                          audio.setPaparazziEnabled(!audio.paparazziEnabled),
+                        );
+                      },
+                    ),
+                    _toggleChip(
+                      label: 'CLICK SFX ${audio.sfxEnabled ? "ON" : "OFF"}',
+                      active: audio.masterEnabled && audio.sfxEnabled,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        unawaited(audio.setSfxEnabled(!audio.sfxEnabled));
+                      },
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         );
@@ -1117,47 +887,30 @@ class SoundstageAudioConsoleBar extends StatelessWidget {
     );
   }
 
-  Widget _buildChannelChip({
+  Widget _toggleChip({
     required String label,
-    required IconData icon,
     required bool active,
-    required Color activeColor,
     required VoidCallback onTap,
   }) {
     return GestureDetector(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+      child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         decoration: BoxDecoration(
-          color: active
-              ? activeColor.withValues(alpha: 0.18)
-              : const Color(0xFF07090E),
+          color: active ? const Color(0x26FFD700) : const Color(0xFF07090E),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: active ? activeColor : const Color(0xFF334155),
-            width: 1.1,
+            color: active ? const Color(0xFFFFD700) : const Color(0xFF334155),
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              icon,
-              size: 12,
-              color: active ? activeColor : const Color(0xFF64748B),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 9.5,
-                fontWeight: FontWeight.w800,
-                color: active ? Colors.white : const Color(0xFF64748B),
-              ),
-            ),
-          ],
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 9.5,
+            fontWeight: FontWeight.w900,
+            color: active ? const Color(0xFFFFD700) : const Color(0xFF94A3B8),
+          ),
         ),
       ),
     );

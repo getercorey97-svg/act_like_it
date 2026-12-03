@@ -1,18 +1,16 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../auth/auth_service.dart';
-import 'game_settings_modal.dart';
 import 'intro_cinematic.dart';
+import 'soundstage_audio_controller.dart';
 
-/// Identifies which bespoke First-Person 2.5D Cell-Shaded transition sequence
+/// Identifies which bespoke First-Person Cell-Shaded transition sequence
 /// plays before routing to a target destination from the Red Carpet.
 enum BespokeTransitionType {
-  /// Door 1 (Premiere Clapperboard): Heavy 2.5D cell-shaded clapperboard snaps
+  /// Door 1 (Premiere Clapperboard): Heavy cell-shaded clapperboard snaps
   /// shut directly in the camera lens with Limelight Gold impact rays.
   clapperboardSnap,
 
@@ -20,7 +18,7 @@ enum BespokeTransitionType {
   /// shut in the user's face and the crimson "ON AIR" light flares overhead.
   soundstageDoorSlam,
 
-  /// Door 3 (Velvet Rope / 18+ After-Hours): The 2.5D cell-shaded "Mob Boss"
+  /// Door 3 (Velvet Rope / 18+ After-Hours): The cell-shaded "Mob Boss"
   /// unhooks the crimson velvet rope and exhales thick cigar smoke across the lens.
   mobBossCigarSmoke,
 
@@ -33,18 +31,38 @@ enum BespokeTransitionType {
   vintageFlashbulbPop,
 
   /// Silver Elevator ("The Cutting Room Floor"): Security guards press the
-  /// elevator call button, unhook the red velvet rope, the camera walks inside
-  /// in first-person POV, and the brushed-silver doors slide shut reflecting
-  /// the player's chosen 2.5D cell-shaded avatar before opening to the feed.
+  /// elevator call button, unhook the red velvet rope, and the doors glide.
   silverElevatorVelvetRope,
+
+  /// Sign-In -> Main Dashboard: Crimson Velvet Curtain Parting + 24K Gold Lens Bloom.
+  crimsonVelvetCurtain,
+
+  /// Dashboard Card 1 (Story Mode): Golden Studio Gate Push-In.
+  studioGatePushIn,
+
+  /// Dashboard Card 2 (Quick Play / Couch Pass & Play): Clapperboard Wipe.
+  clapperboardWipe,
+
+  /// Dashboard Card 3 (Multiplayer Soundstage): Dual Spotlight Sweep.
+  spotlightSweep,
+
+  /// Dashboard Card 4 (Dressing Room): Velvet Mirror Slide.
+  velvetMirrorSlide,
+
+  /// Dashboard Card 5 (VIP Box Office): 24K Gold Ticket Flip.
+  goldTicketFlip,
+
+  /// Dashboard Card 6 (Settings): Precision Studio Console Iris.
+  consoleIris,
+
+  /// Dashboard Card 7 (Instructions): Film-Reel Aperture Shutter.
+  apertureShutter,
 }
 
 /// MODULE 3: Bespoke First-Person Transition Engine (`lib/ui/transitions.dart`).
-/// Wraps route navigation in a high-contrast 2.5D cell-shaded first-person
+/// Wraps route navigation in a high-contrast cell-shaded first-person
 /// sequence tailored to the specific Red Carpet door or portal tapped.
 class BespokeTransitionEngine {
-  static AudioPlayer? _transitionSfxPlayer;
-
   /// Strict Hero flightShuttleBuilder containing a `ClipRRect` and `FadeTransition`
   /// so transitioning Hero avatars and tickets morph cleanly within their bounding
   /// boxes without bleeding across the screen ("Scrolling Face" Hero Bleed fix).
@@ -73,40 +91,85 @@ class BespokeTransitionEngine {
     );
   }
 
-  /// Plays bespoke synthesized sound effects for Clapperboard ("SNAP!"),
-  /// Silver Elevator ("WHOOSH & DING!"), and Camera Flash ("POP & WHINE").
+  /// Plays real bundled studio `.mp3` transition stingers via [SoundstageAudioController]
+  /// (ZERO procedural audio synthesizers).
   static Future<void> playTransitionSoundEffect(
     BespokeTransitionType type,
   ) async {
     try {
-      final player = _transitionSfxPlayer ??= AudioPlayer();
-      await player.stop();
-      await player.setReleaseMode(ReleaseMode.stop);
-      await player.setVolume(
-        (GameSettingsModal.masterAudioVolume * 0.75).clamp(0.0, 1.0),
-      );
-
-      Uint8List wavBytes;
+      final audio = SoundstageAudioController.instance;
       switch (type) {
-        case BespokeTransitionType.clapperboardSnap:
-        case BespokeTransitionType.soundstageDoorSlam:
+        case BespokeTransitionType.crimsonVelvetCurtain:
+        case BespokeTransitionType.goldTicketFlip:
           HapticFeedback.heavyImpact();
-          wavBytes =
-              BespokeTransitionAudioSynthesizer.buildClapperboardSnapWav();
+          await audio.playPremiereStinger();
           break;
-        case BespokeTransitionType.silverElevatorVelvetRope:
+        case BespokeTransitionType.clapperboardSnap:
+        case BespokeTransitionType.clapperboardWipe:
+        case BespokeTransitionType.soundstageDoorSlam:
+        case BespokeTransitionType.studioGatePushIn:
+        case BespokeTransitionType.spotlightSweep:
+        case BespokeTransitionType.velvetMirrorSlide:
         case BespokeTransitionType.velvetCurtainDraw:
-          wavBytes = BespokeTransitionAudioSynthesizer
-              .buildSilverElevatorWhooshDingWav();
+        case BespokeTransitionType.silverElevatorVelvetRope:
+        case BespokeTransitionType.consoleIris:
+        case BespokeTransitionType.apertureShutter:
+          HapticFeedback.mediumImpact();
+          await audio.playTransitionBrassHit();
           break;
         case BespokeTransitionType.vintageFlashbulbPop:
         case BespokeTransitionType.mobBossCigarSmoke:
-          wavBytes = BespokeTransitionAudioSynthesizer
-              .buildVintageFlashbulbPopWhineWav();
+          HapticFeedback.mediumImpact();
+          await audio.playShutterFlash();
           break;
       }
-      await player.play(BytesSource(wavBytes));
     } catch (_) {}
+  }
+
+  static Duration _forwardDurationFor(BespokeTransitionType type) {
+    switch (type) {
+      case BespokeTransitionType.silverElevatorVelvetRope:
+        return const Duration(milliseconds: 1100);
+      case BespokeTransitionType.crimsonVelvetCurtain:
+        return const Duration(milliseconds: 680);
+      case BespokeTransitionType.studioGatePushIn:
+      case BespokeTransitionType.clapperboardWipe:
+      case BespokeTransitionType.spotlightSweep:
+      case BespokeTransitionType.velvetMirrorSlide:
+      case BespokeTransitionType.goldTicketFlip:
+      case BespokeTransitionType.consoleIris:
+      case BespokeTransitionType.apertureShutter:
+        return const Duration(milliseconds: 520);
+      default:
+        return const Duration(milliseconds: 780);
+    }
+  }
+
+  static PageRouteBuilder<T> _buildRoute<T>({
+    required BespokeTransitionType type,
+    required Widget destination,
+  }) {
+    final activeArchetypeId = AuthService.instance.currentUserAvatar;
+    final chosenArchetype = resolveAvatarArchetype(activeArchetypeId);
+    final duration = _forwardDurationFor(type);
+    final reverseDuration =
+        type == BespokeTransitionType.silverElevatorVelvetRope
+            ? const Duration(milliseconds: 500)
+            : const Duration(milliseconds: 320);
+
+    return PageRouteBuilder<T>(
+      transitionDuration: duration,
+      reverseTransitionDuration: reverseDuration,
+      pageBuilder: (context, animation, secondaryAnimation) => destination,
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        return _BespokeFirstPersonTransitionStage(
+          animation: animation,
+          type: type,
+          playerArchetype: chosenArchetype,
+          child: child,
+        );
+      },
+    );
   }
 
   static Future<T?> navigate<T>({
@@ -116,31 +179,20 @@ class BespokeTransitionEngine {
   }) {
     HapticFeedback.heavyImpact();
     unawaited(playTransitionSoundEffect(type));
-    final activeArchetypeId = AuthService.instance.currentUserAvatar;
-    final chosenArchetype = resolveAvatarArchetype(activeArchetypeId);
-
-    final duration = type == BespokeTransitionType.silverElevatorVelvetRope
-        ? const Duration(milliseconds: 1180)
-        : const Duration(milliseconds: 880);
-    final reverseDuration =
-        type == BespokeTransitionType.silverElevatorVelvetRope
-            ? const Duration(milliseconds: 560)
-            : const Duration(milliseconds: 340);
-
     return Navigator.of(context).push<T>(
-      PageRouteBuilder<T>(
-        transitionDuration: duration,
-        reverseTransitionDuration: reverseDuration,
-        pageBuilder: (context, animation, secondaryAnimation) => destination,
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return _BespokeFirstPersonTransitionStage(
-            animation: animation,
-            type: type,
-            playerArchetype: chosenArchetype,
-            child: child,
-          );
-        },
-      ),
+      _buildRoute<T>(type: type, destination: destination),
+    );
+  }
+
+  static Future<T?> navigateReplacement<T>({
+    required BuildContext context,
+    required BespokeTransitionType type,
+    required Widget destination,
+  }) {
+    HapticFeedback.heavyImpact();
+    unawaited(playTransitionSoundEffect(type));
+    return Navigator.of(context).pushReplacement<T, Object?>(
+      _buildRoute<T>(type: type, destination: destination),
     );
   }
 
@@ -196,16 +248,17 @@ class BespokeTransitionEngine {
         return AnimatedBuilder(
           animation: animation,
           builder: (context, _) {
-            final t = animation.value.clamp(0.0, 1.0);
+            final double t = animation.value.clamp(0.0, 1.0).toDouble();
             // 0ms-300ms (t: 0.0 -> 0.33): Golden radial flash bloom & blur
-            final flashOpacity =
+            final double flashOpacity =
                 t < 0.34 ? math.sin((t / 0.34) * math.pi) * 0.68 : 0.0;
-            final blurSigma = (t < 0.5
+            final double blurSigma = (t < 0.5
                     ? (t / 0.5) * 18.0
                     : (1.0 - (t - 0.5) / 0.5) * 18.0)
-                .clamp(0.0, 18.0);
-            final fadeIn = Curves.easeOutCubic.transform(
-              ((t - 0.12) / 0.88).clamp(0.0, 1.0),
+                .clamp(0.0, 18.0)
+                .toDouble();
+            final double fadeIn = Curves.easeOutCubic.transform(
+              ((t - 0.12) / 0.88).clamp(0.0, 1.0).toDouble(),
             );
 
             return Stack(
@@ -274,12 +327,14 @@ class _BespokeFirstPersonTransitionStage extends StatelessWidget {
     return AnimatedBuilder(
       animation: animation,
       builder: (context, _) {
-        final t = animation.value.clamp(0.0, 1.0);
+        final double t = animation.value.clamp(0.0, 1.0).toDouble();
         // Reveal destination page smoothly in the final third of the transition
-        final childOpacity =
-            t < 0.58 ? 0.0 : ((t - 0.58) / 0.42).clamp(0.0, 1.0);
-        final overlayOpacity =
-            t < 0.72 ? 1.0 : (1.0 - ((t - 0.72) / 0.28)).clamp(0.0, 1.0);
+        final double childOpacity = t < 0.58
+            ? 0.0
+            : ((t - 0.58) / 0.42).clamp(0.0, 1.0).toDouble();
+        final double overlayOpacity = t < 0.72
+            ? 1.0
+            : (1.0 - ((t - 0.72) / 0.28)).clamp(0.0, 1.0).toDouble();
 
         return Stack(
           fit: StackFit.expand,
@@ -306,10 +361,12 @@ class _BespokeFirstPersonTransitionStage extends StatelessWidget {
     final isReversing = animation.status == AnimationStatus.reverse;
     switch (type) {
       case BespokeTransitionType.clapperboardSnap:
+      case BespokeTransitionType.clapperboardWipe:
         return CustomPaint(
           painter: _ClapperboardSnapTransitionPainter(progress: t),
         );
       case BespokeTransitionType.soundstageDoorSlam:
+      case BespokeTransitionType.studioGatePushIn:
         return CustomPaint(
           painter: _SoundstageDoorSlamTransitionPainter(progress: t),
         );
@@ -318,10 +375,16 @@ class _BespokeFirstPersonTransitionStage extends StatelessWidget {
           painter: _MobBossCigarSmokeTransitionPainter(progress: t),
         );
       case BespokeTransitionType.velvetCurtainDraw:
+      case BespokeTransitionType.crimsonVelvetCurtain:
+      case BespokeTransitionType.velvetMirrorSlide:
         return CustomPaint(
           painter: _VelvetCurtainDrawTransitionPainter(progress: t),
         );
       case BespokeTransitionType.vintageFlashbulbPop:
+      case BespokeTransitionType.spotlightSweep:
+      case BespokeTransitionType.goldTicketFlip:
+      case BespokeTransitionType.consoleIris:
+      case BespokeTransitionType.apertureShutter:
         return CustomPaint(
           painter: _VintageFlashbulbPopTransitionPainter(progress: t),
         );
@@ -1149,155 +1212,3 @@ class _SilverElevatorPortalPainter extends CustomPainter {
   }
 }
 
-/// Pure-Dart 16-bit PCM WAV synthesizer for bespoke transition audio effects:
-/// 1. Clapperboard (`ACTION!`): Sharp wooden "SNAP!" transient + resonance.
-/// 2. Silver Elevator (`Cutting Room Floor`): Mechanical sliding "WHOOSH" + metallic "DING!".
-/// 3. Camera Flash (`Scene Vault`): Vintage bulb "POP" + rising capacitor "WHINE".
-class BespokeTransitionAudioSynthesizer {
-  static Uint8List? _cachedClapperSnapWav;
-  static Uint8List? _cachedElevatorWhooshDingWav;
-  static Uint8List? _cachedFlashbulbPopWhineWav;
-
-  static Uint8List buildClapperboardSnapWav() {
-    if (_cachedClapperSnapWav != null) return _cachedClapperSnapWav!;
-    const int sampleRate = 22050;
-    const double durationSec = 0.42;
-    final int numSamples = (sampleRate * durationSec).round();
-    final samples = Int16List(numSamples);
-    final rng = math.Random(42);
-
-    for (int i = 0; i < numSamples; i++) {
-      final t = i / sampleRate;
-      double signal = 0.0;
-      if (t >= 0.04) {
-        final dt = t - 0.04;
-        // Sharp wooden crack transient + hardwood body resonance (820Hz + 1480Hz + 340Hz)
-        final crackEnv = math.exp(-dt * 48.0);
-        final woodResonance = (math.sin(2 * math.pi * 820.0 * dt) * 0.45 +
-                math.sin(2 * math.pi * 1480.0 * dt) * 0.35 +
-                math.sin(2 * math.pi * 340.0 * dt) * 0.25) *
-            math.exp(-dt * 26.0);
-        final noiseBurst = (rng.nextDouble() * 2.0 - 1.0) * crackEnv * 0.65;
-        signal = woodResonance + noiseBurst;
-      }
-      final pcm = (signal.clamp(-0.95, 0.95) * 32767.0).round();
-      samples[i] = pcm.clamp(-32768, 32767);
-    }
-
-    _cachedClapperSnapWav = _encodePcm16MonoWav(samples, sampleRate);
-    return _cachedClapperSnapWav!;
-  }
-
-  static Uint8List buildSilverElevatorWhooshDingWav() {
-    if (_cachedElevatorWhooshDingWav != null) {
-      return _cachedElevatorWhooshDingWav!;
-    }
-    const int sampleRate = 22050;
-    const double durationSec = 0.95;
-    final int numSamples = (sampleRate * durationSec).round();
-    final samples = Int16List(numSamples);
-    final rng = math.Random(108);
-
-    for (int i = 0; i < numSamples; i++) {
-      final t = i / sampleRate;
-      double signal = 0.0;
-
-      // 0.0s - 0.55s: Mechanical pneumatic door sliding "WHOOSH"
-      if (t < 0.58) {
-        final whooshEnv = math.sin((t / 0.58) * math.pi);
-        final sweepFreq = 180.0 + 260.0 * (t / 0.58);
-        final tonalSlide = math.sin(2 * math.pi * sweepFreq * t) * 0.22;
-        final brushedAir = (rng.nextDouble() * 2.0 - 1.0) * 0.26;
-        signal += (tonalSlide + brushedAir) * whooshEnv;
-      }
-
-      // 0.48s - 0.95s: Metallic Penthouse Bell "DING!" (A6 1760Hz + E7 2637Hz)
-      if (t >= 0.48) {
-        final dt = t - 0.48;
-        final bellEnv = math.exp(-dt * 6.5);
-        final bell = math.sin(2 * math.pi * 1760.0 * dt) * 0.52 +
-            math.sin(2 * math.pi * 2637.0 * dt) * 0.24 +
-            math.sin(2 * math.pi * 3520.0 * dt) * 0.12 * math.exp(-dt * 14.0);
-        signal += bell * bellEnv;
-      }
-
-      final pcm = (signal.clamp(-0.95, 0.95) * 32767.0).round();
-      samples[i] = pcm.clamp(-32768, 32767);
-    }
-
-    _cachedElevatorWhooshDingWav = _encodePcm16MonoWav(samples, sampleRate);
-    return _cachedElevatorWhooshDingWav!;
-  }
-
-  static Uint8List buildVintageFlashbulbPopWhineWav() {
-    if (_cachedFlashbulbPopWhineWav != null) {
-      return _cachedFlashbulbPopWhineWav!;
-    }
-    const int sampleRate = 22050;
-    const double durationSec = 0.58;
-    final int numSamples = (sampleRate * durationSec).round();
-    final samples = Int16List(numSamples);
-    final rng = math.Random(77);
-
-    for (int i = 0; i < numSamples; i++) {
-      final t = i / sampleRate;
-      double signal = 0.0;
-
-      // 0.0s - 0.035s: Soft 35ms mechanical DSLR shutter click + brass vault tumbler lock
-      if (t < 0.035) {
-        final clickEnv = math.exp(-t * 95.0);
-        final mirrorBody = math.sin(2 * math.pi * 172.0 * t) * 0.48;
-        final brassTumbler = math.sin(2 * math.pi * 560.0 * t) * 0.24;
-        final softSnap = (rng.nextDouble() * 2.0 - 1.0) * 0.18;
-        signal += (mirrorBody + brassTumbler + softSnap) * clickEnv;
-      }
-
-      // 0.02s - 0.58s: Warm low-pass velvet jazz chord (A3 + C#4 + E4 + G#4, zero high-pitched whine)
-      if (t >= 0.02) {
-        final dt = t - 0.02;
-        final chordEnv = math.exp(-dt * 4.6);
-        final warmChord = math.sin(2 * math.pi * 220.0 * dt) * 0.22 +
-            math.sin(2 * math.pi * 277.18 * dt) * 0.18 +
-            math.sin(2 * math.pi * 329.63 * dt) * 0.15 +
-            math.sin(2 * math.pi * 415.30 * dt) * 0.11;
-        signal += warmChord * chordEnv;
-      }
-
-      final pcm = (signal.clamp(-0.88, 0.88) * 32767.0).round();
-      samples[i] = pcm.clamp(-32768, 32767);
-    }
-
-    _cachedFlashbulbPopWhineWav = _encodePcm16MonoWav(samples, sampleRate);
-    return _cachedFlashbulbPopWhineWav!;
-  }
-
-  static Uint8List _encodePcm16MonoWav(Int16List samples, int sampleRate) {
-    final int dataSize = samples.length * 2;
-    final ByteData buffer = ByteData(44 + dataSize);
-    const List<int> riff = <int>[0x52, 0x49, 0x46, 0x46]; // "RIFF"
-    const List<int> wave = <int>[0x57, 0x41, 0x56, 0x45]; // "WAVE"
-    const List<int> fmt = <int>[0x66, 0x6D, 0x74, 0x20]; // "fmt "
-    const List<int> data = <int>[0x64, 0x61, 0x74, 0x61]; // "data"
-
-    for (int i = 0; i < 4; i++) {
-      buffer.setUint8(i, riff[i]);
-      buffer.setUint8(8 + i, wave[i]);
-      buffer.setUint8(12 + i, fmt[i]);
-      buffer.setUint8(36 + i, data[i]);
-    }
-    buffer.setUint32(4, 36 + dataSize, Endian.little);
-    buffer.setUint32(16, 16, Endian.little);
-    buffer.setUint16(20, 1, Endian.little); // PCM
-    buffer.setUint16(22, 1, Endian.little); // Mono
-    buffer.setUint32(24, sampleRate, Endian.little);
-    buffer.setUint32(28, sampleRate * 2, Endian.little);
-    buffer.setUint16(32, 2, Endian.little);
-    buffer.setUint16(34, 16, Endian.little);
-    buffer.setUint32(40, dataSize, Endian.little);
-
-    for (int i = 0; i < samples.length; i++) {
-      buffer.setInt16(44 + i * 2, samples[i], Endian.little);
-    }
-    return buffer.buffer.asUint8List();
-  }
-}

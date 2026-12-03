@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -14,6 +13,7 @@ import 'boondocks_character_rig.dart';
 import 'brand_logo.dart';
 import 'living_25d_animation_engine.dart';
 import 'opening_maestro_hero.dart';
+import 'soundstage_audio_controller.dart';
 import 'transitions.dart';
 
 export 'boondocks_character_rig.dart';
@@ -48,7 +48,6 @@ class _CellShadedIntroCinematicScreenState
   late final AnimationController _walkController;
   late final AnimationController _climaxShockwaveController;
   late final AnimationController _exitZoomController;
-  late final AudioPlayer _openingAudioPlayer;
 
   Timer? _climaxTriggerTimer;
   Timer? _autoAuthTransitionTimer;
@@ -77,7 +76,6 @@ class _CellShadedIntroCinematicScreenState
       duration: const Duration(milliseconds: 900),
     );
 
-    _openingAudioPlayer = AudioPlayer();
     _initializeOpeningVideoAndScore();
 
     // Slow character spotlight cycle (2.5s per character)
@@ -106,6 +104,8 @@ class _CellShadedIntroCinematicScreenState
   }
 
   Future<void> _initializeOpeningVideoAndScore() async {
+    // Always start the official studio intro_theme.mp3 asset (zero procedural synth).
+    unawaited(SoundstageAudioController.instance.playIntroTheme());
     try {
       final controller = VideoPlayerController.asset(
         'assets/videos/intro_opening.mp4',
@@ -117,14 +117,13 @@ class _CellShadedIntroCinematicScreenState
       await controller.setVolume(_isMusicMuted ? 0.0 : 1.0);
       controller.addListener(_onVideoTick);
       if (mounted) {
+        await controller.play();
         setState(() {
           _isVideoReady = true;
         });
-        await controller.play();
       }
     } catch (_) {
-      // Seamless fallback to synthesized premiere fanfare + 60fps CustomPainter
-      _startFallbackPremiereScore();
+      // Seamless fallback to 60fps Red Carpet Canvas + real intro_theme.mp3
     }
   }
 
@@ -140,9 +139,11 @@ class _CellShadedIntroCinematicScreenState
       _triggerLogoClimaxOverlay();
     }
 
+    // Flawless end-of-video handoff: trigger exit transition 250ms before the
+    // final frame so the video never freezes, replays frame 0, or flashes black.
     if (!_isTransitioningToAuth &&
         dur > Duration.zero &&
-        pos >= dur - const Duration(milliseconds: 120)) {
+        pos >= dur - const Duration(milliseconds: 250)) {
       _triggerChoreographedGlideToAuth();
     }
   }
@@ -156,16 +157,6 @@ class _CellShadedIntroCinematicScreenState
     _climaxShockwaveController.forward(from: 0.0);
   }
 
-  Future<void> _startFallbackPremiereScore() async {
-    try {
-      await _openingAudioPlayer.setReleaseMode(ReleaseMode.loop);
-      await _openingAudioPlayer.setVolume(_isMusicMuted ? 0.0 : 0.48);
-      final wavBytes =
-          OpeningPremiereMusicSynthesizer.buildOpeningFanfareWav();
-      await _openingAudioPlayer.play(BytesSource(wavBytes));
-    } catch (_) {}
-  }
-
   Future<void> _toggleOpeningMusic() async {
     HapticFeedback.selectionClick();
     setState(() {
@@ -173,7 +164,13 @@ class _CellShadedIntroCinematicScreenState
     });
     try {
       await _videoController?.setVolume(_isMusicMuted ? 0.0 : 1.0);
-      await _openingAudioPlayer.setVolume(_isMusicMuted ? 0.0 : 0.48);
+      if (_isMusicMuted) {
+        await SoundstageAudioController.instance.fadeOutIntroTheme(
+          durationMs: 180,
+        );
+      } else {
+        await SoundstageAudioController.instance.playIntroTheme();
+      }
     } catch (_) {}
   }
 
@@ -184,8 +181,6 @@ class _CellShadedIntroCinematicScreenState
     _spotlightCycleTimer?.cancel();
     _videoController?.removeListener(_onVideoTick);
     _videoController?.dispose();
-    _openingAudioPlayer.stop();
-    _openingAudioPlayer.dispose();
     _walkController.dispose();
     _climaxShockwaveController.dispose();
     _exitZoomController.dispose();
@@ -200,20 +195,19 @@ class _CellShadedIntroCinematicScreenState
     HapticFeedback.heavyImpact();
     try {
       await _videoController?.pause();
-      await _openingAudioPlayer.stop();
+      unawaited(
+        SoundstageAudioController.instance.fadeOutIntroTheme(durationMs: 260),
+      );
+      unawaited(SoundstageAudioController.instance.playPremiereStinger());
     } catch (_) {}
 
     await AuthService.instance.initialize();
     if (!mounted) return;
 
-    await Navigator.of(context).pushReplacement(
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 360),
-        pageBuilder: (_, __, ___) => const LivingMarqueeDashboardScreen(),
-        transitionsBuilder: (_, anim, __, child) {
-          return FadeTransition(opacity: anim, child: child);
-        },
-      ),
+    await BespokeTransitionEngine.navigateReplacement<void>(
+      context: context,
+      type: BespokeTransitionType.crimsonVelvetCurtain,
+      destination: const LivingMarqueeDashboardScreen(),
     );
   }
 
@@ -236,7 +230,10 @@ class _CellShadedIntroCinematicScreenState
 
     try {
       await _videoController?.pause();
-      await _openingAudioPlayer.stop();
+      unawaited(
+        SoundstageAudioController.instance.fadeOutIntroTheme(durationMs: 300),
+      );
+      unawaited(SoundstageAudioController.instance.playPremiereStinger());
     } catch (_) {}
 
     if (!mounted) return;
@@ -297,21 +294,27 @@ class _CellShadedIntroCinematicScreenState
                       context,
                       walkProgress,
                     ),
-                    if (_isVideoReady &&
-                        _videoController != null &&
+                    if (_videoController != null &&
                         _videoController!.value.isInitialized)
                       Positioned.fill(
-                        child: FittedBox(
-                          fit: BoxFit.cover,
-                          clipBehavior: Clip.hardEdge,
-                          child: SizedBox(
-                            width: _videoController!.value.size.width > 0
-                                ? _videoController!.value.size.width
-                                : 1080,
-                            height: _videoController!.value.size.height > 0
-                                ? _videoController!.value.size.height
-                                : 1920,
-                            child: VideoPlayer(_videoController!),
+                        child: AnimatedOpacity(
+                          opacity: _isVideoReady ? 1.0 : 0.0,
+                          duration: const Duration(milliseconds: 150),
+                          curve: Curves.easeOut,
+                          child: SizedBox.expand(
+                            child: FittedBox(
+                              fit: BoxFit.cover,
+                              clipBehavior: Clip.hardEdge,
+                              child: SizedBox(
+                                width: _videoController!.value.size.width > 0
+                                    ? _videoController!.value.size.width
+                                    : 1080,
+                                height: _videoController!.value.size.height > 0
+                                    ? _videoController!.value.size.height
+                                    : 1920,
+                                child: VideoPlayer(_videoController!),
+                              ),
+                            ),
                           ),
                         ),
                       ),

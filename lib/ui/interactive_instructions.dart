@@ -207,7 +207,7 @@ const List<InstructionStorySlide> kInstructionStorySlides = [
         icon: Icons.record_voice_over_rounded,
         heading: 'Interactive AI Co-Star with Live Voice Delivery',
         detail:
-            'Practicing solo? Add an AI Co-Star in the Green Room—during [LEAD B - CYAN] lines, the 2.5D co-star rig animates and speaks its dialogue out loud via synthesized voice!',
+            'Practicing solo? Add an AI Co-Star in the Green Room—during [LEAD B - CYAN] lines, the animated co-star rig comes alive and speaks its dialogue out loud!',
       ),
       InstructionHighlightPoint(
         icon: Icons.handshake_rounded,
@@ -444,7 +444,7 @@ const List<InstructionStorySlide> kInstructionStorySlides = [
       ),
       ModeRulebookTableRow(
         phaseOrMetric: '5s Voice Roast & Stamp',
-        mechanicsAndCue: 'Play roast through 2.5D avatar + Critic Stamp',
+        mechanicsAndCue: 'Play roast through animated avatar + Critic Stamp',
         multiplierOrWeight: 'Viral Crowd Hype',
       ),
       ModeRulebookTableRow(
@@ -1100,7 +1100,7 @@ class _InteractiveInstructionsScreenState
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: const [
                           Text(
-                            '2.5D DUET RIVALS RIG · 60FPS',
+                            'DUET RIVALS STAGE RIG · 60FPS',
                             style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 9.5,
@@ -1139,7 +1139,7 @@ class _InteractiveInstructionsScreenState
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: const [
                           Text(
-                            '2.5D UNDERCOVER IMPROVISER RIG',
+                            'UNDERCOVER IMPROVISER RIG',
                             style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 9.5,
@@ -1178,7 +1178,7 @@ class _InteractiveInstructionsScreenState
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: const [
                           Text(
-                            '2.5D RUTHLESS CASTING DIRECTOR RIG',
+                            'RUTHLESS CASTING DIRECTOR RIG',
                             style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 9.5,
@@ -1225,7 +1225,7 @@ class _InteractiveInstructionsScreenState
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            'MOVIOLA 2.5D STAGE PREVIEW · MODE 0${index + 1}',
+                            'MOVIOLA STAGE PREVIEW · MODE 0${index + 1}',
                             style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 9.5,

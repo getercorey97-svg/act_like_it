@@ -11,6 +11,8 @@ import '../legal/legal_documents_screen.dart';
 import '../match_history_screen.dart';
 import '../monetization/payment_dashboard_screen.dart';
 import '../offline_manager.dart';
+import '../audio/voice_baseline.dart';
+import '../audio/voice_calibration_sheet.dart';
 import '../camera/neutral_face_baseline.dart';
 import '../camera/neutral_face_calibration_sheet.dart';
 import '../story/story_state_manager.dart';
@@ -69,6 +71,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
   double _fxFrenzyPulse = 0.0;
   bool _velvetVignetteActive = true;
   NeutralFaceBaseline? _neutralFaceBaseline;
+  VoiceBaseline? _voiceBaseline;
 
   @override
   void initState() {
@@ -79,6 +82,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
         TextEditingController(text: '${profile?.birthYear ?? 1998}');
     AuthService.instance.addListener(_onProfileChanged);
     unawaited(_loadNeutralBaseline(profile));
+    unawaited(_loadVoiceBaseline(profile));
     unawaited(
       SoundstageAudioController.instance.enterZone(
         SoundstageZone.starDressingRoom,
@@ -100,6 +104,15 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
     });
   }
 
+  Future<void> _loadVoiceBaseline(ActorProfileState? profile) async {
+    final key = VoiceBaselineStore.resolveProfileKey(profile);
+    final loaded = await VoiceBaselineStore.loadForProfile(key);
+    if (!mounted) return;
+    setState(() {
+      _voiceBaseline = loaded;
+    });
+  }
+
   Future<void> _openNeutralFaceCalibration(ActorProfileState profile) async {
     HapticFeedback.mediumImpact();
     final key = NeutralFaceBaselineStore.resolveProfileKey(profile);
@@ -118,6 +131,24 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
     }
   }
 
+  Future<void> _openVoiceCalibration(ActorProfileState profile) async {
+    HapticFeedback.mediumImpact();
+    final key = VoiceBaselineStore.resolveProfileKey(profile);
+    final result = await VoiceCalibrationSheet.show(
+      context,
+      profileKey: key,
+      existingBaseline: _voiceBaseline,
+    );
+    if (!mounted) return;
+    if (result != null) {
+      setState(() {
+        _voiceBaseline = result;
+      });
+    } else {
+      await _loadVoiceBaseline(profile);
+    }
+  }
+
   void _onProfileChanged() {
     if (!mounted) return;
     final profile = AuthService.instance.currentProfile;
@@ -126,6 +157,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
       _birthYearCtrl.text = '${profile.birthYear}';
     }
     unawaited(_loadNeutralBaseline(profile));
+    unawaited(_loadVoiceBaseline(profile));
     setState(() {});
   }
 
@@ -177,7 +209,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'SELECT YOUR 2.5D CASTING ARCHETYPE (${availableArchetypes.length} CHARACTERS)',
+                    'SELECT YOUR CASTING ARCHETYPE (${availableArchetypes.length} CHARACTERS)',
                     style: GoogleFonts.bebasNeue(
                       fontSize: 24,
                       letterSpacing: 1.5,
@@ -683,7 +715,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                         icon: const Icon(Icons.face_retouching_natural, size: 17),
                         label: const FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Text('CHANGE 2.5D AVATAR'),
+                          child: Text('CHANGE AVATAR'),
                         ),
                       ),
                     ),
@@ -952,6 +984,134 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
             },
           ),
 
+          const SizedBox(height: 14),
+
+          // 1B-2. Permanent Per-Profile 5-Second Voice & Microphone Baseline
+          Builder(
+            builder: (context) {
+              final vBaseline = _voiceBaseline;
+              final isVoiceCalibrated = vBaseline?.isCustomCalibrated == true;
+              final voiceAccent = isVoiceCalibrated
+                  ? const Color(0xFF0CB6D4)
+                  : const Color(0xFFFFD700);
+              return Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B0E17),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: voiceAccent, width: 1.8),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: voiceAccent.withValues(alpha: 0.16),
+                      blurRadius: 16,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: voiceAccent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: voiceAccent),
+                          ),
+                          child: Icon(
+                            isVoiceCalibrated
+                                ? Icons.graphic_eq_rounded
+                                : Icons.mic_rounded,
+                            color: voiceAccent,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '🎙️ VOICE & MIC BASELINE (5s AI CALIBRATION)',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFFF5DEB3),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  isVoiceCalibrated
+                                      ? 'CALIBRATED ✓ · ${vBaseline!.formattedCalibratedDate} (Floor ${vBaseline.noiseFloorDb.toStringAsFixed(0)} dB · Gain ${vBaseline.recommendedMicGain.toStringAsFixed(2)}x)'
+                                      : 'NOT CALIBRATED · Tap for 5s Mic Setup',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: voiceAccent,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Measures your room noise floor, natural speaking level, and projection peak so vocal prosody scoring adapts cleanly to your unique voice.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF94A3B8),
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: voiceAccent,
+                          foregroundColor: const Color(0xFF05070B),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () => _openVoiceCalibration(profile),
+                        icon: Icon(
+                          isVoiceCalibrated
+                              ? Icons.refresh_rounded
+                              : Icons.mic_external_on_rounded,
+                          size: 18,
+                        ),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            isVoiceCalibrated
+                                ? 'RECALIBRATE 5-SECOND VOICE BASELINE'
+                                : 'START 5-SECOND VOICE CALIBRATION',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+
           const SizedBox(height: 16),
 
           // 1C. Live Character Look Upgrades (Auto-Saved Per Unique Profile ID)
@@ -1163,7 +1323,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                                 ),
                                 SizedBox(height: 3),
                                 Text(
-                                  'Bespoke 2.5D wardrobe layering, custom stage props & signature entrance FX will sync straight to your saved actor ID.',
+                                  'Bespoke wardrobe layering, custom stage props & signature entrance FX will sync straight to your saved actor ID.',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: Color(0xFFCBD5E1),
@@ -1997,7 +2157,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
-                  'STAGE ENTRANCE & CROWD FX SELECTOR · 2.5D PARALLAX RIGS',
+                  'STAGE ENTRANCE & CROWD FX SELECTOR · CINEMATIC PARALLAX RIGS',
                   style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 10.5,
@@ -2032,7 +2192,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
           ),
           const SizedBox(height: 6),
           const Text(
-            'Tap any 2.5D Red Carpet Flank Card below to preview its live audio/visual stage burst and equip your signature soundstage entrance:',
+            'Tap any Red Carpet Flank Card below to preview its live audio/visual stage burst and equip your signature soundstage entrance:',
             style: TextStyle(
               fontSize: 11.5,
               color: Color(0xFFCBD5E1),

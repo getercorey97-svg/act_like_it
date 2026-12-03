@@ -47,13 +47,15 @@ class SystemServiceCheck {
 /// 2. LiveKit WebRTC & Media Pipeline (25 pts)
 /// 3. Gemini AI Judging Engine (25 pts)
 /// 4. Local Cache & Offline Store-and-Forward (25 pts)
-class SystemHealthService extends ChangeNotifier {
+class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
   SystemHealthService._internal() {
+    WidgetsBinding.instance.addObserver(this);
     OfflineManager.instance.addListener(_onOfflineManagerChanged);
     AiFailoverRouter.instance.addListener(_onAiRouterChanged);
   }
 
   static final SystemHealthService instance = SystemHealthService._internal();
+  static const Duration kAutoRefreshInterval = Duration(seconds: 48);
 
   static const String _envLiveKitUrl = String.fromEnvironment(
     'LIVEKIT_URL',
@@ -66,8 +68,50 @@ class SystemHealthService extends ChangeNotifier {
 
   bool _isChecking = false;
   bool _hasCompletedInitialCheck = false;
+  bool _isAppBackgrounded = false;
+  Timer? _autoRefreshTimer;
   DateTime _lastCheckedAt = DateTime.now().toUtc();
   List<SystemServiceCheck> _checks = _buildBaselineChecks();
+
+  /// Starts (or ensures) the 48-second periodic auto-refresh timer.
+  void startAutoRefresh({bool runImmediateCheck = true}) {
+    if (_autoRefreshTimer == null || !_autoRefreshTimer!.isActive) {
+      _autoRefreshTimer = Timer.periodic(kAutoRefreshInterval, (_) {
+        if (!_isAppBackgrounded && !_isChecking) {
+          unawaited(refreshHealthChecks());
+        }
+      });
+    }
+    if (runImmediateCheck && !_isChecking && !_hasCompletedInitialCheck) {
+      unawaited(refreshHealthChecks());
+    }
+  }
+
+  /// Cancels the periodic auto-refresh timer cleanly.
+  void stopAutoRefresh() {
+    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _isAppBackgrounded = true;
+      stopAutoRefresh();
+    } else if (state == AppLifecycleState.resumed) {
+      _isAppBackgrounded = false;
+      startAutoRefresh(runImmediateCheck: false);
+      unawaited(refreshHealthChecks());
+    }
+  }
+
+  @override
+  void dispose() {
+    stopAutoRefresh();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   static List<SystemServiceCheck> _buildBaselineChecks() {
     final now = DateTime.now().toUtc();
@@ -113,6 +157,7 @@ class SystemHealthService extends ChangeNotifier {
 
   bool get isChecking => _isChecking;
   bool get hasCompletedInitialCheck => _hasCompletedInitialCheck;
+  bool get isAutoRefreshActive => _autoRefreshTimer?.isActive == true;
   DateTime get lastCheckedAt => _lastCheckedAt;
   List<SystemServiceCheck> get checks => List<SystemServiceCheck>.unmodifiable(_checks);
 

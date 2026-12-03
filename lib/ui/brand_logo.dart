@@ -322,7 +322,7 @@ class _ActLikeItBrandLogoState extends State<ActLikeItBrandLogo>
                                       const SizedBox(width: 6),
                                       Text(
                                         widget.subtitle ??
-                                            'REC · 2.5D PREMIERE SOUNDSTAGE · TAP FOR FLASH FRENZY',
+                                            'REC · PREMIERE SOUNDSTAGE · TAP FOR FLASH FRENZY',
                                         style: const TextStyle(
                                           fontFamily: 'monospace',
                                           fontSize: 9.5,

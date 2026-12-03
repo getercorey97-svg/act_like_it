@@ -33,6 +33,7 @@ dependencies:
   connectivity_plus: ^7.3.0
   device_info_plus: ^13.3.0
   sensors_plus: ^7.1.1
+  wakelock_plus: ^1.8.2
 
   # State Management, Local SQLite/Prefs Persistence, Utilities & Social Sharing
   provider: ^6.1.2
@@ -61,6 +62,7 @@ flutter:
     - assets/characters/
     - assets/living_25d/
     - assets/videos/
+    - assets/dashboard/loops/
     - assets/story_mode/stills/
     - assets/story_mode/loops/
     - assets/story_mode/cutscenes/

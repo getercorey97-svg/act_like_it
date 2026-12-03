@@ -185,7 +185,7 @@ class LegalDocumentsScreen extends StatelessWidget {
       ),
       _section(
         '2. Original Satirical Parody Content',
-        'All Story Mode episodes, Quick Play prompts, Scene Vault scripts, and 2.5D cast rigs are original copyright-safe parodies. You own your performance clips and grant ACT LIKE IT™ a limited license to process them for scoring and player-initiated sharing.',
+        'All Story Mode episodes, Quick Play prompts, Scene Vault scripts, and articulated cast rigs are original copyright-safe parodies. You own your performance clips and grant ACT LIKE IT™ a limited license to process them for scoring and player-initiated sharing.',
       ),
       _section(
         '3. Pre-Launch Store Placeholders & Promo Codes',

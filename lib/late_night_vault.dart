@@ -870,7 +870,7 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
                                     ),
                                   ),
                                   child: const Text(
-                                    'INTERACTIVE 2.5D AGENT · TAP TO FLIP DOSSIER',
+                                    'INTERACTIVE UNDERCOVER AGENT · TAP TO FLIP DOSSIER',
                                     style: TextStyle(
                                       fontFamily: 'monospace',
                                       fontSize: 8.5,

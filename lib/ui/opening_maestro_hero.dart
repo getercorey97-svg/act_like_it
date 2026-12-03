@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,79 +6,6 @@ import 'soundstage_audio_controller.dart';
 
 export 'soundstage_audio_controller.dart';
 
-/// Synthesizes a real 16-bit PCM WAV Hollywood Premiere Opening Soundtrack and
-/// 1.5-second Award Verdict Fanfare Sting in memory with zero low-frequency buzzy drone.
-class OpeningPremiereMusicSynthesizer {
-  static Uint8List? _cachedWavBytes;
-  static Uint8List? _cachedVerdictStingBytes;
-
-  /// Short, crisp 1.5-second Hollywood Award Fanfare Sting for the Verdict Screen.
-  /// Plays once and decays cleanly to silence (zero continuous loop or bass buzz).
-  static Uint8List buildAwardVerdictFanfareWav() {
-    if (_cachedVerdictStingBytes != null) return _cachedVerdictStingBytes!;
-
-    const int sampleRate = 22050;
-    const int numSamples = 33075; // 1.5 seconds
-    final int dataSize = numSamples * 2;
-    final ByteData buffer = ByteData(44 + dataSize);
-
-    void writeAscii(int offset, String text) {
-      for (int i = 0; i < text.length; i++) {
-        buffer.setUint8(offset + i, text.codeUnitAt(i));
-      }
-    }
-
-    writeAscii(0, 'RIFF');
-    buffer.setUint32(4, 36 + dataSize, Endian.little);
-    writeAscii(8, 'WAVE');
-    writeAscii(12, 'fmt ');
-    buffer.setUint32(16, 16, Endian.little);
-    buffer.setUint16(20, 1, Endian.little);
-    buffer.setUint16(22, 1, Endian.little);
-    buffer.setUint32(24, sampleRate, Endian.little);
-    buffer.setUint32(28, sampleRate * 2, Endian.little);
-    buffer.setUint16(32, 2, Endian.little);
-    buffer.setUint16(34, 16, Endian.little);
-    writeAscii(36, 'data');
-    buffer.setUint32(40, dataSize, Endian.little);
-
-    // Bright C-Major 9th fanfare arpeggio -> warm golden chord chime with exponential decay
-    const List<double> notes = <double>[523.25, 659.25, 783.99, 1046.50];
-    for (int i = 0; i < numSamples; i++) {
-      final double t = i / sampleRate;
-      double sample = 0.0;
-
-      for (int n = 0; n < notes.length; n++) {
-        final double noteStart = n * 0.09;
-        if (t >= noteStart) {
-          final double localT = t - noteStart;
-          final double env =
-              (1.0 - math.exp(-localT * 45.0)) * math.exp(-localT * 2.6);
-          final double freq = notes[n];
-          sample += (math.sin(2.0 * math.pi * freq * localT) * 0.20 +
-                  math.sin(2.0 * math.pi * (freq * 1.5) * localT) * 0.05) *
-              env;
-        }
-      }
-
-      final double tailFade =
-          t > 1.15 ? ((1.5 - t) / 0.35).clamp(0.0, 1.0) : 1.0;
-      final int pcm16 =
-          ((sample * tailFade).clamp(-0.85, 0.85) * 32767.0).round();
-      buffer.setInt16(44 + i * 2, pcm16, Endian.little);
-    }
-
-    _cachedVerdictStingBytes = buffer.buffer.asUint8List();
-    return _cachedVerdictStingBytes!;
-  }
-
-  static Uint8List buildOpeningFanfareWav() {
-    _cachedWavBytes ??= SoundstageWaveSynthesizer.buildZoneMusicWav(
-      SoundstageZone.premiereEntrance,
-    );
-    return _cachedWavBytes!;
-  }
-}
 
 /// Central interactive brand centerpiece & Opening Sequence Hero featuring the
 /// **Golden Cyber-Mask Maestro** from the official "ACT LIKE IT" opening video.

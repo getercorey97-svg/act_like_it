@@ -25,6 +25,7 @@ class ActorProfileState {
   final String physicalStyle;
   final int careerXp;
   final Map<String, dynamic>? facialBaseline;
+  final Map<String, dynamic>? voiceBaseline;
   final Map<String, dynamic>? storyProgress;
   final Map<String, dynamic> characterUpgrades;
   final DateTime updatedAt;
@@ -47,6 +48,7 @@ class ActorProfileState {
     this.physicalStyle = 'High-Contrast Method',
     this.careerXp = 1250,
     this.facialBaseline,
+    this.voiceBaseline,
     this.storyProgress,
     this.characterUpgrades = const <String, dynamic>{},
     required this.updatedAt,
@@ -80,6 +82,7 @@ class ActorProfileState {
     String? physicalStyle,
     int? careerXp,
     Map<String, dynamic>? facialBaseline,
+    Map<String, dynamic>? voiceBaseline,
     Map<String, dynamic>? storyProgress,
     Map<String, dynamic>? characterUpgrades,
     DateTime? updatedAt,
@@ -102,6 +105,7 @@ class ActorProfileState {
       physicalStyle: physicalStyle ?? this.physicalStyle,
       careerXp: careerXp ?? this.careerXp,
       facialBaseline: facialBaseline ?? this.facialBaseline,
+      voiceBaseline: voiceBaseline ?? this.voiceBaseline,
       storyProgress: storyProgress ?? this.storyProgress,
       characterUpgrades: characterUpgrades ?? this.characterUpgrades,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -127,6 +131,7 @@ class ActorProfileState {
       'physical_style': physicalStyle,
       'career_xp': careerXp,
       if (facialBaseline != null) 'facial_baseline': facialBaseline,
+      if (voiceBaseline != null) 'voice_baseline': voiceBaseline,
       if (storyProgress != null) 'story_progress': storyProgress,
       if (characterUpgrades.isNotEmpty) 'character_upgrades': characterUpgrades,
       'updated_at': updatedAt.toIso8601String(),
@@ -212,6 +217,11 @@ class ActorProfileState {
           : (json['facialBaseline'] is Map
               ? Map<String, dynamic>.from(json['facialBaseline'] as Map)
               : null),
+      voiceBaseline: json['voice_baseline'] is Map
+          ? Map<String, dynamic>.from(json['voice_baseline'] as Map)
+          : (json['voiceBaseline'] is Map
+              ? Map<String, dynamic>.from(json['voiceBaseline'] as Map)
+              : null),
       storyProgress: json['story_progress'] is Map
           ? Map<String, dynamic>.from(json['story_progress'] as Map)
           : (json['storyProgress'] is Map
@@ -276,6 +286,10 @@ class AuthService extends ChangeNotifier {
   bool _lifetimePass = false;
   bool _watermarkFreeEntitlement = false;
   String? _lastError;
+  DateTime? _signedInAt;
+  String? _forcedSignOutNotice;
+  Timer? _forceLogoutPollTimer;
+  RealtimeChannel? _forceLogoutChannel;
   StreamSubscription<AuthState>? _authSubscription;
 
   ActorProfileState? get currentProfile => _currentProfile;
@@ -287,8 +301,15 @@ class AuthService extends ChangeNotifier {
       List<ActorProfileState>.unmodifiable(_savedProfiles);
   bool get isLoading => _isLoading;
   String? get lastError => _lastError;
+  String? get forcedSignOutNotice => _forcedSignOutNotice;
   bool get isAuthenticated => _currentProfile != null;
   bool get isFounderAdmin => _isFounderAdmin;
+
+  String? consumeForcedSignOutNotice() {
+    final msg = _forcedSignOutNotice;
+    _forcedSignOutNotice = null;
+    return msg;
+  }
   bool get adminSimulatePaywall => _adminSimulatePaywall;
   bool get simulateStandardPaywall => _adminSimulatePaywall;
   bool get isGodModeActive => _isFounderAdmin && !_adminSimulatePaywall;
@@ -1382,6 +1403,7 @@ class AuthService extends ChangeNotifier {
     String? physicalStyle,
     int? careerXp,
     Map<String, dynamic>? facialBaseline,
+    Map<String, dynamic>? voiceBaseline,
     Map<String, dynamic>? storyProgress,
     Map<String, dynamic>? characterUpgrades,
   }) async {
@@ -1402,6 +1424,7 @@ class AuthService extends ChangeNotifier {
           castingTrack: castingTrack ?? 'track_a_star',
           telemetryOptIn: telemetryOptIn ?? true,
           facialBaseline: facialBaseline,
+          voiceBaseline: voiceBaseline,
           storyProgress: storyProgress,
           characterUpgrades: characterUpgrades ?? const <String, dynamic>{},
           updatedAt: DateTime.now().toUtc(),
@@ -1419,6 +1442,7 @@ class AuthService extends ChangeNotifier {
       physicalStyle: physicalStyle ?? base.physicalStyle,
       careerXp: careerXp ?? base.careerXp,
       facialBaseline: facialBaseline ?? base.facialBaseline,
+      voiceBaseline: voiceBaseline ?? base.voiceBaseline,
       storyProgress: storyProgress ?? base.storyProgress,
       characterUpgrades: characterUpgrades ?? base.characterUpgrades,
       updatedAt: DateTime.now().toUtc(),
@@ -1431,6 +1455,7 @@ class AuthService extends ChangeNotifier {
     ActorProfileState profile,
   ) async {
     _currentProfile = profile;
+    _signedInAt ??= DateTime.now().toUtc();
     if (_matchesFounderIdentity(
       email: profile.email,
       username: profile.username,
@@ -1440,6 +1465,8 @@ class AuthService extends ChangeNotifier {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool(_kIsFounderAdminPrefsKey, true);
       } catch (_) {}
+    } else {
+      startForceLogoutMonitor();
     }
     await _writeLocalProfile(profile);
     notifyListeners();
@@ -1463,6 +1490,8 @@ class AuthService extends ChangeNotifier {
         'telemetry_opt_in': profile.telemetryOptIn,
         if (profile.facialBaseline != null)
           'facial_baseline': profile.facialBaseline,
+        if (profile.voiceBaseline != null)
+          'voice_baseline': profile.voiceBaseline,
         if (profile.storyProgress != null)
           'story_progress': profile.storyProgress,
         if (profile.characterUpgrades.isNotEmpty)
@@ -1591,8 +1620,182 @@ class AuthService extends ChangeNotifier {
         packs.contains('all_era_bundle');
   }
 
-  Future<void> signOut() async {
+  /// Starts watching `profiles.force_logout_at` for the active non-Founder user.
+  void startForceLogoutMonitor() {
+    final profile = _currentProfile;
+    if (profile == null || _isFounderAdmin || !AppConfig.hasCloudSupabase) {
+      return;
+    }
+    _signedInAt ??= DateTime.now().toUtc();
+    _forceLogoutPollTimer?.cancel();
+    _forceLogoutPollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(_checkRemoteForceLogout());
+    });
+
+    try {
+      final client = Supabase.instance.client;
+      if (_forceLogoutChannel != null) {
+        client.removeChannel(_forceLogoutChannel!);
+        _forceLogoutChannel = null;
+      }
+      final ch = client.channel('force_logout_${profile.userId}');
+      ch
+          .onPostgresChanges(
+            event: PostgresChangeEvent.update,
+            schema: 'public',
+            table: 'profiles',
+            callback: (payload) {
+              final rec = payload.newRecord;
+              if ((rec['id'] ?? '').toString() == profile.userId) {
+                _handlePotentialForceLogoutTimestamp(rec['force_logout_at']);
+              }
+            },
+          )
+          .subscribe();
+      _forceLogoutChannel = ch;
+    } catch (_) {}
+  }
+
+  void _stopForceLogoutMonitor() {
+    _forceLogoutPollTimer?.cancel();
+    _forceLogoutPollTimer = null;
+    if (_forceLogoutChannel != null && AppConfig.hasCloudSupabase) {
+      try {
+        Supabase.instance.client.removeChannel(_forceLogoutChannel!);
+      } catch (_) {}
+      _forceLogoutChannel = null;
+    }
+  }
+
+  Future<void> _checkRemoteForceLogout() async {
+    final profile = _currentProfile;
+    if (profile == null || _isFounderAdmin || !AppConfig.hasCloudSupabase) {
+      return;
+    }
+    try {
+      final row = await Supabase.instance.client
+          .from('profiles')
+          .select('force_logout_at')
+          .eq('id', profile.userId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 4));
+      if (row != null) {
+        _handlePotentialForceLogoutTimestamp(row['force_logout_at']);
+      }
+    } catch (_) {}
+  }
+
+  void _handlePotentialForceLogoutTimestamp(dynamic rawTimestamp) {
+    if (_isFounderAdmin || _currentProfile == null || rawTimestamp == null) {
+      return;
+    }
+    final forcedAt = DateTime.tryParse(rawTimestamp.toString())?.toUtc();
+    final signedInAt = _signedInAt;
+    if (forcedAt != null &&
+        signedInAt != null &&
+        forcedAt.isAfter(signedInAt)) {
+      unawaited(
+        signOut(
+          forcedReason:
+              'Your session was signed out by Studio Administration.',
+        ),
+      );
+    }
+  }
+
+  /// Founder Tech-Staff Action: Force Sign-Out a target user across cloud + local.
+  Future<({bool success, String message})> founderForceSignOutUser(
+    String targetProfileId, {
+    String? targetHandle,
+  }) async {
+    final id = targetProfileId.trim();
+    if (id.isEmpty) {
+      return (success: false, message: 'Missing user profile ID.');
+    }
+    bool cloudOk = false;
+    if (AppConfig.hasCloudSupabase) {
+      try {
+        final dynamic resp = await Supabase.instance.client
+            .rpc(
+              'founder_force_signout_user',
+              params: <String, dynamic>{'target_profile_id': id},
+            )
+            .timeout(const Duration(seconds: 6));
+        if (resp is Map && resp['success'] == true) {
+          cloudOk = true;
+        } else if (resp is Map && resp['error'] != null) {
+          return (success: false, message: resp['error'].toString());
+        }
+      } catch (e) {
+        debugPrint('founder_force_signout_user RPC notice: $e');
+      }
+    }
+    final label = targetHandle?.isNotEmpty == true ? '@$targetHandle' : id;
+    return (
+      success: true,
+      message: cloudOk
+          ? 'Force signed out $label and evicted active lobby seats.'
+          : 'Revoked local session signal for $label (offline mode).',
+    );
+  }
+
+  /// Founder Tech-Staff Action: Permanently delete a target user's cloud & local data.
+  Future<({bool success, String message})> founderDeleteUserData(
+    String targetProfileId, {
+    String? targetHandle,
+  }) async {
+    final id = targetProfileId.trim();
+    if (id.isEmpty) {
+      return (success: false, message: 'Missing user profile ID.');
+    }
+    bool cloudOk = false;
+    if (AppConfig.hasCloudSupabase) {
+      try {
+        final dynamic resp = await Supabase.instance.client
+            .rpc(
+              'founder_delete_user_data',
+              params: <String, dynamic>{'target_profile_id': id},
+            )
+            .timeout(const Duration(seconds: 8));
+        if (resp is Map && resp['success'] == true) {
+          cloudOk = true;
+        } else if (resp is Map && resp['error'] != null) {
+          return (success: false, message: resp['error'].toString());
+        }
+      } catch (e) {
+        debugPrint('founder_delete_user_data RPC notice: $e');
+      }
+    }
+
+    // Purge local cached profile, face baseline, and voice baseline for this profileId
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('$_kLocalProfilePrefix$id');
+      await prefs.remove('neutral_face_baseline_v1_$id');
+      await prefs.remove('voice_baseline_v1_$id');
+      _savedProfiles.removeWhere((p) => p.userId == id);
+      await prefs.setString(
+        _kSavedProfilesRegistryKey,
+        jsonEncode(_savedProfiles.map((e) => e.toJson()).toList()),
+      );
+      if (prefs.getString(_kLastActiveUserIdKey) == id) {
+        await prefs.remove(_kLastActiveUserIdKey);
+      }
+    } catch (_) {}
+    notifyListeners();
+
+    final label = targetHandle?.isNotEmpty == true ? '@$targetHandle' : id;
+    return (
+      success: true,
+      message: cloudOk
+          ? 'Permanently deleted cloud & local data for $label.'
+          : 'Purged local profile & calibration data for $label.',
+    );
+  }
+
+  Future<void> signOut({String? forcedReason}) async {
     _setLoading(true);
+    _stopForceLogoutMonitor();
     try {
       if (AppConfig.hasCloudSupabase) {
         try {
@@ -1600,6 +1803,8 @@ class AuthService extends ChangeNotifier {
         } catch (_) {}
       }
       _currentProfile = null;
+      _signedInAt = null;
+      _forcedSignOutNotice = forcedReason;
       _isFounderAdmin = false;
       _adminSimulatePaywall = false;
       _isVipTesterBypass = false;

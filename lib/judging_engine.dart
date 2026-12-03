@@ -2224,6 +2224,7 @@ class TriModalJudgingScreen extends StatefulWidget {
   final bool baselineCalibrated;
   final bool isQuickPlayMode;
   final String? storyEpisodeId;
+  final bool returnVerdictScore;
 
   const TriModalJudgingScreen({
     super.key,
@@ -2249,6 +2250,7 @@ class TriModalJudgingScreen extends StatefulWidget {
     this.baselineCalibrated = false,
     this.isQuickPlayMode = false,
     this.storyEpisodeId,
+    this.returnVerdictScore = false,
   });
 
   @override
@@ -2623,15 +2625,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
 
   Future<void> _playOneShotVerdictSting() async {
     try {
-      final player = AudioPlayer();
-      _verdictStingPlayer = player;
-      await player.setReleaseMode(ReleaseMode.stop);
-      await player.setVolume(
-        (GameSettingsModal.masterAudioVolume * 0.55).clamp(0.0, 1.0),
-      );
-      final stingBytes =
-          OpeningPremiereMusicSynthesizer.buildAwardVerdictFanfareWav();
-      await player.play(BytesSource(stingBytes));
+      await SoundstageAudioController.instance.playVerdictFanfare();
     } catch (_) {}
   }
 
@@ -2693,10 +2687,12 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     final report = _engine.aiReport;
     final controller = _engine.loopController;
 
+    final bool requiresScoreReturn =
+        widget.storyEpisodeId != null || widget.returnVerdictScore;
     return PopScope(
-      canPop: widget.storyEpisodeId == null,
+      canPop: !requiresScoreReturn,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && widget.storyEpisodeId != null) {
+        if (!didPop && requiresScoreReturn) {
           _handleStoryVerdictBack();
         }
       },
@@ -2707,7 +2703,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         activeRoomCode: widget.lobbySession.roomCode,
         latestCompositeScore: _engine.compositeTriModalScore,
         onBackOverride:
-            widget.storyEpisodeId != null ? _handleStoryVerdictBack : null,
+            requiresScoreReturn ? _handleStoryVerdictBack : null,
         extraActions: [
           Padding(
             padding: const EdgeInsets.only(right: 16.0),
@@ -3946,6 +3942,49 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                         isLockingAi
                             ? '⏳ LOCKING AI STORY VERDICT...'
                             : '🎬 CONTINUE STORY · LOCK VERDICT (${scoreVal.toStringAsFixed(1)} / 100)',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.7,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
+                if (widget.returnVerdictScore && widget.storyEpisodeId == null) {
+                  final scoreVal = _engine.compositeTriModalScore;
+                  final isLockingAi = _engine.isEvaluatingAi;
+                  return ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isLockingAi
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFFFD700),
+                      foregroundColor: isLockingAi
+                          ? const Color(0xFFCBD5E1)
+                          : const Color(0xFF05070B),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 18,
+                        horizontal: 16,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    onPressed: isLockingAi ? null : _handleStoryVerdictBack,
+                    icon: Icon(
+                      isLockingAi
+                          ? Icons.hourglass_top_rounded
+                          : Icons.weekend_rounded,
+                      size: 22,
+                    ),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        isLockingAi
+                            ? '⏳ LOCKING AI COUCH VERDICT...'
+                            : '🛋️ LOCK SCORE (${scoreVal.toStringAsFixed(1)} / 100) · NEXT ACTOR →',
                         style: const TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 13.5,

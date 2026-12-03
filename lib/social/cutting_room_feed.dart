@@ -648,7 +648,7 @@ class _CuttingRoomFeedScreenState extends State<CuttingRoomFeedScreen>
                           ),
                           SizedBox(height: 3),
                           Text(
-                            'Plays through your 2.5D Avatar with animated talking jaw & waveform.',
+                            'Plays through your Animated Avatar with animated talking jaw & waveform.',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: Color(0xFF94A3B8),

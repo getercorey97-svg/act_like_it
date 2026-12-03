@@ -8,12 +8,15 @@ import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'main.dart';
 import 'lobby.dart';
 import 'judging_engine.dart';
 import 'ui/game_app_bar.dart';
 import 'ui/game_settings_modal.dart';
 import 'auth/auth_service.dart';
+import 'audio/voice_baseline.dart';
+import 'services/hardware_profile_service.dart';
 import 'ui/intro_cinematic.dart';
 import 'ui/transitions.dart';
 import 'ui/parody_scenes_catalog.dart';
@@ -402,25 +405,30 @@ class WebRtcStageManager extends ChangeNotifier {
       }
     }
 
-    // Cinema-grade 1080p optics (`ResolutionPreset.veryHigh`) with graceful 720p fallback
+    // Auto-Hardware Capability Tier optics (`ULTRA` 1080p / `BALANCED` 720p / `SAVER` 480p)
+    // with graceful fallback if a sensor rejects the highest preset.
     _is1080pOpticsActive = false;
+    final hw_cam.ResolutionPreset targetPreset =
+        HardwareProfileService.instance.cameraResolutionPreset;
     hw_cam.CameraController? controller = await tryInit(
-      hw_cam.ResolutionPreset.veryHigh,
+      targetPreset,
       _isMicEnabled,
     );
     if (controller != null) {
-      _is1080pOpticsActive = true;
+      _is1080pOpticsActive = targetPreset == hw_cam.ResolutionPreset.veryHigh;
     } else if (!_isDisposed) {
-      controller = await tryInit(hw_cam.ResolutionPreset.veryHigh, false);
+      controller = await tryInit(targetPreset, false);
       if (controller != null) {
-        _is1080pOpticsActive = true;
+        _is1080pOpticsActive = targetPreset == hw_cam.ResolutionPreset.veryHigh;
       }
     }
-    if (controller == null && !_isDisposed) {
+    if (controller == null &&
+        !_isDisposed &&
+        targetPreset != hw_cam.ResolutionPreset.high) {
       controller = await tryInit(hw_cam.ResolutionPreset.high, _isMicEnabled);
     }
     if (controller == null && !_isDisposed) {
-      controller = await tryInit(hw_cam.ResolutionPreset.high, false);
+      controller = await tryInit(hw_cam.ResolutionPreset.medium, false);
     }
 
     if (controller == null || _isDisposed) {
@@ -428,6 +436,12 @@ class WebRtcStageManager extends ChangeNotifier {
         await controller?.dispose();
       } catch (_) {}
       return;
+    }
+
+    if (!kIsWeb) {
+      try {
+        await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      } catch (_) {}
     }
 
     // Query real hardware zoom & exposure ranges with safe finite clamp guards
@@ -699,15 +713,24 @@ class WebRtcStageManager extends ChangeNotifier {
       if (_isVoiceOnlyMode) {
         _isCameraEnabled = false;
       } else {
-        // Load active actor's 5-second Neutral Face Baseline + Stone-Faced mode flag
+        // Load active actor's permanent 5-second Neutral Face Baseline + Stone-Faced mode flag
         try {
-          final baseline = await NeutralFaceBaselineStore.loadForCurrentActor();
+          final baseline =
+              await NeutralFaceBaselineStore.loadForProfile(participantIdentity) ??
+                  await NeutralFaceBaselineStore.loadForCurrentActor();
           _facialTelemetryEngine.setNeutralBaseline(baseline);
         } catch (_) {}
         _facialTelemetryEngine.setStoneFacedMode(
           GameSettingsModal.latestConfig.stoneFacedNoLaughHazard,
         );
       }
+      // Load active actor's permanent 5-second Voice Baseline for per-actor mic sensitivity
+      try {
+        final voiceBaseline =
+            await VoiceBaselineStore.loadForProfile(participantIdentity) ??
+                await VoiceBaselineStore.loadForCurrentActor();
+        _audioProsodySampler.setVoiceBaseline(voiceBaseline);
+      } catch (_) {}
 
       final client = supabaseOrNull;
       final bool useLiveKitAsSoleCameraOwner = !isVoiceOnlyMode &&
@@ -963,6 +986,25 @@ class WebRtcStageManager extends ChangeNotifier {
     }
   }
 
+  /// Restores hardware camera preview cleanly after the app returns from true backgrounding.
+  Future<void> resumeCameraPreviewAfterBackground() async {
+    if (_isDisposed ||
+        _isVoiceOnlyMode ||
+        _role != SfuParticipantRole.activePerformer ||
+        _liveKitOwnsHardwareCamera) {
+      return;
+    }
+    if (_hwCameraController == null ||
+        !_hwCameraController!.value.isInitialized) {
+      await _initializeHardwareCamera();
+    } else if (_isCameraEnabled) {
+      try {
+        await _hwCameraController!.resumePreview();
+      } catch (_) {}
+    }
+    _safeNotifyListeners();
+  }
+
   Future<void> promoteToActivePerformer({
     String targetEmotion = 'Dramatic Intensity',
   }) async {
@@ -1205,6 +1247,7 @@ class LiveKitSoundstageScreen extends StatefulWidget {
   final String? openCoStarLeadAHandle;
   final bool isQuickPlayMode;
   final String? storyEpisodeId;
+  final bool returnVerdictScore;
 
   const LiveKitSoundstageScreen({
     super.key,
@@ -1215,6 +1258,7 @@ class LiveKitSoundstageScreen extends StatefulWidget {
     this.openCoStarLeadAHandle,
     this.isQuickPlayMode = false,
     this.storyEpisodeId,
+    this.returnVerdictScore = false,
   });
 
   @override
@@ -1364,6 +1408,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_enableStageWakelock());
     // Strictly silence all background music upon entering the Live Soundstage
     SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
       isLiveSoundstage: true,
@@ -1374,6 +1419,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _initializeStageAfterPermissions();
     _bindSpectatorHypeRealtimeChannel();
     _startVuMeterModulation();
+  }
+
+  Future<void> _enableStageWakelock() async {
+    try {
+      await WakelockPlus.enable();
+    } catch (_) {}
   }
 
   Future<void> _initializeStageAfterPermissions() async {
@@ -1529,6 +1580,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline,
         isQuickPlayMode: widget.isQuickPlayMode,
         storyEpisodeId: widget.storyEpisodeId,
+        returnVerdictScore: widget.returnVerdictScore,
       ),
     );
     if (mounted) {
@@ -1708,10 +1760,20 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
+    // NEVER pause or tear down the camera on brief AppLifecycleState.inactive
+    // blips (notification shade, gesture bar, volume HUD) during live takes.
+    if (state == AppLifecycleState.paused) {
+      try {
+        unawaited(WakelockPlus.disable());
+      } catch (_) {}
       unawaited(_stageManager.suspendHardwareForBackground());
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(_enableStageWakelock());
+      unawaited(_stageManager.resumeCameraPreviewAfterBackground());
     } else if (state == AppLifecycleState.detached) {
+      try {
+        unawaited(WakelockPlus.disable());
+      } catch (_) {}
       _stageManager.leaveSfuStage();
     }
   }
@@ -1855,10 +1917,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline,
         isQuickPlayMode: widget.isQuickPlayMode,
         storyEpisodeId: widget.storyEpisodeId,
+        returnVerdictScore: widget.returnVerdictScore,
       ),
     );
     if (!mounted) return;
-    if (widget.storyEpisodeId != null && storyReturnScore != null) {
+    if ((widget.storyEpisodeId != null || widget.returnVerdictScore) &&
+        storyReturnScore != null) {
       Navigator.of(context).pop<double?>(storyReturnScore);
       return;
     }
@@ -1974,6 +2038,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       if (ch != null) {
         supabaseOrNull?.removeChannel(ch);
       }
+    } catch (_) {}
+    try {
+      unawaited(WakelockPlus.disable());
     } catch (_) {}
     _stageManager.removeListener(_onStageUpdated);
     _stageManager.dispose();
@@ -2533,66 +2600,29 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               right: 10,
               child: _buildVocalProjectionVuMeter(),
             ),
-          // Fixture #4: Break Character / Stone-Faced Hazard Status Pill
-          if (cfg.stoneFacedNoLaughHazard && !_stealthDimmedHudMode)
-            Positioned(
-              top: 46,
-              right: 34,
-              child: GestureDetector(
-                onTap: () {
-                  _applyStageHypeReaction(
-                    kind: 'break_character',
-                    senderName: widget.localDisplayName,
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: _characterBrokenTriggered
-                        ? const Color(0xEBE11D48)
-                        : const Color(0xD905070B),
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(
-                      color: _characterBrokenTriggered
-                          ? const Color(0xFFFFD700)
-                          : const Color(0xFF10B981),
-                    ),
-                  ),
-                  child: Text(
-                    _characterBrokenTriggered
-                        ? '🚨 CHARACTER BROKEN (-15 PTS)'
-                        : '🗿 STONE-FACED 1.20x ACTIVE (TAP IF LAUGHED)',
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ),
           // Fixture #7: Standing Ovation Crowd Combo (1.15x) Badge
           if (_standingOvationComboActive && !_stealthDimmedHudMode)
             Positioned(
               bottom: 134,
               left: 14,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFFD700), Color(0xFFF59E0B)],
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFFD700), Color(0xFFF59E0B)],
+                    ),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: const Color(0xFF05070B), width: 2),
                   ),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: const Color(0xFF05070B), width: 2),
-                ),
-                child: const Text(
-                  '🔥 STANDING OVATION COMBO · 1.15x CROWD MULTIPLIER',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF05070B),
+                  child: const Text(
+                    '🔥 STANDING OVATION COMBO · 1.15x CROWD MULTIPLIER',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF05070B),
+                    ),
                   ),
                 ),
               ),
@@ -2668,100 +2698,11 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 ),
               ),
             ),
-          // Improv Twist Banner (Compact Top Pill)
-          if (_improvTwistTriggered &&
-              _activeImprovTwistPrompt != null &&
-              !_stealthDimmedHudMode)
-            Positioned(
-              top: cfg.stoneFacedNoLaughHazard ? 74 : 48,
-              left: 14,
-              right: 36,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [
-                      Color(0xEE991B1B),
-                      Color(0xEEB45309),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: const Color(0xFFFFD700),
-                    width: 1.4,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x88F59E0B),
-                      blurRadius: 10,
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.bolt_rounded,
-                      size: 18,
-                      color: Color(0xFFFFD700),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'DIRECTOR\'S CUT TWIST! (+5.0 BONUS) — ${_activeImprovTwistPrompt!}',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          // Live Floating Spectator Reactions (Golden Roses, Tomato Splatter, Standing Ovation)
-          if (_latestReactionBanner != null && !_stealthDimmedHudMode)
-            Positioned(
-              top: _improvTwistTriggered ? 114 : 74,
-              left: 14,
-              right: 36,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xEB07090E),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: _latestReactionColor,
-                    width: 1.8,
-                  ),
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _latestReactionBanner!,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w900,
-                      color: _latestReactionColor,
-                    ),
-                  ),
-                ),
-              ),
-            ),
           if (_lastTomatoSplatAt != null &&
               DateTime.now().difference(_lastTomatoSplatAt!).inSeconds < 3 &&
               !_stealthDimmedHudMode)
             Positioned(
-              top: 86,
+              top: 120,
               left: 24,
               child: IgnorePointer(
                 child: Container(
@@ -2842,7 +2783,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               child: Container(
                 color: const Color(0x88FFFBEB),
                 alignment: Alignment.topCenter,
-                padding: const EdgeInsets.only(top: 84),
+                padding: const EdgeInsets.only(top: 110),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -2868,223 +2809,396 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           // Teleprompter (Sleek Lower-Third Glass Card, Unblocking 70%+ of Face — shown once recording starts)
           if (scene != null && !_isPreRolling && !_stealthDimmedHudMode)
             _buildTeleprompterOverlay(scene),
-          // Floating "⏹️ CUT & JUDGE" + Smart 2.5s End-of-Scene Auto-Cut Pill on STAGE tab during active take
-          if (!_isPreRolling && !_isRulesBriefingActive && !_stealthDimmedHudMode)
+          // Zero-Collision Structured Top HUD Column (CUT & JUDGE / DONE LINES / HAZARD / CURVEBALL / REACTIONS / FRAMING)
+          if (!_stealthDimmedHudMode)
             Positioned(
               top: 44,
-              left: 12,
-              child: Row(
+              left: 10,
+              right: 34,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  GestureDetector(
-                    onTap: _stageManager.isFinishingTake
-                        ? null
-                        : () => _finishTakeAndNavigateToVerdict(),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFE11D48), Color(0xFF9F1239)],
-                        ),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: const Color(0xFFFFD700),
-                          width: 1.8,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0xAA05070B),
-                            offset: Offset(2, 2),
-                            blurRadius: 0,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.stop_circle_rounded,
-                            size: 15,
-                            color: Color(0xFFFFD700),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _stageManager.isFinishingTake
-                                ? 'CUTTING...'
-                                : '⏹️ CUT & JUDGE (${30 - _stageManager.performanceElapsedSeconds.clamp(0, 30)}s)',
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 10,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
+                  // Row 1: Active Take Controls ("CUT & JUDGE" + "DONE LINES (2.5s AUTO-CUT)")
+                  if (!_isPreRolling && !_isRulesBriefingActive)
+                    Row(
+                      children: [
+                        Flexible(
+                          flex: 5,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: _stageManager.isFinishingTake
+                                  ? null
+                                  : () => _finishTakeAndNavigateToVerdict(),
+                              child: Container(
+                                constraints: const BoxConstraints(minHeight: 44),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFE11D48),
+                                      Color(0xFF9F1239),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: const Color(0xFFFFD700),
+                                    width: 1.8,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0xAA05070B),
+                                      offset: Offset(2, 2),
+                                      blurRadius: 0,
+                                    ),
+                                  ],
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.stop_circle_rounded,
+                                        size: 16,
+                                        color: Color(0xFFFFD700),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        _stageManager.isFinishingTake
+                                            ? 'CUTTING...'
+                                            : '⏹️ CUT & JUDGE (${30 - _stageManager.performanceElapsedSeconds.clamp(0, 30)}s)',
+                                        style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w900,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          flex: 5,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: _triggerSmartEndOfSceneHold,
+                              child: Container(
+                                constraints: const BoxConstraints(minHeight: 44),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _postSpeechSilenceMs > 0
+                                      ? const Color(0xEB065F46)
+                                      : const Color(0xD90B0E17),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: _postSpeechSilenceMs > 0
+                                        ? const Color(0xFF10B981)
+                                        : const Color(0xFF0CB6D4),
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    _postSpeechSilenceMs > 0
+                                        ? '🎬 SCENE BEAT HOLD · AUTO-CUT IN ${((2500 - _postSpeechSilenceMs) / 1000.0).clamp(0.0, 2.5).toStringAsFixed(1)}s'
+                                        : '🎭 DONE LINES (2.5s AUTO-CUT)',
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: _triggerSmartEndOfSceneHold,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _postSpeechSilenceMs > 0
-                            ? const Color(0xEB065F46)
-                            : const Color(0xD90B0E17),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: _postSpeechSilenceMs > 0
-                              ? const Color(0xFF10B981)
-                              : const Color(0xFF0CB6D4),
-                          width: 1.5,
+                  // Row 2: Stone-Faced Hazard Toggle Pill (cleanly spaced below Row 1)
+                  if (cfg.stoneFacedNoLaughHazard) ...[
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () {
+                            _applyStageHypeReaction(
+                              kind: 'break_character',
+                              senderName: widget.localDisplayName,
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _characterBrokenTriggered
+                                  ? const Color(0xEBE11D48)
+                                  : const Color(0xD905070B),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: _characterBrokenTriggered
+                                    ? const Color(0xFFFFD700)
+                                    : const Color(0xFF10B981),
+                              ),
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _characterBrokenTriggered
+                                    ? '🚨 CHARACTER BROKEN (-15 PTS)'
+                                    : '🗿 STONE-FACED 1.20x ACTIVE (TAP IF LAUGHED)',
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 8.8,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                      child: Text(
-                        _postSpeechSilenceMs > 0
-                            ? '🎬 SCENE BEAT HOLD · AUTO-CUT IN ${((2500 - _postSpeechSilenceMs) / 1000.0).clamp(0.0, 2.5).toStringAsFixed(1)}s'
-                            : '🎭 DONE LINES (2.5s AUTO-CUT)',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
+                    ),
+                  ],
+                  // Row 3: Director's Curveball Twist Banner (8px cleanly below controls)
+                  if (_improvTwistTriggered &&
+                      _activeImprovTwistPrompt != null) ...[
+                    const SizedBox(height: 8),
+                    IgnorePointer(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [
+                              Color(0xEE991B1B),
+                              Color(0xEEB45309),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: const Color(0xFFFFD700),
+                            width: 1.4,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x88F59E0B),
+                              blurRadius: 10,
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.bolt_rounded,
+                              size: 18,
+                              color: Color(0xFFFFD700),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'DIRECTOR\'S CUT TWIST! (+5.0 BONUS) — ${_activeImprovTwistPrompt!}',
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  ),
+                  ],
+                  // Row 4: Live Floating Spectator Reactions
+                  if (_latestReactionBanner != null) ...[
+                    const SizedBox(height: 6),
+                    IgnorePointer(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xEB07090E),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: _latestReactionColor,
+                            width: 1.8,
+                          ),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            _latestReactionBanner!,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              color: _latestReactionColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  // Pre-Roll Framing Readiness Chip (Shown ONLY during Pre-Roll)
+                  if (_isPreRolling &&
+                      !_isRulesBriefingActive &&
+                      _isLocalDevicePerformer &&
+                      _stageManager.isCameraEnabled &&
+                      _stageManager.facialTelemetryEngine.isSupported) ...[
+                    const SizedBox(height: 6),
+                    IgnorePointer(
+                      child: Center(
+                        child: ValueListenableBuilder<FacialFramingStatus>(
+                          valueListenable: _stageManager
+                              .facialTelemetryEngine.framingStatusNotifier,
+                          builder: (context, framingStatus, _) {
+                            final Color chipAccent = switch (framingStatus) {
+                              FacialFramingStatus.faceLocked =>
+                                const Color(0xFF10B981),
+                              FacialFramingStatus.centerFace =>
+                                const Color(0xFFFFD700),
+                              FacialFramingStatus.stepCloser =>
+                                const Color(0xFF0CB6D4),
+                              FacialFramingStatus.searching =>
+                                const Color(0xFFF5DEB3),
+                            };
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xD907090E),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: chipAccent,
+                                  width: 1.4,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: chipAccent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    framingStatus.chipLabelFor(
+                                      baselineCalibrated: _stageManager
+                                          .facialTelemetryEngine
+                                          .hasCustomBaseline,
+                                    ),
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: chipAccent,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                  // Browser Audio Autoplay Unlock Pill
+                  if (_stageManager.needsBrowserAudioUnlock) ...[
+                    const SizedBox(height: 6),
+                    Center(
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () {
+                            HapticFeedback.mediumImpact();
+                            unawaited(_stageManager.unlockBrowserStageAudio());
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0xFFE11342),
+                                  Color(0xFF991B1B),
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFFFD700),
+                                width: 1.8,
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.volume_up_rounded,
+                                  size: 16,
+                                  color: Color(0xFFFFD700),
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  'TAP TO UNLOCK LIVE STAGE AUDIO',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           // Studio Director Vocal Rules Start Sequence Overlay (Before Player 1 Pre-Roll)
           if (_isRulesBriefingActive && !_stealthDimmedHudMode)
             _buildDirectorVocalRulesBriefingOverlay(),
-          // Pre-Roll Framing Readiness Chip (Shown ONLY during Pre-Roll, hidden once ACTION starts)
-          if (_isPreRolling &&
-              !_isRulesBriefingActive &&
-              !_stealthDimmedHudMode &&
-              _isLocalDevicePerformer &&
-              _stageManager.isCameraEnabled &&
-              _stageManager.facialTelemetryEngine.isSupported)
-            Positioned(
-              top: 48,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Center(
-                  child: ValueListenableBuilder<FacialFramingStatus>(
-                    valueListenable:
-                        _stageManager.facialTelemetryEngine.framingStatusNotifier,
-                    builder: (context, framingStatus, _) {
-                      final Color chipAccent = switch (framingStatus) {
-                        FacialFramingStatus.faceLocked =>
-                          const Color(0xFF10B981),
-                        FacialFramingStatus.centerFace =>
-                          const Color(0xFFFFD700),
-                        FacialFramingStatus.stepCloser =>
-                          const Color(0xFF0CB6D4),
-                        FacialFramingStatus.searching =>
-                          const Color(0xFFF5DEB3),
-                      };
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xD907090E),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: chipAccent, width: 1.4),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: chipAccent,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              framingStatus.chipLabelFor(
-                                baselineCalibrated: _stageManager
-                                    .facialTelemetryEngine.hasCustomBaseline,
-                              ),
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w900,
-                                color: chipAccent,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-          // iOS Safari / Desktop Browser Audio Autoplay Unlock Pill (shown ONLY when browser blocks remote audio)
-          if (_stageManager.needsBrowserAudioUnlock && !_stealthDimmedHudMode)
-            Positioned(
-              top: 86,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: GestureDetector(
-                  onTap: () {
-                    HapticFeedback.mediumImpact();
-                    unawaited(_stageManager.unlockBrowserStageAudio());
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFE11342), Color(0xFF991B1B)],
-                      ),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: const Color(0xFFFFD700),
-                        width: 1.8,
-                      ),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.volume_up_rounded,
-                          size: 16,
-                          color: Color(0xFFFFD700),
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          'TAP TO UNLOCK LIVE STAGE AUDIO',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
           // 10-Second Pre-Roll Compact Top/Bottom HUD Overlay (Leaves 80%+ center viewfinder completely unobstructed)
           if (_isPreRolling && !_isRulesBriefingActive && !_stealthDimmedHudMode)
             _buildPreRollClapperboardOverlay(scene),
@@ -3171,20 +3285,26 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                     },
                     children: [
                       // Panel 1 (Left - Director's Booth): Hardware toggles & stage controls
-                      _buildDirectorsBoothPanel(
-                        isPerformer: isPerformer,
-                        scene: scene,
+                      _KeepAliveStageTab(
+                        child: _buildDirectorsBoothPanel(
+                          isPerformer: isPerformer,
+                          scene: scene,
+                        ),
                       ),
                       // Panel 2 (Center - Main Stage): 100% dedicated to CameraPreview / LiveKit feed & Teleprompter
-                      isWideDeXOrTvLayout
-                          ? _buildWideStudioControlDeckLayout(
-                              viewfinderWidget: viewfinderWidget,
-                              scene: scene,
-                              isPerformer: isPerformer,
-                            )
-                          : viewfinderWidget,
+                      _KeepAliveStageTab(
+                        child: isWideDeXOrTvLayout
+                            ? _buildWideStudioControlDeckLayout(
+                                viewfinderWidget: viewfinderWidget,
+                                scene: scene,
+                                isPerformer: isPerformer,
+                              )
+                            : viewfinderWidget,
+                      ),
                       // Panel 3 (Right - Spectator Lounge): Live Studio Audience viewport
-                      _buildLiveStudioAudiencePanel(),
+                      _KeepAliveStageTab(
+                        child: _buildLiveStudioAudiencePanel(),
+                      ),
                     ],
                   ),
                 ),
@@ -3223,46 +3343,59 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         children: tabs.map((tab) {
           final isSelected = _activePanoramicTab == tab.index;
           return Expanded(
-            child: GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  _activePanoramicTab = tab.index;
-                });
-                _panoramicPageController.animateToPage(
-                  tab.index,
-                  duration: const Duration(milliseconds: 320),
-                  curve: Curves.easeOutCubic,
-                );
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-                decoration: BoxDecoration(
-                  gradient: isSelected
-                      ? const LinearGradient(
-                          colors: [Color(0xFFE11342), Color(0xFF991B1B)],
-                        )
-                      : null,
-                  color: isSelected ? null : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                  border: isSelected
-                      ? Border.all(color: const Color(0xFFFFD700), width: 1.6)
-                      : null,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    tab.label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.8,
-                      color: isSelected
-                          ? const Color(0xFFFFD700)
-                          : const Color(0xFF94A3B8),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    _activePanoramicTab = tab.index;
+                  });
+                  _panoramicPageController.animateToPage(
+                    tab.index,
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOutCubic,
+                  );
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  constraints: const BoxConstraints(minHeight: 46),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 11,
+                    horizontal: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: isSelected
+                        ? const LinearGradient(
+                            colors: [Color(0xFFE11342), Color(0xFF991B1B)],
+                          )
+                        : null,
+                    color: isSelected ? null : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    border: isSelected
+                        ? Border.all(
+                            color: const Color(0xFFFFD700),
+                            width: 1.6,
+                          )
+                        : null,
+                  ),
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        tab.label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8,
+                          color: isSelected
+                              ? const Color(0xFFFFD700)
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -3605,7 +3738,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '2.5D RED CARPET STAGE FX DECK · TAP TO TRIGGER ON STAGE',
+                  'RED CARPET STAGE FX DECK · TAP TO TRIGGER ON STAGE',
                   style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 10,
@@ -4257,46 +4390,93 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       );
     }
 
-    // 2. Direct Samsung Galaxy S26 Ultra Hardware Camera Preview
+    // 2. Direct Upright Hardware Camera Preview (aspect-normalized for portrait/landscape)
     final hwCam = _stageManager.hwCameraController;
     if (hwCam != null &&
         hwCam.value.isInitialized &&
         _stageManager.isCameraEnabled) {
-      return FittedBox(
-        fit: BoxFit.cover,
-        child: SizedBox(
-          width: hwCam.value.previewSize?.height ?? 720,
-          height: hwCam.value.previewSize?.width ?? 1280,
-          child: hw_cam.CameraPreview(hwCam),
+      final rawAspect = hwCam.value.aspectRatio;
+      final bool isPortrait =
+          MediaQuery.of(context).orientation == Orientation.portrait;
+      final double previewAspect = (rawAspect.isFinite && rawAspect > 0)
+          ? (isPortrait && rawAspect > 1.0 ? (1.0 / rawAspect) : rawAspect)
+          : (9.0 / 16.0);
+      return ClipRect(
+        child: FittedBox(
+          fit: BoxFit.cover,
+          child: SizedBox(
+            width: 1000.0 * previewAspect,
+            height: 1000.0,
+            child: hw_cam.CameraPreview(hwCam),
+          ),
         ),
       );
     }
 
-    return Center(
+    // Centered frosted status pill positioned cleanly ABOVE the lower-third teleprompter
+    return Align(
+      alignment: const Alignment(0.0, -0.28),
       child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.videocam_outlined,
-              size: 48,
-              color: Color(0xFFE11D48),
+        padding: const EdgeInsets.symmetric(horizontal: 24.0),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(
+            color: const Color(0xD907090E),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: const Color(0x88E11D48),
+              width: 1.5,
             ),
-            const SizedBox(height: 12),
-            Text(
-              _stageManager.isConnecting
-                  ? 'Initializing Galaxy S26 Ultra Camera & SFU Stage...'
-                  : (_stageManager.errorMessage ??
-                      'Camera Paused (${widget.lobbySession.livekitRoomName})'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.videocam_outlined,
+                size: 38,
+                color: Color(0xFFE11D48),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                _stageManager.isConnecting
+                    ? 'Initializing Studio Camera & SFU Stage...'
+                    : (_stageManager.errorMessage ??
+                        'Camera Paused (${widget.lobbySession.livekitRoomName})'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              if (!_stageManager.isConnecting) ...[
+                const SizedBox(height: 10),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFD700),
+                    foregroundColor: const Color(0xFF07090E),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    unawaited(_stageManager.resumeCameraPreviewAfterBackground());
+                  },
+                  icon: const Icon(Icons.videocam_rounded, size: 16),
+                  label: const Text(
+                    'RESUME CAMERA',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -5209,4 +5389,28 @@ class _StudioApertureReticlePainter extends CustomPainter {
   bool shouldRepaint(covariant _StudioApertureReticlePainter oldDelegate) =>
       false;
 }
+
+/// Keeps Stage, Booth, and Audience tabs alive inside the panoramic [PageView]
+/// so swiping between tabs never disposes or pauses the live [CameraController].
+class _KeepAliveStageTab extends StatefulWidget {
+  final Widget child;
+
+  const _KeepAliveStageTab({required this.child});
+
+  @override
+  State<_KeepAliveStageTab> createState() => _KeepAliveStageTabState();
+}
+
+class _KeepAliveStageTabState extends State<_KeepAliveStageTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
 

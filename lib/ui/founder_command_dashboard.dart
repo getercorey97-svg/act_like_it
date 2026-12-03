@@ -1010,15 +1010,194 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
     );
   }
 
+  Future<void> _confirmForceSignOutUser({
+    required String profileId,
+    required String handle,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0B0E17),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFFFFD700), width: 1.5),
+        ),
+        title: const Text(
+          'FORCE SIGN OUT USER',
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 14,
+            fontWeight: FontWeight.w900,
+            color: Color(0xFFFFD700),
+          ),
+        ),
+        content: Text(
+          'Immediately revoke the active session for @$handle and remove them from any live multiplayer lobbies?',
+          style: const TextStyle(fontSize: 13, color: Colors.white),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('CANCEL'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFF59E0B),
+              foregroundColor: const Color(0xFF07090E),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              'SIGN OUT USER',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    HapticFeedback.heavyImpact();
+    final res = await AuthService.instance.founderForceSignOutUser(
+      profileId,
+      targetHandle: handle,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor:
+            res.success ? const Color(0xFF065F46) : const Color(0xFF991B1B),
+        content: Text(
+          res.message,
+          style: const TextStyle(
+            fontFamily: 'monospace',
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+    unawaited(_refreshLiveRosterAndTelemetry());
+  }
+
+  Future<void> _confirmDeleteUserData({
+    required String profileId,
+    required String handle,
+  }) async {
+    final confirmCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final bool typedDelete = confirmCtrl.text.trim() == 'DELETE';
+          return AlertDialog(
+            backgroundColor: const Color(0xFF0B0E17),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: Color(0xFFE11342), width: 1.8),
+            ),
+            title: const Text(
+              '⚠️ PERMANENTLY DELETE USER DATA',
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13.5,
+                fontWeight: FontWeight.w900,
+                color: Color(0xFFE11342),
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'This permanently erases @$handle across profiles, lobby_players, match_history, qa_feedback, NDA records, and local facial/voice baselines.',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFFCBD5E1),
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: confirmCtrl,
+                  onChanged: (_) => setDlgState(() {}),
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Type DELETE to confirm',
+                    hintText: 'DELETE',
+                    filled: true,
+                    fillColor: Color(0xFF07090E),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('CANCEL'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: typedDelete
+                      ? const Color(0xFFE11342)
+                      : const Color(0xFF334155),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed:
+                    typedDelete ? () => Navigator.of(ctx).pop(true) : null,
+                child: const Text(
+                  'DELETE DATA',
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    confirmCtrl.dispose();
+    if (confirmed != true || !mounted) return;
+    HapticFeedback.heavyImpact();
+    final res = await AuthService.instance.founderDeleteUserData(
+      profileId,
+      targetHandle: handle,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor:
+            res.success ? const Color(0xFF991B1B) : const Color(0xFF475569),
+        content: Text(
+          res.message,
+          style: const TextStyle(
+            fontFamily: 'monospace',
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+    unawaited(_refreshLiveRosterAndTelemetry());
+  }
+
   Widget _buildProfileRow(Map<String, dynamic> p) {
+    final profileId = (p['id'] ?? p['user_id'] ?? '').toString();
     final handle = (p['username'] ?? 'StageStar').toString();
     final displayName = (p['display_name'] ?? handle).toString();
     final track = (p['casting_track'] ?? 'track_a_star').toString();
-    final rawTokens = p['ai_token_balance'] ?? p['ai_tokens'] ?? p['tokens_balance'] ?? 50;
-    final tokenStr = rawTokens.toString() == '999999' ? '∞' : rawTokens.toString();
+    final rawTokens =
+        p['ai_token_balance'] ?? p['ai_tokens'] ?? p['tokens_balance'] ?? 50;
+    final tokenStr =
+        rawTokens.toString() == '999999' ? '∞' : rawTokens.toString();
     final updated = (p['updated_at'] ?? p['created_at'] ?? '').toString();
     final platform = (p['platform'] ?? 'Cloud').toString();
     final isCurrent = p['is_current_device'] == true;
+    final lowerHandle = handle.trim().toLowerCase();
+    final bool isFounderRow =
+        lowerHandle == 'founder88' || lowerHandle == 'admin88';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 7),
@@ -1032,58 +1211,129 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
               : const Color(0xFF283548),
         ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(
-            isCurrent ? Icons.verified_rounded : Icons.person_pin_rounded,
-            color: isCurrent
-                ? const Color(0xFF00FF88)
-                : const Color(0xFFFFD700),
-            size: 20,
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '@$handle ($displayName)',
+          Row(
+            children: [
+              Icon(
+                isCurrent ? Icons.verified_rounded : Icons.person_pin_rounded,
+                color: isCurrent
+                    ? const Color(0xFF00FF88)
+                    : const Color(0xFFFFD700),
+                size: 20,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '@$handle ($displayName)',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Tier: $track · Device: $platform · Active: ${updated.length > 16 ? updated.substring(0, 16) : (updated.isEmpty ? 'Live' : updated)}',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0x26F5DEB3),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFF5DEB3)),
+                ),
+                child: Text(
+                  '$tokenStr TKN',
                   style: const TextStyle(
                     fontFamily: 'monospace',
-                    fontSize: 11.5,
+                    fontSize: 9.5,
                     fontWeight: FontWeight.w900,
-                    color: Colors.white,
+                    color: Color(0xFFF5DEB3),
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  'Tier: $track · Device: $platform · Active: ${updated.length > 16 ? updated.substring(0, 16) : (updated.isEmpty ? 'Live' : updated)}',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: Color(0xFF94A3B8),
+              ),
+            ],
+          ),
+          if (!isFounderRow && profileId.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFFFD700),
+                      side: const BorderSide(color: Color(0xAAFFD700)),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 6,
+                        horizontal: 8,
+                      ),
+                      minimumSize: const Size(0, 34),
+                    ),
+                    onPressed: () => _confirmForceSignOutUser(
+                      profileId: profileId,
+                      handle: handle,
+                    ),
+                    icon: const Icon(Icons.logout_rounded, size: 14),
+                    label: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'SIGN OUT',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFFF4D6D),
+                      side: const BorderSide(color: Color(0xAAE11342)),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 6,
+                        horizontal: 8,
+                      ),
+                      minimumSize: const Size(0, 34),
+                    ),
+                    onPressed: () => _confirmDeleteUserData(
+                      profileId: profileId,
+                      handle: handle,
+                    ),
+                    icon: const Icon(Icons.delete_forever_rounded, size: 14),
+                    label: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'DELETE DATA',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0x26F5DEB3),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFF5DEB3)),
-            ),
-            child: Text(
-              '$tokenStr TKN',
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 9.5,
-                fontWeight: FontWeight.w900,
-                color: Color(0xFFF5DEB3),
-              ),
-            ),
-          ),
+          ],
         ],
       ),
     );

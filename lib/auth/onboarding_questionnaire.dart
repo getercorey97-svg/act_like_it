@@ -735,7 +735,7 @@ class _OnboardingQuestionnaireScreenState
           ),
           const SizedBox(height: 12),
           const Text(
-            'SELECT YOUR 2.5D CELL-SHADED ARCHETYPE & CREDENTIALS',
+            'SELECT YOUR CELL-SHADED ARCHETYPE & CREDENTIALS',
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w900,
@@ -744,7 +744,7 @@ class _OnboardingQuestionnaireScreenState
           ),
           const SizedBox(height: 6),
           const Text(
-            'Your 2.5D Boondocks-inspired avatar physically populates the Red Carpet and reflects inside the Silver Elevator doors.',
+            'Your Boondocks-inspired avatar physically populates the Red Carpet and reflects inside the Silver Elevator doors.',
             style: TextStyle(
               fontSize: 12.5,
               color: Color(0xFF94A3B8),

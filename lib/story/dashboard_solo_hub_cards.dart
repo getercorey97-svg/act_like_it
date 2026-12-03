@@ -3,7 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../auth/auth_service.dart';
-import '../ui/lobby_models_and_realtime.dart';
+import '../ui/soundstage_audio_controller.dart';
+import '../ui/transitions.dart';
 import 'living_media_card.dart';
 import 'quick_play_catalog_15.dart';
 import 'quick_play_controller.dart';
@@ -13,14 +14,13 @@ import 'story_hub_screen.dart';
 import 'story_models.dart';
 import 'story_state_manager.dart';
 
-/// Two Headline Solo Cards placed at the top of the Red Carpet Dashboard above
-/// the Multiplayer Doors:
+/// Two Headline Solo Cards placed at the top of the Red Carpet Dashboard:
 /// 1. STORY MODE: "HOLLYWOOD RISE · SEASON 1" (`01_story_door.mp4`/`.webp`)
-/// 2. QUICK PLAY: "1-TAP INSTANT ROLL" (`02_quick_play_card.mp4`/`.webp`)
+/// 2. QUICK PLAY & COUCH PASS-AND-PLAY: (`02_quick_play_card.mp4`/`.webp`)
 ///
 /// Responsive layout:
-/// - Desktop / Wide (`>= 1100px`) and Tablet (`>= 720px`): 2-column widescreen grid.
-/// - Mobile (`< 720px`): clean stacked vertical cards with zero text truncation.
+/// - Desktop / Wide (`>= 1100px`) and Tablet (`>= 640px`): 2-column widescreen grid.
+/// - Mobile (`< 640px`): clean stacked vertical cards with zero text truncation.
 class DashboardSoloHubCards extends StatefulWidget {
   final Future<void> Function()? onBeforeNavigate;
   final VoidCallback? onAfterReturn;
@@ -61,8 +61,10 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
       await widget.onBeforeNavigate!();
     }
     if (!mounted) return;
-    await Navigator.of(context).push(
-      StageSharedTransitionRoute(page: const StoryHubScreen()),
+    await BespokeTransitionEngine.navigate(
+      context: context,
+      type: BespokeTransitionType.studioGatePushIn,
+      destination: const StoryHubScreen(),
     );
     await _refreshSoloHubState();
     widget.onAfterReturn?.call();
@@ -72,11 +74,18 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
     if (_launchingQuickPlay) return;
     setState(() => _launchingQuickPlay = true);
     try {
+      HapticFeedback.heavyImpact();
+      await SoundstageAudioController.instance.playClapperboardSnap();
       if (widget.onBeforeNavigate != null) {
         await widget.onBeforeNavigate!();
       }
       if (!mounted) return;
-      await QuickPlayController.launchInstantQuickPlay(context: context);
+      if (QuickPlayController.selectedPlayMode.value ==
+          QuickPlayPlayMode.couchPassPlay) {
+        await QuickPlayController.launchCouchPassAndPlay(context: context);
+      } else {
+        await QuickPlayController.launchInstantQuickPlay(context: context);
+      }
       await _refreshSoloHubState();
       widget.onAfterReturn?.call();
     } finally {
@@ -90,6 +99,7 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
       listenable: Listenable.merge(<Listenable>[
         StoryStateManager.instance,
         AuthService.instance,
+        QuickPlayController.selectedPlayMode,
         QuickPlayController.selectedFilter,
         QuickPlayController.masteryStats,
       ]),
@@ -97,6 +107,7 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
         final storyState = StoryStateManager.instance.state;
         final activeEp = StoryStateManager.instance.currentEpisode;
         final auth = AuthService.instance;
+        final activePlayMode = QuickPlayController.selectedPlayMode.value;
         final activeQpFilter = QuickPlayController.selectedFilter.value;
         final qpMastery = QuickPlayController.masteryStats.value;
 
@@ -111,6 +122,7 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
           isVipOrFounder: auth.isVipUnlimitedActive,
           isFounder: auth.isGodModeActive,
           freeRemaining: _freeQuickPlaysLeft,
+          activePlayMode: activePlayMode,
           activeFilter: activeQpFilter,
           masteryStats: qpMastery,
         );
@@ -157,7 +169,7 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
     return GestureDetector(
       onTap: _openStoryModeHub,
       child: Container(
-        height: 234,
+        height: 256,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: const Color(0xFFFFD700), width: 2.0),
@@ -317,9 +329,11 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
     required bool isVipOrFounder,
     required bool isFounder,
     required int freeRemaining,
+    required QuickPlayPlayMode activePlayMode,
     required QuickPlayFilter activeFilter,
     required QuickPlayMasteryStats masteryStats,
   }) {
+    final bool isCouch = activePlayMode == QuickPlayPlayMode.couchPassPlay;
     final quotaText = isFounder
         ? '∞ FOUNDER · UNLIMITED'
         : (isVipOrFounder
@@ -329,13 +343,19 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
     return GestureDetector(
       onTap: _launchingQuickPlay ? null : _triggerInstantQuickPlay,
       child: Container(
-        height: 234,
+        height: 256,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: activeFilter.accentColor, width: 2.0),
+          border: Border.all(
+            color: isCouch ? const Color(0xFFFFD700) : activeFilter.accentColor,
+            width: 2.0,
+          ),
           boxShadow: <BoxShadow>[
             BoxShadow(
-              color: activeFilter.accentColor.withValues(alpha: 0.28),
+              color: (isCouch
+                      ? const Color(0xFFFFD700)
+                      : activeFilter.accentColor)
+                  .withValues(alpha: 0.28),
               blurRadius: 18,
               offset: const Offset(0, 6),
             ),
@@ -344,11 +364,13 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
         child: LivingMediaCard(
           slot: StoryAssetRegistry.quickPlayCard,
           borderRadius: BorderRadius.circular(18),
-          accentColor: activeFilter.accentColor,
-          fallbackIcon: Icons.bolt_rounded,
-          fallbackTitle: '1-TAP INSTANT ROLL',
+          accentColor:
+              isCouch ? const Color(0xFFFFD700) : activeFilter.accentColor,
+          fallbackIcon: isCouch ? Icons.weekend_rounded : Icons.bolt_rounded,
+          fallbackTitle:
+              isCouch ? 'COUCH PASS & PLAY (2-8)' : '1-TAP INSTANT ROLL',
           overlayChild: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -413,10 +435,39 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                // Inline SOLO | COUCH PASS & PLAY (2-8) segmented toggle
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildPlayModePill(
+                        label: '🎬 SOLO',
+                        selected: !isCouch,
+                        accent: const Color(0xFF0CB6D4),
+                        onTap: () => QuickPlayController.setSelectedPlayMode(
+                          QuickPlayPlayMode.solo,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _buildPlayModePill(
+                        label: '🛋️ COUCH (2–8)',
+                        selected: isCouch,
+                        accent: const Color(0xFFFFD700),
+                        onTap: () => QuickPlayController.setSelectedPlayMode(
+                          QuickPlayPlayMode.couchPassPlay,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
                 const Spacer(),
-                const Text(
-                  'SOLO QUICK PLAY · 15 TIERED PARODIES',
-                  style: TextStyle(
+                Text(
+                  isCouch
+                      ? 'COUCH PASS & PLAY · 2–8 LOCAL ACTORS'
+                      : 'SOLO QUICK PLAY · 15 TIERED PARODIES',
+                  style: const TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 9.5,
                     fontWeight: FontWeight.w900,
@@ -429,7 +480,7 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    '1-TAP INSTANT ROLL',
+                    isCouch ? 'PASS-THE-PHONE SHOWDOWN' : '1-TAP INSTANT ROLL',
                     style: GoogleFonts.cinzel(
                       fontSize: 18,
                       fontWeight: FontWeight.w900,
@@ -462,7 +513,9 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE11342),
+                        color: isCouch
+                            ? const Color(0xFFFFD700)
+                            : const Color(0xFFE11342),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: FittedBox(
@@ -470,12 +523,16 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                         child: Text(
                           _launchingQuickPlay
                               ? 'ROLLING CAMERA...'
-                              : '⚡ 1-TAP ROLL →',
-                          style: const TextStyle(
+                              : (isCouch
+                                  ? '🛋️ SETUP COUCH CAST →'
+                                  : '⚡ 1-TAP ROLL →'),
+                          style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 10.5,
                             fontWeight: FontWeight.w900,
-                            color: Colors.white,
+                            color: isCouch
+                                ? const Color(0xFF07090E)
+                                : Colors.white,
                           ),
                         ),
                       ),
@@ -486,14 +543,18 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
                         child: Text(
-                          activeFilter == QuickPlayFilter.shuffle
-                              ? 'ROTATES EASY→MED→HARD'
-                              : '${activeFilter.targetDifficulty!.label} · ${(activeFilter.targetDifficulty!.xpMultiplier).toStringAsFixed(2)}x XP',
+                          isCouch
+                              ? '1 PHONE · 100% AI JUDGED'
+                              : (activeFilter == QuickPlayFilter.shuffle
+                                  ? 'ROTATES EASY→MED→HARD'
+                                  : '${activeFilter.targetDifficulty!.label} · ${(activeFilter.targetDifficulty!.xpMultiplier).toStringAsFixed(2)}x XP'),
                           style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 9.0,
                             fontWeight: FontWeight.w900,
-                            color: activeFilter.accentColor,
+                            color: isCouch
+                                ? const Color(0xFFFFD700)
+                                : activeFilter.accentColor,
                           ),
                         ),
                       ),
@@ -501,6 +562,46 @@ class _DashboardSoloHubCardsState extends State<DashboardSoloHubCards> {
                   ],
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlayModePill({
+    required String label,
+    required bool selected,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? accent.withValues(alpha: 0.25)
+              : const Color(0xCC07090E),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: selected ? accent : const Color(0x55FFFFFF),
+            width: selected ? 1.5 : 1.0,
+          ),
+        ),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 9.2,
+                fontWeight: FontWeight.w900,
+                color: selected ? Colors.white : const Color(0xFFCBD5E1),
+              ),
             ),
           ),
         ),

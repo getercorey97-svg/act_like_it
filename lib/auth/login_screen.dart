@@ -6,6 +6,7 @@ import '../dashboard_marquee.dart';
 import '../ui/brand_logo.dart';
 import '../ui/intro_cinematic.dart';
 import '../ui/soundstage_audio_controller.dart';
+import '../ui/transitions.dart';
 import 'auth_service.dart';
 import 'nda_tester_gate.dart';
 import 'onboarding_questionnaire.dart';
@@ -16,8 +17,8 @@ typedef AuthScreen = LivingMarqueeLoginScreen;
 /// Features a dark obsidian canvas (`#07090E`) with slow-moving Cyan, Purple,
 /// and Amber neon spotlights, the signature `ActLikeItBrandLogo` (`Hero(tag: 'act_like_it_ulogo')`),
 /// and Dual-Track Auth:
-/// - Track A ("Claim Your Star"): Full Cloud Auth + 2.5D Casting Questionnaire
-/// - Track B ("Sneak Backstage"): Instant Express Pass with 2.5D Avatar Selector
+/// - Track A ("Claim Your Star"): Full Cloud Auth + Casting Questionnaire
+/// - Track B ("Sneak Backstage"): Instant Express Pass with Avatar Selector
 class LivingMarqueeLoginScreen extends StatefulWidget {
   const LivingMarqueeLoginScreen({super.key});
 
@@ -68,6 +69,26 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
     ).animate(cardCurve);
 
     _restoreExistingSessionIfAvailable();
+    final forcedNotice = AuthService.instance.consumeForcedSignOutNotice();
+    if (forcedNotice != null && forcedNotice.isNotEmpty) {
+      _statusMessage = forcedNotice;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF991B1B),
+            duration: const Duration(seconds: 5),
+            content: Text(
+              forcedNotice,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        );
+      });
+    }
     unawaited(
       SoundstageAudioController.instance.enterZone(
         SoundstageZone.castingSignUpSet,
@@ -125,10 +146,10 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
           avatarArchetypeId: _selectedArchetypeId,
         );
         if (!mounted) return;
-        await Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => const LivingMarqueeDashboardScreen(),
-          ),
+        await BespokeTransitionEngine.navigateReplacement<void>(
+          context: context,
+          type: BespokeTransitionType.crimsonVelvetCurtain,
+          destination: const LivingMarqueeDashboardScreen(),
         );
       } finally {
         if (mounted) {
@@ -188,10 +209,10 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
             ),
           );
         } else {
-          await Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => const LivingMarqueeDashboardScreen(),
-            ),
+          await BespokeTransitionEngine.navigateReplacement<void>(
+            context: context,
+            type: BespokeTransitionType.crimsonVelvetCurtain,
+            destination: const LivingMarqueeDashboardScreen(),
           );
         }
       } catch (e) {
@@ -281,10 +302,10 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
             ),
           );
         } else {
-          await Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => const LivingMarqueeDashboardScreen(),
-            ),
+          await BespokeTransitionEngine.navigateReplacement<void>(
+            context: context,
+            type: BespokeTransitionType.crimsonVelvetCurtain,
+            destination: const LivingMarqueeDashboardScreen(),
           );
         }
       }
@@ -425,10 +446,10 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
       );
 
       if (!mounted) return;
-      await Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => const LivingMarqueeDashboardScreen(),
-        ),
+      await BespokeTransitionEngine.navigateReplacement<void>(
+        context: context,
+        type: BespokeTransitionType.crimsonVelvetCurtain,
+        destination: const LivingMarqueeDashboardScreen(),
       );
     } catch (e) {
       if (!mounted) return;
@@ -452,11 +473,11 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
           compact: false,
           enableHero: true,
           heroTag: kActLikeItBrandLogoHeroTag,
-          subtitle: '2.5D PREMIERE CASTING · DUAL-TRACK AUTH',
+          subtitle: 'PREMIERE CASTING · DUAL-TRACK AUTH',
         ),
         SizedBox(height: 8),
         Text(
-          'Choose Track A to Claim Your Star with full cloud sync, or Track B to Sneak Backstage with an instant 2.5D Archetype Pass.',
+          'Choose Track A to Claim Your Star with full cloud sync, or Track B to Sneak Backstage with an instant Archetype Pass.',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 12.0,
@@ -516,9 +537,11 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
               foregroundColor: const Color(0xFF07090E),
             ),
             onPressed: () {
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(
-                  builder: (_) => const LivingMarqueeDashboardScreen(),
+              unawaited(
+                BespokeTransitionEngine.navigateReplacement<void>(
+                  context: context,
+                  type: BespokeTransitionType.crimsonVelvetCurtain,
+                  destination: const LivingMarqueeDashboardScreen(),
                 ),
               );
             },
@@ -566,10 +589,10 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
           ),
         ),
       );
-      await Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => const LivingMarqueeDashboardScreen(),
-        ),
+      await BespokeTransitionEngine.navigateReplacement<void>(
+        context: context,
+        type: BespokeTransitionType.crimsonVelvetCurtain,
+        destination: const LivingMarqueeDashboardScreen(),
       );
     } catch (e) {
       if (!mounted) return;
@@ -916,7 +939,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
               color: Color(0xFFF59E0B),
             ),
             label: const Text(
-              'OPEN "THE RED CARPET" 2.5D CASTING QUESTIONNAIRE',
+              'OPEN "THE RED CARPET" CASTING QUESTIONNAIRE',
               style: TextStyle(
                 fontFamily: 'monospace',
                 fontSize: 11,
@@ -953,7 +976,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '2.5D AVATAR ARCHETYPE: ${chosen.name} (${chosen.roleBadge})',
+                  'AVATAR ARCHETYPE: ${chosen.name} (${chosen.roleBadge})',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
