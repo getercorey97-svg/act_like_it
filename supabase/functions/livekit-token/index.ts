@@ -1,7 +1,7 @@
 // LiveKit SFU JWT Minting Edge Function for ACT LIKE IT™
-// Deploy with: supabase functions deploy livekit-token
-// Required Supabase Edge Function Secrets:
-//   supabase secrets set LIVEKIT_URL=... LIVEKIT_API_KEY=... LIVEKIT_API_SECRET=...
+// Deployed automatically by `.github/workflows/deploy_supabase.yml`
+// Required Supabase Edge Function Secrets (100% server-side):
+//   LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
 
 declare const Deno: {
   env: { get(key: string): string | undefined };
@@ -9,23 +9,51 @@ declare const Deno: {
 };
 
 const ALLOWED_WEB_ORIGIN = 'https://act-like-it.vercel.app';
+const VERCEL_PREVIEW_ORIGIN_RE =
+  /^https:\/\/act-like-it(?:-[a-z0-9-]+)?\.vercel\.app$/i;
+const LOCALHOST_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
+
+const MAX_FIELD_LEN = 128;
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
+
+function resolveAllowedOrigin(origin: string): string {
+  const trimmed = origin.trim();
+  if (
+    trimmed === ALLOWED_WEB_ORIGIN ||
+    VERCEL_PREVIEW_ORIGIN_RE.test(trimmed) ||
+    LOCALHOST_ORIGIN_RE.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return ALLOWED_WEB_ORIGIN;
+}
 
 function buildCorsHeaders(req: Request): Record<string, string> {
-  const origin = req.headers.get('origin') ?? '';
-  const allowOrigin =
-    origin === ALLOWED_WEB_ORIGIN ||
-    origin.startsWith('http://localhost:') ||
-    origin.startsWith('http://127.0.0.1:')
-      ? origin
-      : ALLOWED_WEB_ORIGIN;
+  const allowOrigin = resolveAllowedOrigin(req.headers.get('origin') ?? '');
 
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Headers':
       'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     Vary: 'Origin',
   };
+}
+
+function jsonResponse(
+  status: number,
+  body: Record<string, unknown>,
+  corsHeaders: Record<string, string>,
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+function sanitizeField(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().slice(0, MAX_FIELD_LEN);
 }
 
 function base64UrlEncode(data: Uint8Array): string {
@@ -78,35 +106,44 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return new Response('ok', { status: 204, headers: corsHeaders });
   }
 
-  if (req.method !== 'POST') {
-    return new Response(
-      JSON.stringify({ error: 'Method not allowed. Use POST.' }),
+  const livekitUrl = (Deno.env.get('LIVEKIT_URL') ?? '').trim();
+  const apiKey = (Deno.env.get('LIVEKIT_API_KEY') ?? '').trim();
+  const apiSecret = (Deno.env.get('LIVEKIT_API_SECRET') ?? '').trim();
+
+  if (req.method === 'GET') {
+    return jsonResponse(
+      200,
       {
-        status: 405,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        ok: true,
+        function: 'livekit-token',
+        livekitConfigured: Boolean(apiKey && apiSecret),
+        hasLivekitUrl: Boolean(livekitUrl),
       },
+      corsHeaders,
+    );
+  }
+
+  if (req.method !== 'POST') {
+    return jsonResponse(
+      405,
+      { error: 'Method not allowed. Use POST.' },
+      corsHeaders,
     );
   }
 
   try {
-    const livekitUrl = (Deno.env.get('LIVEKIT_URL') ?? '').trim();
-    const apiKey = (Deno.env.get('LIVEKIT_API_KEY') ?? '').trim();
-    const apiSecret = (Deno.env.get('LIVEKIT_API_SECRET') ?? '').trim();
-
     if (!apiKey || !apiSecret) {
-      return new Response(
-        JSON.stringify({
+      return jsonResponse(
+        500,
+        {
           error:
             'Missing LIVEKIT_API_KEY or LIVEKIT_API_SECRET in Supabase Edge Function Secrets.',
-        }),
-        {
-          status: 500,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         },
+        corsHeaders,
       );
     }
 
-    const body = (await req.json()) as {
+    let body: {
       room_name?: string;
       roomName?: string;
       identity?: string;
@@ -117,30 +154,48 @@ Deno.serve(async (req: Request): Promise<Response> => {
       role?: string;
     };
 
-    const roomName = (body.room_name ?? body.roomName ?? '').trim();
-    const displayName = (
-      body.display_name ??
-      body.participantName ??
-      body.displayName ??
-      'StageActor'
-    ).trim();
-    const identity = (
-      body.identity ??
-      body.participantIdentity ??
-      body.participantName ??
-      ''
-    ).trim();
-    const role = (body.role ?? 'activePerformer').trim();
+    try {
+      const parsed = await req.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return jsonResponse(
+          400,
+          { error: 'Request body must be a JSON object.' },
+          corsHeaders,
+        );
+      }
+      body = parsed as typeof body;
+    } catch {
+      return jsonResponse(
+        400,
+        { error: 'Malformed JSON request body.' },
+        corsHeaders,
+      );
+    }
 
-    if (!roomName || !identity) {
-      return new Response(
-        JSON.stringify({
-          error: 'Both roomName/room_name and identity/participantName are required.',
-        }),
+    const roomName = sanitizeField(body.room_name ?? body.roomName);
+    const displayName =
+      sanitizeField(
+        body.display_name ?? body.participantName ?? body.displayName,
+      ) || 'StageActor';
+    const identity = sanitizeField(
+      body.identity ?? body.participantIdentity ?? body.participantName,
+    );
+    const role = sanitizeField(body.role) || 'activePerformer';
+
+    if (
+      !roomName ||
+      !identity ||
+      CONTROL_CHARS_RE.test(roomName) ||
+      CONTROL_CHARS_RE.test(identity) ||
+      CONTROL_CHARS_RE.test(displayName)
+    ) {
+      return jsonResponse(
+        400,
         {
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          error:
+            'Valid roomName/room_name and identity/participantName are required.',
         },
+        corsHeaders,
       );
     }
 
@@ -165,28 +220,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const token = await signLiveKitJwt(apiKey, apiSecret, claims);
 
-    return new Response(
-      JSON.stringify({
+    return jsonResponse(
+      200,
+      {
         token,
         url: livekitUrl,
         room_name: roomName,
         identity,
         role: isSpectator ? 'remoteSpectator' : 'activePerformer',
-      }),
-      {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       },
+      corsHeaders,
     );
   } catch (err) {
-    return new Response(
-      JSON.stringify({
-        error: err instanceof Error ? err.message : 'Failed to mint token.',
-      }),
+    return jsonResponse(
+      500,
       {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        error: err instanceof Error ? err.message : 'Failed to mint token.',
       },
+      corsHeaders,
     );
   }
 });

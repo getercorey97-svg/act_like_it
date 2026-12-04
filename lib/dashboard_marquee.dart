@@ -31,6 +31,8 @@ import 'platform/cross_platform_runtime.dart';
 import 'story/dashboard_solo_hub_cards.dart';
 import 'story/living_media_card.dart';
 import 'story/story_asset_registry.dart';
+import 'multiplayer/studio_lot_directory_sheet.dart';
+import 'multiplayer/studio_lot_presence_service.dart';
 
 export 'ui/brand_logo.dart';
 export 'ui/living_25d_animation_engine.dart';
@@ -701,20 +703,29 @@ class _LivingMarqueeDashboardScreenState
 
     final List<Widget> cards = <Widget>[
       // Card 3: Multiplayer Soundstage (asset_466836665_1796268832265747.webp)
-      _buildAnimatedDashboardCard(
-        slot: DashboardMediaRegistry.multiplayerCardSlot,
-        accentColor: const Color(0xFFE11342),
-        icon: Icons.live_tv_rounded,
-        badgeText: '6-DIGIT ROOMS · DUETS · VAULT',
-        kicker: 'LIVE SOUNDSTAGE HUB',
-        title: 'MULTIPLAYER SOUNDSTAGE',
-        subtitle:
-            '6-Digit Rooms, Duets, Tournaments, Daily Cattle Call, Scene Vault, 18+ Speakeasy & Cutting Room.',
-        ctaLabel: 'ENTER SOUNDSTAGE →',
-        onTap: () => _navigateWithTransition(
-          type: BespokeTransitionType.spotlightSweep,
-          destination: const MultiplayerSoundstageHubScreen(),
-        ),
+      AnimatedBuilder(
+        animation: StudioLotPresenceService.instance,
+        builder: (context, _) {
+          final liveCount = StudioLotPresenceService.instance.onlineLiveCount;
+          final badge = liveCount > 0
+              ? '6-DIGIT ROOMS · DUETS · $liveCount LIVE'
+              : '6-DIGIT ROOMS · DUETS · VAULT';
+          return _buildAnimatedDashboardCard(
+            slot: DashboardMediaRegistry.multiplayerCardSlot,
+            accentColor: const Color(0xFFE11342),
+            icon: Icons.live_tv_rounded,
+            badgeText: badge,
+            kicker: 'LIVE SOUNDSTAGE HUB',
+            title: 'MULTIPLAYER SOUNDSTAGE',
+            subtitle:
+                '6-Digit Rooms, Duets, Tournaments, Daily Cattle Call, Scene Vault, 18+ Speakeasy & Cutting Room.',
+            ctaLabel: 'ENTER SOUNDSTAGE →',
+            onTap: () => _navigateWithTransition(
+              type: BespokeTransitionType.spotlightSweep,
+              destination: const MultiplayerSoundstageHubScreen(),
+            ),
+          );
+        },
       ),
       // Card 4: Dressing Room (asset_522796419_1796268832597154.webp)
       _buildAnimatedDashboardCard(
@@ -1439,6 +1450,98 @@ class _MultiplayerSoundstageHubScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              AnimatedBuilder(
+                animation: StudioLotPresenceService.instance,
+                builder: (context, _) {
+                  final svc = StudioLotPresenceService.instance;
+                  final liveCount = svc.onlineLiveCount;
+                  final pendingCount = svc.unreadPendingCount;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF0A2E38), Color(0xFF1A0A14)],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: const Color(0xFF0CB6D4),
+                        width: 1.8,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0CB6D4).withValues(alpha: 0.28),
+                          blurRadius: 16,
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () {
+                          HapticFeedback.mediumImpact();
+                          unawaited(
+                            SoundstageAudioController.instance.playClickSfx(),
+                          );
+                          StudioLotDirectorySheet.open(context);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 15,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.public_rounded,
+                                color: Color(0xFF0CB6D4),
+                                size: 28,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        '🌐 FIND ONLINE ACTORS ($liveCount LIVE)',
+                                        style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFFFFD700),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      pendingCount > 0
+                                          ? '$pendingCount pending direct challenge(s) waiting · Tap to accept or challenge co-stars!'
+                                          : 'Discover live Android, iOS & Web actors, toggle LFG, and send 1v1 or Ensemble challenges.',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xFFE2E8F0),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              const Icon(
+                                Icons.arrow_forward_ios_rounded,
+                                size: 16,
+                                color: Color(0xFFFFD700),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
               _buildHubTile(
                 badge: 'HOST · 2–8 ACTORS · CALL SHEET',
                 title: 'HOST 6-DIGIT SOUNDSTAGE ROOM',

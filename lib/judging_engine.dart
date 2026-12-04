@@ -33,6 +33,8 @@ import 'ui/tutorial_overlay.dart';
 import 'auth/auth_service.dart';
 import 'services/ai_failover_router.dart';
 import 'story/living_media_card.dart';
+import 'multiplayer/online_turn_sync_controller.dart';
+import 'multiplayer/backstage_dressing_room_lounge.dart';
 import 'story/quick_play_catalog_15.dart';
 import 'story/quick_play_controller.dart';
 
@@ -2227,6 +2229,7 @@ class TriModalJudgingScreen extends StatefulWidget {
   final bool isQuickPlayMode;
   final String? storyEpisodeId;
   final bool returnVerdictScore;
+  final OnlineTurnSyncController? turnSyncController;
 
   const TriModalJudgingScreen({
     super.key,
@@ -2253,6 +2256,7 @@ class TriModalJudgingScreen extends StatefulWidget {
     this.isQuickPlayMode = false,
     this.storyEpisodeId,
     this.returnVerdictScore = false,
+    this.turnSyncController,
   });
 
   @override
@@ -2276,6 +2280,9 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   bool _directorMegaphoneReadingAloud = false;
   bool _hasAdvancedFromJudging = false;
   bool _showVerdictEnvelopeStinger = true;
+  bool _onlineVerdictPublished = false;
+  int _onlineWrapCountdownSec = 4;
+  Timer? _onlineWrapHandoffTimer;
 
   final GlobalKey _scorecardBoundaryKey = GlobalKey();
   final TextEditingController _aiCalibrationCommentController =
@@ -2643,13 +2650,75 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   }
 
   void _onEngineUpdated() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) return;
+    if (widget.turnSyncController != null &&
+        !_engine.isEvaluatingAi &&
+        !_onlineVerdictPublished) {
+      _onlineVerdictPublished = true;
+      unawaited(
+        widget.turnSyncController!.publishActiveStepProgress(
+          step: OnlineActorStep.verdictReveal,
+          secondsRemaining: 4,
+        ),
+      );
+      _startOnlineWrapAutoHandoffCountdown();
     }
+    setState(() {});
+  }
+
+  void _startOnlineWrapAutoHandoffCountdown() {
+    _onlineWrapHandoffTimer?.cancel();
+    _onlineWrapCountdownSec = 4;
+    _onlineWrapHandoffTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (timer) {
+        if (!mounted || _hasAdvancedFromJudging) {
+          timer.cancel();
+          return;
+        }
+        if (_onlineWrapCountdownSec > 1) {
+          setState(() {
+            _onlineWrapCountdownSec -= 1;
+          });
+        } else {
+          timer.cancel();
+          unawaited(_wrapOnlineTurnAndEnterDressingRoom());
+        }
+      },
+    );
+  }
+
+  Future<void> _wrapOnlineTurnAndEnterDressingRoom() async {
+    final turnSync = widget.turnSyncController;
+    if (turnSync == null || _hasAdvancedFromJudging) return;
+    _hasAdvancedFromJudging = true;
+    _onlineWrapHandoffTimer?.cancel();
+    HapticFeedback.heavyImpact();
+    _verdictStingPlayer?.stop();
+    _engine.loopController?.pause();
+
+    await turnSync.completeActorTurn(
+      actorProfileId: widget.performerUserId,
+      roundScore: _engine.compositeTriModalScore,
+    );
+    if (!mounted) return;
+
+    await BespokeTransitionEngine.navigateReplacement<void>(
+      context: context,
+      type: BespokeTransitionType.velvetMirrorSlide,
+      destination: BackstageDressingRoomLounge(
+        controller: turnSync,
+        lobbySession: widget.lobbySession,
+        localUserId: widget.localUserId ?? widget.performerUserId,
+        localDisplayName:
+            widget.localDisplayName ?? widget.performerDisplayName,
+      ),
+    );
   }
 
   @override
   void dispose() {
+    _onlineWrapHandoffTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _aiCalibrationCommentController.dispose();
     _verdictStingPlayer?.stop();
@@ -4104,6 +4173,39 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                         : null;
                 final nextPlayerName =
                     nextPlayer?.displayName ?? 'Player ${nextPlayerIndex + 1}';
+
+                if (widget.turnSyncController != null) {
+                  return SizedBox(
+                    width: double.infinity,
+                    height: 58,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFD700),
+                        foregroundColor: const Color(0xFF07090E),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          side: const BorderSide(
+                            color: Color(0xFF10B981),
+                            width: 2.2,
+                          ),
+                        ),
+                      ),
+                      onPressed: () => _wrapOnlineTurnAndEnterDressingRoom(),
+                      icon: const Icon(Icons.check_circle_rounded, size: 22),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '🪞 WRAP & ENTER DRESSING ROOM (${_onlineWrapCountdownSec}s)',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }
 
                 return GestureDetector(
                   onTap: () {

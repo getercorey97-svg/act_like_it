@@ -29,6 +29,10 @@ import 'camera/audio_prosody_sampler.dart';
 import 'platform/cross_platform_runtime.dart';
 import 'story/story_catalog_35.dart';
 import 'story/story_models.dart';
+import 'multiplayer/online_turn_sync_controller.dart';
+import 'multiplayer/cast_turn_stepper_rail.dart';
+import 'multiplayer/backstage_dressing_room_lounge.dart';
+import 'multiplayer/studio_lot_presence_service.dart';
 
 enum SfuParticipantRole {
   activePerformer,
@@ -1248,6 +1252,8 @@ class LiveKitSoundstageScreen extends StatefulWidget {
   final bool isQuickPlayMode;
   final String? storyEpisodeId;
   final bool returnVerdictScore;
+  final OnlineTurnSyncController? turnSyncController;
+  final bool isAudiencePeekMode;
 
   const LiveKitSoundstageScreen({
     super.key,
@@ -1259,6 +1265,8 @@ class LiveKitSoundstageScreen extends StatefulWidget {
     this.isQuickPlayMode = false,
     this.storyEpisodeId,
     this.returnVerdictScore = false,
+    this.turnSyncController,
+    this.isAudiencePeekMode = false,
   });
 
   @override
@@ -1270,8 +1278,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     with WidgetsBindingObserver {
   late final WebRtcStageManager _stageManager;
   late final PageController _panoramicPageController =
-      PageController(initialPage: 1);
-  int _activePanoramicTab = 1;
+      PageController(initialPage: widget.isAudiencePeekMode ? 2 : 1);
+  late int _activePanoramicTab = widget.isAudiencePeekMode ? 2 : 1;
   bool _largeTeleprompterFont = false;
   late bool _duetModeEnabled = widget.openCoStarChallengeTakeId != null ||
       GameSettingsModal.latestConfig.screenTestDuetMode;
@@ -1368,7 +1376,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       widget.lobbySession.players.length <= 1;
 
   bool get _isLocalDevicePerformer =>
-      widget.localUserId == _currentPerformerUserId || _isPassAndPlayOrAiTurn;
+      !widget.isAudiencePeekMode &&
+      (widget.localUserId == _currentPerformerUserId || _isPassAndPlayOrAiTurn);
 
   bool get _isCurrentPerformerSupportingRole =>
       _activeCastPlayer?.isSupportingRole == true ||
@@ -1451,6 +1460,13 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     setState(() {
       _permissionsResolvedForPreRoll = true;
     });
+    if (widget.isAudiencePeekMode) {
+      setState(() {
+        _isPreRolling = false;
+        _isRulesBriefingActive = false;
+      });
+      return;
+    }
     if (widget.lobbySession.currentPlayerIndex == 0) {
       _startDirectorVocalRulesBriefing();
     } else {
@@ -1676,6 +1692,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         setState(() {
           _preRollSecondsLeft -= 1;
         });
+        if (_isLocalDevicePerformer && widget.turnSyncController != null) {
+          unawaited(
+            widget.turnSyncController!.publishActiveStepProgress(
+              step: OnlineActorStep.preRoll,
+              secondsRemaining: _preRollSecondsLeft,
+            ),
+          );
+        }
       }
     });
   }
@@ -1692,6 +1716,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       _actorFinishedLinesHoldActive = false;
       _postSpeechSilenceMs = 0;
     });
+    StudioLotPresenceService.instance.setActivelyRecordingLiveTake(true);
+    if (_isLocalDevicePerformer && widget.turnSyncController != null) {
+      unawaited(
+        widget.turnSyncController!.publishActiveStepProgress(
+          step: OnlineActorStep.performingLive,
+          secondsRemaining: 30,
+        ),
+      );
+    }
     _stageManager.startRecordingTake(
       targetEmotion: widget.lobbySession.activeScene?.emotionalTarget ??
           'Dramatic Intensity',
@@ -1811,6 +1844,16 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     if (_improvTwistTriggered) return;
     HapticFeedback.heavyImpact();
     SoundstageAudioController.instance.playCurveballSiren();
+    if (_isLocalDevicePerformer && widget.turnSyncController != null) {
+      final secsLeft =
+          (30 - _stageManager.performanceElapsedSeconds).clamp(0, 30).toInt();
+      unawaited(
+        widget.turnSyncController!.publishActiveStepProgress(
+          step: OnlineActorStep.curveballActive,
+          secondsRemaining: secsLeft,
+        ),
+      );
+    }
     Future<void>.delayed(const Duration(milliseconds: 120), () {
       HapticFeedback.mediumImpact();
     });
@@ -1889,6 +1932,16 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       } catch (_) {}
     }
 
+    StudioLotPresenceService.instance.setActivelyRecordingLiveTake(false);
+    if (_isLocalDevicePerformer && widget.turnSyncController != null) {
+      unawaited(
+        widget.turnSyncController!.publishActiveStepProgress(
+          step: OnlineActorStep.aiJudging,
+          secondsRemaining: 0,
+        ),
+      );
+    }
+
     if (!mounted) return;
     final double? storyReturnScore = await BespokeTransitionEngine.navigate<double?>(
       context: context,
@@ -1918,12 +1971,18 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         isQuickPlayMode: widget.isQuickPlayMode,
         storyEpisodeId: widget.storyEpisodeId,
         returnVerdictScore: widget.returnVerdictScore,
+        turnSyncController: widget.turnSyncController,
       ),
     );
     if (!mounted) return;
     if ((widget.storyEpisodeId != null || widget.returnVerdictScore) &&
         storyReturnScore != null) {
       Navigator.of(context).pop<double?>(storyReturnScore);
+      return;
+    }
+    if (widget.turnSyncController != null &&
+        widget.turnSyncController!.localMember?.hasFinishedTurn == true) {
+      Navigator.of(context).pop();
       return;
     }
     _isNavigatingToVerdict = false;
@@ -1991,6 +2050,21 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             '15s HAPTIC ESCALATION: ${dare.escalationAt15s}';
       });
     }
+    if (_isLocalDevicePerformer &&
+        _stageManager.isRecordingTake &&
+        widget.turnSyncController != null) {
+      final secsLeft = (30 - elapsed).clamp(0, 30).toInt();
+      if (secsLeft % 2 == 0) {
+        unawaited(
+          widget.turnSyncController!.publishActiveStepProgress(
+            step: _improvTwistTriggered
+                ? OnlineActorStep.curveballActive
+                : OnlineActorStep.performingLive,
+            secondsRemaining: secsLeft,
+          ),
+        );
+      }
+    }
     // Auto-Cut at 30s on the active performer's device and transition to Judging
     if (_isLocalDevicePerformer &&
         _stageManager.isRecordingTake &&
@@ -2023,6 +2097,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   @override
   void dispose() {
+    StudioLotPresenceService.instance.setActivelyRecordingLiveTake(false);
     WidgetsBinding.instance.removeObserver(this);
     _rulesBriefingTimer?.cancel();
     _preRollTimer?.cancel();
@@ -3266,51 +3341,107 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             );
           },
         ),
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(12.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildPanoramicFloatingTabBar(),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: PageView(
-                    controller: _panoramicPageController,
-                    onPageChanged: (index) {
-                      HapticFeedback.selectionClick();
-                      setState(() {
-                        _activePanoramicTab = index;
-                      });
-                    },
-                    children: [
-                      // Panel 1 (Left - Director's Booth): Hardware toggles & stage controls
-                      _KeepAliveStageTab(
-                        child: _buildDirectorsBoothPanel(
-                          isPerformer: isPerformer,
-                          scene: scene,
+        body: Stack(
+          children: [
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.turnSyncController != null) ...[
+                      CastTurnStepperRail(
+                        controller: widget.turnSyncController!,
+                        compactHudMode: true,
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (widget.isAudiencePeekMode) ...[
+                      SizedBox(
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: const Color(0xFF140B14),
+                            foregroundColor: const Color(0xFFFFD700),
+                            side: const BorderSide(
+                              color: Color(0xFFFFD700),
+                              width: 1.5,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          onPressed: () {
+                            HapticFeedback.mediumImpact();
+                            Navigator.of(context).pop<bool>(false);
+                          },
+                          icon: const Icon(Icons.meeting_room_rounded, size: 18),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '🪞 BACK TO DRESSING ROOM',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                      // Panel 2 (Center - Main Stage): 100% dedicated to CameraPreview / LiveKit feed & Teleprompter
-                      _KeepAliveStageTab(
-                        child: isWideDeXOrTvLayout
-                            ? _buildWideStudioControlDeckLayout(
-                                viewfinderWidget: viewfinderWidget,
-                                scene: scene,
-                                isPerformer: isPerformer,
-                              )
-                            : viewfinderWidget,
-                      ),
-                      // Panel 3 (Right - Spectator Lounge): Live Studio Audience viewport
-                      _KeepAliveStageTab(
-                        child: _buildLiveStudioAudiencePanel(),
-                      ),
+                      const SizedBox(height: 8),
                     ],
-                  ),
+                    _buildPanoramicFloatingTabBar(),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: PageView(
+                        controller: _panoramicPageController,
+                        onPageChanged: (index) {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _activePanoramicTab = index;
+                          });
+                        },
+                        children: [
+                          // Panel 1 (Left - Director's Booth): Hardware toggles & stage controls
+                          _KeepAliveStageTab(
+                            child: _buildDirectorsBoothPanel(
+                              isPerformer: isPerformer,
+                              scene: scene,
+                            ),
+                          ),
+                          // Panel 2 (Center - Main Stage): 100% dedicated to CameraPreview / LiveKit feed & Teleprompter
+                          _KeepAliveStageTab(
+                            child: isWideDeXOrTvLayout
+                                ? _buildWideStudioControlDeckLayout(
+                                    viewfinderWidget: viewfinderWidget,
+                                    scene: scene,
+                                    isPerformer: isPerformer,
+                                  )
+                                : viewfinderWidget,
+                          ),
+                          // Panel 3 (Right - Spectator Lounge): Live Studio Audience viewport
+                          _KeepAliveStageTab(
+                            child: _buildLiveStudioAudiencePanel(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
+            // Even while peeking at the Audience Bleachers, pop the 5-Second Stage Call
+            // the instant it becomes this actor's turn!
+            if (widget.isAudiencePeekMode && widget.turnSyncController != null)
+              StageCallFiveSecondOverlay(
+                controller: widget.turnSyncController!,
+                onStepOnStageNow: () {
+                  widget.turnSyncController!.acknowledgeStageCallAndEnterStage();
+                  Navigator.of(context).pop<bool>(true);
+                },
+              ),
+          ],
         ),
       ),
     );

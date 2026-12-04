@@ -23,6 +23,11 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'auth/auth_service.dart';
 import 'auth/onboarding_flow.dart';
 import 'platform/cross_platform_runtime.dart';
+import 'ui/transitions.dart';
+import 'multiplayer/online_turn_sync_controller.dart';
+import 'multiplayer/backstage_dressing_room_lounge.dart';
+import 'multiplayer/studio_lot_directory_sheet.dart';
+import 'multiplayer/studio_lot_presence_service.dart';
 
 export 'ui/lobby_models_and_realtime.dart';
 export 'ui/premiere_doors_marquee.dart';
@@ -35,6 +40,8 @@ class LobbyMatchmakingScreen extends StatefulWidget {
   final bool startInJoinMode;
   final ScenePrompt? initialPromptOverride;
   final bool autoCreateOnInit;
+  final String? autoJoinRoomCode;
+  final String? challengeMatchMode;
 
   const LobbyMatchmakingScreen({
     super.key,
@@ -42,6 +49,8 @@ class LobbyMatchmakingScreen extends StatefulWidget {
     this.startInJoinMode = false,
     this.initialPromptOverride,
     this.autoCreateOnInit = false,
+    this.autoJoinRoomCode,
+    this.challengeMatchMode,
   });
 
   @override
@@ -131,6 +140,20 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
       });
     }
     await _checkClipboardForSixDigitCode();
+    final autoChallengeRoom = widget.autoJoinRoomCode?.trim();
+    if (mounted &&
+        autoChallengeRoom != null &&
+        RegExp(r'^[0-9]{6}$').hasMatch(autoChallengeRoom)) {
+      setState(() {
+        _isJoinMode = true;
+        _codeController.text = autoChallengeRoom;
+      });
+      await _lobbyManager.joinLobbyByCode(
+        roomCode: autoChallengeRoom,
+        displayName: _nameController.text,
+      );
+      return;
+    }
     final deepLinkRoom = CrossPlatformRuntime.consumePendingRoomCode();
     if (mounted && deepLinkRoom != null && deepLinkRoom.length == 6) {
       setState(() {
@@ -204,24 +227,61 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
           !_isNavigatingToStage &&
           mounted) {
         _isNavigatingToStage = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted) return;
           final current = _lobbyManager.session ?? activeSession;
-          Navigator.of(context)
-              .push(
-                StageSharedTransitionRoute(
-                  page: LiveKitSoundstageScreen(
-                    lobbySession: current,
-                    localUserId: _lobbyManager.localUserId,
-                    localDisplayName: _lobbyManager.localDisplayName,
-                  ),
+          final bool isOnlineMulti =
+              OnlineTurnSyncController.isOnlineMultiplayerLobby(current);
+          final bool isDuet =
+              widget.challengeMatchMode == 'duet' ||
+                  GameSettingsModal.latestConfig.screenTestDuetMode;
+          if (isOnlineMulti) {
+            final turnSync = OnlineTurnSyncController.obtainForSession(
+              session: current,
+              localProfileId: _lobbyManager.localUserId,
+              localStageHandle: _lobbyManager.localDisplayName,
+              isDuetSimultaneous: isDuet,
+            );
+            await turnSync.connect();
+            if (!mounted) return;
+            final bool goesLiveNow = turnSync.isLocalActorOnStage;
+            if (goesLiveNow) {
+              await BespokeTransitionEngine.navigate<void>(
+                context: context,
+                type: BespokeTransitionType.soundstageApertureEntry,
+                destination: LiveKitSoundstageScreen(
+                  lobbySession: current,
+                  localUserId: _lobbyManager.localUserId,
+                  localDisplayName: _lobbyManager.localDisplayName,
+                  turnSyncController: turnSync,
                 ),
-              )
-              .then((_) {
-            if (mounted) {
-              _isNavigatingToStage = false;
+              );
+            } else {
+              await BespokeTransitionEngine.navigate<void>(
+                context: context,
+                type: BespokeTransitionType.velvetMirrorSlide,
+                destination: BackstageDressingRoomLounge(
+                  controller: turnSync,
+                  lobbySession: current,
+                  localUserId: _lobbyManager.localUserId,
+                  localDisplayName: _lobbyManager.localDisplayName,
+                ),
+              );
             }
-          });
+          } else {
+            await Navigator.of(context).push(
+              StageSharedTransitionRoute(
+                page: LiveKitSoundstageScreen(
+                  lobbySession: current,
+                  localUserId: _lobbyManager.localUserId,
+                  localDisplayName: _lobbyManager.localDisplayName,
+                ),
+              ),
+            );
+          }
+          if (mounted) {
+            _isNavigatingToStage = false;
+          }
         });
       }
     } else {
@@ -348,6 +408,82 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
                   telemetricsTokens: _telemetricsTokens,
                   careerWins: OfflineManager.instance.totalCareerWins,
                   isOnline: OfflineManager.instance.isOnline,
+                ),
+                const SizedBox(height: 10),
+                AnimatedBuilder(
+                  animation: StudioLotPresenceService.instance,
+                  builder: (context, _) {
+                    final svc = StudioLotPresenceService.instance;
+                    final liveCount = svc.onlineLiveCount;
+                    final incomingCount = svc.unreadPendingCount;
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          HapticFeedback.mediumImpact();
+                          SoundstageAudioController.instance.playClickSfx();
+                          StudioLotDirectorySheet.open(context);
+                        },
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 50),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF102438), Color(0xFF0A1220)],
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: incomingCount > 0
+                                  ? const Color(0xFFFFD700)
+                                  : const Color(0xFF0CB6D4)
+                                      .withValues(alpha: 0.7),
+                              width: 1.4,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Color(0xFF10B981),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    incomingCount > 0
+                                        ? 'CHALLENGE WAITING ($incomingCount) · $liveCount ONLINE'
+                                        : 'FIND ONLINE ACTORS & CHALLENGE ($liveCount LIVE)',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 1.0,
+                                      color: Color(0xFFFFD700),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              const Icon(
+                                Icons.bolt_rounded,
+                                color: Color(0xFF0CB6D4),
+                                size: 20,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 10),
                 if (_savedActiveRoomCode != null) ...[
@@ -1791,16 +1927,65 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
                           await _lobbyManager
                               .launchSynchronizedMatch(syncedSession);
                           if (!mounted) return;
-                          await Navigator.of(context).push(
-                            StageSharedTransitionRoute(
-                              page: LiveKitSoundstageScreen(
-                                lobbySession: syncedSession,
-                                localUserId: _lobbyManager.localUserId,
-                                localDisplayName:
-                                    _lobbyManager.localDisplayName,
-                              ),
-                            ),
+                          final bool isOnlineMulti =
+                              OnlineTurnSyncController.isOnlineMultiplayerLobby(
+                            syncedSession,
                           );
+                          final bool isDuet =
+                              widget.challengeMatchMode == 'duet' ||
+                                  GameSettingsModal
+                                      .latestConfig.screenTestDuetMode;
+                          if (isOnlineMulti) {
+                            final turnSync =
+                                OnlineTurnSyncController.obtainForSession(
+                              session: syncedSession,
+                              localProfileId: _lobbyManager.localUserId,
+                              localStageHandle: _lobbyManager.localDisplayName,
+                              isDuetSimultaneous: isDuet,
+                            );
+                            await turnSync.connect();
+                            await turnSync.startSynchronizedRound(
+                              roundNumber: syncedSession.roundNumber,
+                            );
+                            if (!mounted) return;
+                            if (turnSync.isLocalActorOnStage) {
+                              await BespokeTransitionEngine.navigate<void>(
+                                context: context,
+                                type: BespokeTransitionType
+                                    .soundstageApertureEntry,
+                                destination: LiveKitSoundstageScreen(
+                                  lobbySession: syncedSession,
+                                  localUserId: _lobbyManager.localUserId,
+                                  localDisplayName:
+                                      _lobbyManager.localDisplayName,
+                                  turnSyncController: turnSync,
+                                ),
+                              );
+                            } else {
+                              await BespokeTransitionEngine.navigate<void>(
+                                context: context,
+                                type: BespokeTransitionType.velvetMirrorSlide,
+                                destination: BackstageDressingRoomLounge(
+                                  controller: turnSync,
+                                  lobbySession: syncedSession,
+                                  localUserId: _lobbyManager.localUserId,
+                                  localDisplayName:
+                                      _lobbyManager.localDisplayName,
+                                ),
+                              );
+                            }
+                          } else {
+                            await Navigator.of(context).push(
+                              StageSharedTransitionRoute(
+                                page: LiveKitSoundstageScreen(
+                                  lobbySession: syncedSession,
+                                  localUserId: _lobbyManager.localUserId,
+                                  localDisplayName:
+                                      _lobbyManager.localDisplayName,
+                                ),
+                              ),
+                            );
+                          }
                           if (mounted) {
                             _isNavigatingToStage = false;
                           }

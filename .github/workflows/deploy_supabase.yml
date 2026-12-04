@@ -31,7 +31,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js 24 (Node 24 runner compatibility for Supabase CLI v3)
+      - name: Set up Node.js 24
         uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -54,7 +54,7 @@ jobs:
           fi
           echo "✅ Required Supabase deployment secrets detected for project: ${SUPABASE_PROJECT_ID}"
 
-      - name: Set up Supabase CLI v3
+      - name: Set up Supabase CLI
         uses: supabase/setup-cli@v3
         with:
           version: latest
@@ -63,9 +63,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          supabase --version
           supabase link --project-ref "$SUPABASE_PROJECT_ID" --password "$SUPABASE_DB_PASSWORD"
 
-      - name: Dry-run preview & push SQL migrations safely (CLI v3)
+      - name: Dry-run preview & push SQL migrations safely
         shell: bash
         run: |
           set -euo pipefail
@@ -75,10 +76,29 @@ jobs:
             echo "ℹ️ No SQL migration files found in supabase/migrations/ — skipping db push."
             exit 0
           fi
+
+          # Detect exact supported flags across Supabase CLI v2 and v3
+          push_help="$(supabase db push --help 2>&1 || true)"
+          dry_flags=(--dry-run --include-all)
+          apply_flags=(--include-all)
+
+          if grep -q -- '--remote' <<< "$push_help"; then
+            dry_flags+=(--remote)
+            apply_flags+=(--remote)
+          elif grep -q -- '--linked' <<< "$push_help"; then
+            dry_flags+=(--linked)
+            apply_flags+=(--linked)
+          fi
+
+          if grep -q -- '--yes' <<< "$push_help"; then
+            apply_flags+=(--yes)
+          fi
+
           echo "🔎 Previewing pending migrations (${#sql_files[@]} file(s) in repository)..."
-          supabase db push --dry-run --remote
-          echo "🚀 Applying additive migrations to remote Supabase database..."
-          supabase db push --remote --yes --include-all
+          supabase db push "${dry_flags[@]}"
+
+          echo "🚀 Applying additive migrations to live Supabase database..."
+          supabase db push "${apply_flags[@]}"
           echo "✅ Database migrations pushed cleanly."
 
       - name: Sync non-empty Edge Function secrets (non-destructive)
@@ -113,19 +133,30 @@ jobs:
           done
 
           if [ "${#secret_args[@]}" -gt 0 ]; then
+            secrets_help="$(supabase secrets set --help 2>&1 || true)"
+            extra_flags=(--project-ref "$SUPABASE_PROJECT_ID")
+            if grep -q -- '--yes' <<< "$secrets_help"; then
+              extra_flags+=(--yes)
+            fi
             echo "🔐 Syncing ${#synced_names[@]} configured Edge Function secret(s): ${synced_names[*]}"
-            supabase secrets set "${secret_args[@]}" --remote="$SUPABASE_PROJECT_ID" --yes
+            supabase secrets set "${secret_args[@]}" "${extra_flags[@]}"
             echo "✅ Edge Function secrets synced without wiping untouched keys."
           else
             echo "ℹ️ No optional Edge Function secrets set in GitHub Actions — existing Supabase Dashboard secrets preserved untouched."
           fi
 
-      - name: Auto-deploy all Supabase Edge Functions (CLI v3)
+      - name: Auto-deploy all Supabase Edge Functions & verify live endpoints
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
           deployed=()
+          deploy_help="$(supabase functions deploy --help 2>&1 || true)"
+
+          deploy_base_flags=(--project-ref "$SUPABASE_PROJECT_ID" --no-verify-jwt)
+          if grep -q -- '--yes' <<< "$deploy_help"; then
+            deploy_base_flags+=(--yes)
+          fi
 
           for fn_dir in supabase/functions/*/; do
             fn_name="$(basename "$fn_dir")"
@@ -137,15 +168,32 @@ jobs:
               continue
             fi
             echo "🚀 Deploying Edge Function: ${fn_name}"
-            supabase functions deploy "$fn_name" --remote="$SUPABASE_PROJECT_ID" --yes
+            if ! supabase functions deploy "$fn_name" "${deploy_base_flags[@]}"; then
+              if grep -q -- '--use-api' <<< "$deploy_help"; then
+                echo "⚠️ Retrying ${fn_name} with server-side --use-api bundler..."
+                supabase functions deploy "$fn_name" "${deploy_base_flags[@]}" --use-api
+              else
+                exit 1
+              fi
+            fi
             deployed+=("$fn_name")
+          done
+
+          echo "🔎 Running post-deploy readiness check on Edge Functions..."
+          for fn in "${deployed[@]}"; do
+            url="https://${SUPABASE_PROJECT_ID}.supabase.co/functions/v1/${fn}"
+            http_code="$(curl -sS -o /tmp/fn_health.json -w '%{http_code}' "$url" || true)"
+            echo "   • GET ${url} -> HTTP ${http_code}"
+            if [ "$http_code" -ne 200 ]; then
+              echo "::warning::Edge Function ${fn} returned HTTP ${http_code} on GET readiness probe."
+            fi
           done
 
           {
             echo "### 🎬 ACT LIKE IT™ — Supabase Production Deploy Summary"
             echo ""
             echo "- **Project Ref:** \`${SUPABASE_PROJECT_ID}\`"
-            echo "- **Migrations:** Synced cleanly via \`supabase db push --remote --yes --include-all\`"
+            echo "- **Migrations:** Synced cleanly via \`supabase db push --include-all\`"
             echo ""
             if [ "${#deployed[@]}" -gt 0 ]; then
               echo "#### Deployed Edge Functions"

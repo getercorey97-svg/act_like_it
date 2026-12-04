@@ -1,9 +1,9 @@
 // Server-Side Multi-API AI Judge Failover Proxy for ACT LIKE IT™
-// Deploy with: supabase functions deploy ai-judge-proxy
+// Deployed automatically by `.github/workflows/deploy_supabase.yml`
 // Required Supabase Edge Function Secrets (100% server-side):
-//   supabase secrets set GEMINI_API_KEY=... GEMINI_API_KEY_BACKUP=... GROQ_API_KEY=... OPENROUTER_API_KEY=...
+//   GEMINI_API_KEY, GEMINI_API_KEY_BACKUP, GROQ_API_KEY, OPENROUTER_API_KEY
 //
-// Mirrors the exact live-verified Nov 2026 4-Tier Cascade locked to minimum MEDIUM thinking:
+// Mirrors the live-verified Nov/Dec 2026 4-Tier Cascade locked to minimum MEDIUM thinking:
 //   Tier 1: Gemini Developer API (gemini-3.8-flash -> 3.6-flash -> 3.5-flash-lite -> 3.1-flash-lite)
 //   Tier 2: Groq Cloud (whisper-large-v3-turbo/v3 + qwen/qwen3.8-27b -> openai/gpt-oss-120b -> openai/gpt-oss-20b)
 //   Tier 3: OpenRouter :free (google/gemma-4-26b-a4b-it:free -> google/gemma-4-31b-it:free -> openrouter/free)
@@ -14,9 +14,18 @@ declare const Deno: {
 };
 
 const ALLOWED_WEB_ORIGIN = 'https://act-like-it.vercel.app';
+const VERCEL_PREVIEW_ORIGIN_RE =
+  /^https:\/\/act-like-it(?:-[a-z0-9-]+)?\.vercel\.app$/i;
+const LOCALHOST_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
+
 const UPSTREAM_TIMEOUT_MS = 30000;
 const WHISPER_TIMEOUT_MS = 12000;
 const MAX_OUTPUT_TOKENS = 4096;
+const MAX_PROMPT_CHARS = 60000;
+const MAX_SYSTEM_CHARS = 20000;
+const MAX_KEYFRAME_COUNT = 6;
+const MAX_KEYFRAME_BASE64_CHARS = 2_000_000;
+const MAX_AUDIO_BASE64_CHARS = 12_000_000;
 
 const GEMINI_MODELS = [
   'gemini-3.8-flash',
@@ -48,20 +57,26 @@ const OPENROUTER_TEXT_MODELS = [
   'google/gemma-4-31b-it:free',
 ] as const;
 
+function resolveAllowedOrigin(origin: string): string {
+  const trimmed = origin.trim();
+  if (
+    trimmed === ALLOWED_WEB_ORIGIN ||
+    VERCEL_PREVIEW_ORIGIN_RE.test(trimmed) ||
+    LOCALHOST_ORIGIN_RE.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return ALLOWED_WEB_ORIGIN;
+}
+
 function buildCorsHeaders(req: Request): Record<string, string> {
-  const origin = req.headers.get('origin') ?? '';
-  const allowOrigin =
-    origin === ALLOWED_WEB_ORIGIN ||
-    origin.startsWith('http://localhost:') ||
-    origin.startsWith('http://127.0.0.1:')
-      ? origin
-      : ALLOWED_WEB_ORIGIN;
+  const allowOrigin = resolveAllowedOrigin(req.headers.get('origin') ?? '');
 
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Headers':
       'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     Vary: 'Origin',
   };
 }
@@ -92,9 +107,7 @@ async function fetchWithTimeout(
 }
 
 function stripThoughtAndParseJson(raw: string): Record<string, unknown> {
-  let cleaned = raw
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .trim();
+  let cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
   const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   if (fenced && fenced[1]) {
@@ -208,7 +221,7 @@ async function tryGeminiTier(
         },
       });
     }
-    for (const frameB64 of reqBody.jpegFrames.slice(0, 6)) {
+    for (const frameB64 of reqBody.jpegFrames.slice(0, MAX_KEYFRAME_COUNT)) {
       parts.push({
         inlineData: {
           mimeType: 'image/jpeg',
@@ -279,7 +292,13 @@ async function transcribeWithGroqWhisper(
   takeAudioMimeType: string,
 ): Promise<string | null> {
   if (!takeAudioBase64) return null;
-  const audioBytes = base64ToUint8Array(takeAudioBase64);
+  let audioBytes: Uint8Array;
+  try {
+    audioBytes = base64ToUint8Array(takeAudioBase64);
+  } catch {
+    return null;
+  }
+
   const filename = takeAudioMimeType.toLowerCase().includes('webm')
     ? 'take.webm'
     : 'take.m4a';
@@ -511,6 +530,32 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return new Response('ok', { status: 204, headers: corsHeaders });
   }
 
+  const geminiPrimary = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
+  const geminiBackup = (Deno.env.get('GEMINI_API_KEY_BACKUP') ?? '').trim();
+  const groqKey = (Deno.env.get('GROQ_API_KEY') ?? '').trim();
+  const openRouterKey = (Deno.env.get('OPENROUTER_API_KEY') ?? '').trim();
+
+  if (req.method === 'GET') {
+    const configuredProviders: string[] = [];
+    if (geminiPrimary) configuredProviders.push('GEMINI');
+    if (geminiBackup && geminiBackup !== geminiPrimary) {
+      configuredProviders.push('GEMINI-BACKUP');
+    }
+    if (groqKey) configuredProviders.push('GROQ');
+    if (openRouterKey) configuredProviders.push('OPENROUTER');
+
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        function: 'ai-judge-proxy',
+        thinkingFloor: 'MEDIUM',
+        configuredProviders,
+      },
+      corsHeaders,
+    );
+  }
+
   if (req.method !== 'POST') {
     return jsonResponse(
       405,
@@ -520,10 +565,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   try {
-    const rawBody = (await req.json()) as ProxyRequestBody;
+    let rawBody: ProxyRequestBody;
+    try {
+      const parsed = await req.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return jsonResponse(
+          400,
+          { error: 'Request body must be a JSON object.' },
+          corsHeaders,
+        );
+      }
+      rawBody = parsed as ProxyRequestBody;
+    } catch {
+      return jsonResponse(
+        400,
+        { error: 'Malformed JSON request body.' },
+        corsHeaders,
+      );
+    }
+
     const promptText =
       typeof rawBody.promptText === 'string' ? rawBody.promptText.trim() : '';
-    if (!promptText || promptText.length > 60000) {
+    if (!promptText || promptText.length > MAX_PROMPT_CHARS) {
       return jsonResponse(
         400,
         { error: 'Invalid or missing promptText payload.' },
@@ -533,7 +596,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const systemInstruction =
       typeof rawBody.systemInstruction === 'string'
-        ? rawBody.systemInstruction.trim().slice(0, 20000)
+        ? rawBody.systemInstruction.trim().slice(0, MAX_SYSTEM_CHARS)
         : '';
 
     // Strictly enforce minimum MEDIUM thinking floor (never LOW or OFF)
@@ -543,16 +606,31 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const textOnly = rawBody.textOnly === true;
     const jpegFrames = Array.isArray(rawBody.jpegKeyframesBase64)
       ? rawBody.jpegKeyframesBase64
-          .filter((s): s is string => typeof s === 'string' && s.length > 0)
-          .slice(0, 6)
+          .filter(
+            (s): s is string =>
+              typeof s === 'string' &&
+              s.length > 0 &&
+              s.length <= MAX_KEYFRAME_BASE64_CHARS,
+          )
+          .slice(0, MAX_KEYFRAME_COUNT)
       : [];
-    const takeAudioBase64 =
+
+    const rawTakeAudio =
       typeof rawBody.takeAudioBase64 === 'string'
         ? rawBody.takeAudioBase64.trim()
         : '';
+    if (rawTakeAudio.length > MAX_AUDIO_BASE64_CHARS) {
+      return jsonResponse(
+        413,
+        { error: 'takeAudioBase64 exceeds maximum allowed payload size.' },
+        corsHeaders,
+      );
+    }
+
     const takeAudioMimeType =
       typeof rawBody.takeAudioMimeType === 'string' &&
-      rawBody.takeAudioMimeType.trim().length > 0
+      rawBody.takeAudioMimeType.trim().length > 0 &&
+      rawBody.takeAudioMimeType.trim().length <= 64
         ? rawBody.takeAudioMimeType.trim()
         : 'audio/mp4';
 
@@ -562,14 +640,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       thinkingLevel,
       textOnly,
       jpegFrames,
-      takeAudioBase64,
+      takeAudioBase64: rawTakeAudio,
       takeAudioMimeType,
     };
-
-    const geminiPrimary = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
-    const geminiBackup = (Deno.env.get('GEMINI_API_KEY_BACKUP') ?? '').trim();
-    const groqKey = (Deno.env.get('GROQ_API_KEY') ?? '').trim();
-    const openRouterKey = (Deno.env.get('OPENROUTER_API_KEY') ?? '').trim();
 
     const errors: string[] = [];
 
@@ -654,7 +727,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse(
       503,
       {
-        error: 'All configured server-side AI providers are currently unavailable.',
+        error:
+          'All configured server-side AI providers are currently unavailable.',
         trace: errors,
       },
       corsHeaders,

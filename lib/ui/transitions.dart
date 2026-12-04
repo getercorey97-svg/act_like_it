@@ -265,6 +265,12 @@ class BespokeTransitionEngine {
     );
   }
 
+  static PageRouteBuilder<T> buildRoute<T>({
+    required BespokeTransitionType type,
+    required Widget destination,
+  }) =>
+      _buildRoute<T>(type: type, destination: destination);
+
   static Future<T?> navigate<T>({
     required BuildContext context,
     required BespokeTransitionType type,
