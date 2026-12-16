@@ -20,6 +20,13 @@ CREATE TABLE IF NOT EXISTS public.founder_admin_sessions (
   revoked boolean NOT NULL DEFAULT false
 );
 
+ALTER TABLE public.founder_admin_sessions
+  ADD COLUMN IF NOT EXISTS token_hash text,
+  ADD COLUMN IF NOT EXISTS username text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS expires_at timestamptz NOT NULL DEFAULT (now() + interval '24 hours'),
+  ADD COLUMN IF NOT EXISTS revoked boolean NOT NULL DEFAULT false;
+
 CREATE INDEX IF NOT EXISTS idx_founder_admin_sessions_expires_at
   ON public.founder_admin_sessions (expires_at);
 
@@ -42,13 +49,24 @@ CREATE TABLE IF NOT EXISTS public.founder_login_attempts (
   succeeded boolean NOT NULL DEFAULT false
 );
 
+ALTER TABLE public.founder_login_attempts
+  ADD COLUMN IF NOT EXISTS username text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS attempted_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS succeeded boolean NOT NULL DEFAULT false;
+
 CREATE INDEX IF NOT EXISTS idx_founder_login_attempts_user_time
   ON public.founder_login_attempts (username, attempted_at DESC);
 
 ALTER TABLE public.founder_login_attempts ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.founder_login_attempts FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON SEQUENCE public.founder_login_attempts_id_seq FROM PUBLIC, anon, authenticated;
+
+DO $$
+BEGIN
+  IF to_regclass('public.founder_login_attempts_id_seq') IS NOT NULL THEN
+    REVOKE ALL ON SEQUENCE public.founder_login_attempts_id_seq FROM PUBLIC, anon, authenticated;
+  END IF;
+END $$;
 
 DROP POLICY IF EXISTS founder_login_attempts_deny_all ON public.founder_login_attempts;
 CREATE POLICY founder_login_attempts_deny_all
@@ -58,8 +76,46 @@ CREATE POLICY founder_login_attempts_deny_all
   USING (false)
   WITH CHECK (false);
 
--- Ensure founder_admin_audit_log is also strictly locked down
+-- Ensure founder_admin_audit_log & redeem_codes columns exist and stay locked down
+CREATE TABLE IF NOT EXISTS public.founder_admin_audit_log (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  action_type text NOT NULL,
+  target_profile_id text NOT NULL,
+  actor_handle text NOT NULL DEFAULT 'founder88',
+  details jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.founder_admin_audit_log
+  ADD COLUMN IF NOT EXISTS action_type text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS target_profile_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS actor_handle text NOT NULL DEFAULT 'founder88',
+  ADD COLUMN IF NOT EXISTS details jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
+ALTER TABLE public.founder_admin_audit_log ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.founder_admin_audit_log FROM PUBLIC, anon, authenticated;
+
+DROP POLICY IF EXISTS founder_admin_audit_log_deny_all ON public.founder_admin_audit_log;
+CREATE POLICY founder_admin_audit_log_deny_all
+  ON public.founder_admin_audit_log
+  FOR ALL
+  TO anon, authenticated
+  USING (false)
+  WITH CHECK (false);
+
+DO $$
+BEGIN
+  IF to_regclass('public.redeem_codes') IS NOT NULL THEN
+    ALTER TABLE public.redeem_codes
+      ADD COLUMN IF NOT EXISTS code text,
+      ADD COLUMN IF NOT EXISTS code_hash text,
+      ADD COLUMN IF NOT EXISTS reward_type text,
+      ADD COLUMN IF NOT EXISTS max_uses integer NOT NULL DEFAULT 1,
+      ADD COLUMN IF NOT EXISTS created_by text NOT NULL DEFAULT 'founder',
+      ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+  END IF;
+END $$;
 
 -- ----------------------------------------------------------------------------
 -- STAGE 2: Private Internal Session Assertion Helper (NEVER Directly Callable)
@@ -595,12 +651,14 @@ BEGIN
     v_code := 'ALI-' || v_prefix || '-' || upper(encode(gen_random_bytes(3), 'hex'));
     INSERT INTO public.redeem_codes (
       code,
+      code_hash,
       reward_type,
       max_uses,
       created_by,
       is_active
     ) VALUES (
       v_code,
+      encode(digest(v_code, 'sha256'), 'hex'),
       v_type,
       1,
       v_actor,

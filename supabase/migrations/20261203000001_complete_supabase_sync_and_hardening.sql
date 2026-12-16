@@ -5,11 +5,14 @@
 -- ============================================================================
 -- Guarantees:
 --   1. 100% additive & idempotent (safe on fresh DBs and repeated CI pushes).
---   2. ZERO hardcoded VIP tester usernames, passwords, or API secrets.
---   3. Private credential/promo/audit tables enforce DENY-ALL RLS + REVOKE ALL.
---   4. All SECURITY DEFINER RPCs pin `SET search_path = public, extensions, pg_temp`.
---   5. Adds `public.profiles` to `supabase_realtime` so Force Sign-Out syncs live.
---   6. Issues `NOTIFY pgrst, 'reload schema'` so PostgREST exposes new columns/RPCs
+--   2. Every CREATE TABLE IF NOT EXISTS is immediately followed by idempotent
+--      ALTER TABLE ... ADD COLUMN IF NOT EXISTS for every column referenced by
+--      later indexes, RLS policies, triggers, or RPCs (zero SQLSTATE 42703).
+--   3. ZERO hardcoded VIP tester usernames, passwords, or API secrets.
+--   4. Private credential/promo/audit tables enforce DENY-ALL RLS + REVOKE ALL.
+--   5. All SECURITY DEFINER RPCs pin `SET search_path = public, extensions, pg_temp`.
+--   6. Adds `public.profiles` to `supabase_realtime` so Force Sign-Out syncs live.
+--   7. Issues `NOTIFY pgrst, 'reload schema'` so PostgREST exposes new columns/RPCs
 --      immediately after GitHub Actions finishes pushing.
 -- ============================================================================
 
@@ -50,6 +53,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 );
 
 ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS username text,
   ADD COLUMN IF NOT EXISTS email text,
   ADD COLUMN IF NOT EXISTS display_name text,
   ADD COLUMN IF NOT EXISTS avatar_id text NOT NULL DEFAULT 'marcus_lead',
@@ -91,6 +95,17 @@ CREATE TABLE IF NOT EXISTS public.scenes (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.scenes
+  ADD COLUMN IF NOT EXISTS title text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS genre text NOT NULL DEFAULT 'Drama',
+  ADD COLUMN IF NOT EXISTS era text NOT NULL DEFAULT 'Modern',
+  ADD COLUMN IF NOT EXISTS difficulty text NOT NULL DEFAULT 'Medium',
+  ADD COLUMN IF NOT EXISTS script_lines jsonb NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS prompt_context text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS is_premium boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS pack_id text,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
 CREATE TABLE IF NOT EXISTS public.scenes_late_night_after_hours (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   title text NOT NULL,
@@ -101,6 +116,15 @@ CREATE TABLE IF NOT EXISTS public.scenes_late_night_after_hours (
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.scenes_late_night_after_hours
+  ADD COLUMN IF NOT EXISTS title text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS subgenre text NOT NULL DEFAULT 'After Hours',
+  ADD COLUMN IF NOT EXISTS intensity_level text NOT NULL DEFAULT '18+ Mature',
+  ADD COLUMN IF NOT EXISTS script_lines jsonb NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS prompt_context text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS public.lobbies (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -118,9 +142,17 @@ CREATE TABLE IF NOT EXISTS public.lobbies (
 );
 
 ALTER TABLE public.lobbies
+  ADD COLUMN IF NOT EXISTS room_code text,
+  ADD COLUMN IF NOT EXISTS host_id text,
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'waiting',
+  ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'solo_spotlight',
+  ADD COLUMN IF NOT EXISTS scene_id text,
   ADD COLUMN IF NOT EXISTS ai_judging_enabled boolean NOT NULL DEFAULT true,
   ADD COLUMN IF NOT EXISTS peer_judging_enabled boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS social_judging_enabled boolean NOT NULL DEFAULT false;
+  ADD COLUMN IF NOT EXISTS social_judging_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS public.lobby_players (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -133,6 +165,16 @@ CREATE TABLE IF NOT EXISTS public.lobby_players (
   score double precision NOT NULL DEFAULT 0,
   joined_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.lobby_players
+  ADD COLUMN IF NOT EXISTS lobby_id uuid REFERENCES public.lobbies(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS user_id text,
+  ADD COLUMN IF NOT EXISTS username text NOT NULL DEFAULT 'Actor',
+  ADD COLUMN IF NOT EXISTS avatar_id text NOT NULL DEFAULT 'marcus_lead',
+  ADD COLUMN IF NOT EXISTS is_ready boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS is_host boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS score double precision NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS joined_at timestamptz NOT NULL DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS public.match_history (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -148,6 +190,18 @@ CREATE TABLE IF NOT EXISTS public.match_history (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.match_history
+  ADD COLUMN IF NOT EXISTS player_id text,
+  ADD COLUMN IF NOT EXISTS scene_title text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'quick_play',
+  ADD COLUMN IF NOT EXISTS final_score double precision NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS ai_score double precision NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS peer_score double precision NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS social_score double precision NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS academy_winner boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS director_verdict jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
 CREATE TABLE IF NOT EXISTS public.qa_feedback (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tester_handle text NOT NULL DEFAULT 'anonymous',
@@ -160,6 +214,17 @@ CREATE TABLE IF NOT EXISTS public.qa_feedback (
   status text NOT NULL DEFAULT 'open',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.qa_feedback
+  ADD COLUMN IF NOT EXISTS tester_handle text NOT NULL DEFAULT 'anonymous',
+  ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'general',
+  ADD COLUMN IF NOT EXISTS severity text NOT NULL DEFAULT 'info',
+  ADD COLUMN IF NOT EXISTS summary text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS details text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS screenshot_url text,
+  ADD COLUMN IF NOT EXISTS device_info jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'open',
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS public.nda_tester_approvals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -178,9 +243,24 @@ CREATE TABLE IF NOT EXISTS public.nda_tester_approvals (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.nda_tester_approvals
+  ADD COLUMN IF NOT EXISTS full_legal_name text,
+  ADD COLUMN IF NOT EXISTS handle text,
+  ADD COLUMN IF NOT EXISTS email text,
+  ADD COLUMN IF NOT EXISTS unique_passcode text,
+  ADD COLUMN IF NOT EXISTS passcode text,
+  ADD COLUMN IF NOT EXISTS approval_status text NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS bound_device_fingerprint text,
+  ADD COLUMN IF NOT EXISTS approved_at timestamptz,
+  ADD COLUMN IF NOT EXISTS approved_by text,
+  ADD COLUMN IF NOT EXISTS metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
 CREATE TABLE IF NOT EXISTS public.cutting_room_reels (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  creator_id text NOT NULL,
+  creator_id text NOT NULL DEFAULT '',
   creator_handle text NOT NULL DEFAULT 'Actor',
   scene_title text NOT NULL DEFAULT '',
   video_url text NOT NULL DEFAULT '',
@@ -191,34 +271,77 @@ CREATE TABLE IF NOT EXISTS public.cutting_room_reels (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.cutting_room_reels
+  ADD COLUMN IF NOT EXISTS creator_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS creator_handle text NOT NULL DEFAULT 'Actor',
+  ADD COLUMN IF NOT EXISTS scene_title text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS video_url text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS thumbnail_url text,
+  ADD COLUMN IF NOT EXISTS ai_score double precision NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS likes_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS is_public boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
 CREATE TABLE IF NOT EXISTS public.cutting_room_takes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   reel_id uuid REFERENCES public.cutting_room_reels(id) ON DELETE CASCADE,
-  actor_id text NOT NULL,
+  actor_id text NOT NULL DEFAULT '',
   clip_url text NOT NULL DEFAULT '',
   duration_ms integer NOT NULL DEFAULT 0,
   telemetry_summary jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.cutting_room_takes
+  ADD COLUMN IF NOT EXISTS reel_id uuid REFERENCES public.cutting_room_reels(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS actor_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS clip_url text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS duration_ms integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS telemetry_summary jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
 CREATE TABLE IF NOT EXISTS public.cutting_room_ratings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   reel_id uuid REFERENCES public.cutting_room_reels(id) ON DELETE CASCADE,
-  rater_id text NOT NULL,
-  rating integer NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  rater_id text NOT NULL DEFAULT '',
+  rating integer CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.cutting_room_ratings
+  ADD COLUMN IF NOT EXISTS reel_id uuid REFERENCES public.cutting_room_reels(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS rater_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS rating integer CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS public.ugc_moderation_reports (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   reporter_id text NOT NULL DEFAULT 'anonymous',
+  reported_handle text NOT NULL DEFAULT '',
+  take_id text NOT NULL DEFAULT 'lobby_report',
   target_type text NOT NULL DEFAULT 'reel',
-  target_id text NOT NULL,
-  reason text NOT NULL,
+  target_id text NOT NULL DEFAULT '',
+  reason text NOT NULL DEFAULT '',
   notes text,
+  details text,
   status text NOT NULL DEFAULT 'pending',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.ugc_moderation_reports
+  ADD COLUMN IF NOT EXISTS reporter_id text NOT NULL DEFAULT 'anonymous',
+  ADD COLUMN IF NOT EXISTS reported_handle text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS take_id text NOT NULL DEFAULT 'lobby_report',
+  ADD COLUMN IF NOT EXISTS target_type text NOT NULL DEFAULT 'reel',
+  ADD COLUMN IF NOT EXISTS target_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS notes text,
+  ADD COLUMN IF NOT EXISTS details text,
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
+CREATE INDEX IF NOT EXISTS idx_ugc_moderation_reports_created_at
+  ON public.ugc_moderation_reports (created_at DESC);
 
 CREATE TABLE IF NOT EXISTS public.paywall_intent_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -228,6 +351,13 @@ CREATE TABLE IF NOT EXISTS public.paywall_intent_logs (
   platform text NOT NULL DEFAULT 'unknown',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.paywall_intent_logs
+  ADD COLUMN IF NOT EXISTS profile_id text NOT NULL DEFAULT 'anonymous',
+  ADD COLUMN IF NOT EXISTS product_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS surface text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS platform text NOT NULL DEFAULT 'unknown',
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 CREATE INDEX IF NOT EXISTS idx_paywall_intent_logs_created_at
   ON public.paywall_intent_logs (created_at DESC);
@@ -245,8 +375,20 @@ CREATE TABLE IF NOT EXISTS public.vip_tester_credentials (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.vip_tester_credentials
+  ADD COLUMN IF NOT EXISTS slot_number integer,
+  ADD COLUMN IF NOT EXISTS username text,
+  ADD COLUMN IF NOT EXISTS password_hash text,
+  ADD COLUMN IF NOT EXISTS display_label text NOT NULL DEFAULT 'VIP Tester',
+  ADD COLUMN IF NOT EXISTS bypass_paywalls boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS last_login_at timestamptz,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
 CREATE TABLE IF NOT EXISTS public.redeem_codes (
   code text PRIMARY KEY,
+  code_hash text,
   reward_type text NOT NULL CHECK (
     reward_type IN (
       'vip_30d',
@@ -259,11 +401,24 @@ CREATE TABLE IF NOT EXISTS public.redeem_codes (
   ),
   max_uses integer NOT NULL DEFAULT 1 CHECK (max_uses >= 1),
   times_used integer NOT NULL DEFAULT 0 CHECK (times_used >= 0),
+  current_uses integer NOT NULL DEFAULT 0 CHECK (current_uses >= 0),
   expires_at timestamptz,
   created_by text NOT NULL DEFAULT 'founder',
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.redeem_codes
+  ADD COLUMN IF NOT EXISTS code text,
+  ADD COLUMN IF NOT EXISTS code_hash text,
+  ADD COLUMN IF NOT EXISTS reward_type text,
+  ADD COLUMN IF NOT EXISTS max_uses integer NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS times_used integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS current_uses integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS expires_at timestamptz,
+  ADD COLUMN IF NOT EXISTS created_by text NOT NULL DEFAULT 'founder',
+  ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS public.founder_admin_audit_log (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -273,6 +428,13 @@ CREATE TABLE IF NOT EXISTS public.founder_admin_audit_log (
   details jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.founder_admin_audit_log
+  ADD COLUMN IF NOT EXISTS action_type text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS target_profile_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS actor_handle text NOT NULL DEFAULT 'founder88',
+  ADD COLUMN IF NOT EXISTS details jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 CREATE INDEX IF NOT EXISTS idx_founder_admin_audit_log_created_at
   ON public.founder_admin_audit_log (created_at DESC);
@@ -336,7 +498,11 @@ CREATE POLICY ugc_moderation_reports_insert_any
   FOR INSERT
   TO anon, authenticated
   WITH CHECK (
-    char_length(trim(coalesce(target_id, ''))) > 0
+    (
+      char_length(trim(coalesce(target_id, ''))) > 0
+      OR char_length(trim(coalesce(take_id, ''))) > 0
+      OR char_length(trim(coalesce(reported_handle, ''))) > 0
+    )
     AND char_length(trim(coalesce(reason, ''))) > 0
   );
 

@@ -110,30 +110,78 @@ CREATE TABLE IF NOT EXISTS public.actor_friendships (
 );
 
 -- ----------------------------------------------------------------------------
--- STAGE 3 — ADDITIVE COLUMNS ON EXISTING TABLES
+-- STAGE 3 — ADDITIVE COLUMNS ON ALL TABLES (BEFORE ANY INDEX, POLICY, OR RPC)
 -- ----------------------------------------------------------------------------
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS username text,
+  ADD COLUMN IF NOT EXISTS email text,
+  ADD COLUMN IF NOT EXISTS display_name text,
+  ADD COLUMN IF NOT EXISTS avatar_id text NOT NULL DEFAULT 'the_method_actor',
+  ADD COLUMN IF NOT EXISTS stage_handle text,
+  ADD COLUMN IF NOT EXISTS career_rank text NOT NULL DEFAULT 'STUDIO NEWCOMER',
+  ADD COLUMN IF NOT EXISTS is_looking_for_match boolean DEFAULT false,
+  ADD COLUMN IF NOT EXISTS last_online_at timestamptz DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
 ALTER TABLE public.lobbies
+  ADD COLUMN IF NOT EXISTS room_code text,
+  ADD COLUMN IF NOT EXISTS host_id text,
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'waiting',
+  ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'solo_spotlight',
+  ADD COLUMN IF NOT EXISTS scene_id text,
+  ADD COLUMN IF NOT EXISTS ai_judging_enabled boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS peer_judging_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS social_judging_enabled boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS current_round integer DEFAULT 1,
   ADD COLUMN IF NOT EXISTS active_turn_index integer DEFAULT 0,
   ADD COLUMN IF NOT EXISTS active_actor_profile_id text,
   ADD COLUMN IF NOT EXISTS active_stage_step text DEFAULT 'ready_green_room',
   ADD COLUMN IF NOT EXISTS turn_order_json jsonb DEFAULT '[]'::jsonb,
-  ADD COLUMN IF NOT EXISTS step_updated_at timestamptz DEFAULT now();
+  ADD COLUMN IF NOT EXISTS step_updated_at timestamptz DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 
 ALTER TABLE public.lobby_players
+  ADD COLUMN IF NOT EXISTS lobby_id uuid REFERENCES public.lobbies(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS user_id text,
   ADD COLUMN IF NOT EXISTS profile_id text,
+  ADD COLUMN IF NOT EXISTS username text NOT NULL DEFAULT 'Actor',
   ADD COLUMN IF NOT EXISTS stage_handle text,
-  ADD COLUMN IF NOT EXISTS avatar_id text,
+  ADD COLUMN IF NOT EXISTS avatar_id text NOT NULL DEFAULT 'the_method_actor',
   ADD COLUMN IF NOT EXISTS platform text DEFAULT 'ANDROID',
   ADD COLUMN IF NOT EXISTS turn_order integer DEFAULT 0,
   ADD COLUMN IF NOT EXISTS player_step text DEFAULT 'ready_green_room',
   ADD COLUMN IF NOT EXISTS has_finished_turn boolean DEFAULT false,
   ADD COLUMN IF NOT EXISTS round_score numeric(5,2),
-  ADD COLUMN IF NOT EXISTS last_seen_at timestamptz DEFAULT now();
+  ADD COLUMN IF NOT EXISTS last_seen_at timestamptz DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS is_ready boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS is_host boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS score double precision NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS joined_at timestamptz NOT NULL DEFAULT now();
 
-ALTER TABLE public.profiles
-  ADD COLUMN IF NOT EXISTS is_looking_for_match boolean DEFAULT false,
-  ADD COLUMN IF NOT EXISTS last_online_at timestamptz DEFAULT now();
+ALTER TABLE public.player_challenges
+  ADD COLUMN IF NOT EXISTS challenger_profile_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS challenger_handle text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS challenger_avatar_id text,
+  ADD COLUMN IF NOT EXISTS challenger_platform text DEFAULT 'ANDROID',
+  ADD COLUMN IF NOT EXISTS target_profile_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS target_handle text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS room_code text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS match_mode text NOT NULL DEFAULT 'duet',
+  ADD COLUMN IF NOT EXISTS scene_category text DEFAULT 'random',
+  ADD COLUMN IF NOT EXISTS enable_curveball boolean DEFAULT true,
+  ADD COLUMN IF NOT EXISTS enable_stone_faced boolean DEFAULT false,
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS expires_at timestamptz NOT NULL DEFAULT (now() + interval '60 seconds'),
+  ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now();
+
+ALTER TABLE public.actor_friendships
+  ADD COLUMN IF NOT EXISTS owner_profile_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS friend_profile_id text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS friend_handle text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS friend_avatar_id text,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
 
 -- ----------------------------------------------------------------------------
 -- STAGE 4 — INDEXES (CREATE INDEX IF NOT EXISTS)
