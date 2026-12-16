@@ -196,7 +196,7 @@ export default function App() {
     null
   );
 
-  // Dedicated Founder's Admin Login (`admin88` / `Cg0167853!8808`) & Command Center state
+  // Dedicated Founder's Admin Login (digest-verified) & Command Center state
   const [adminUnlocked, setAdminUnlocked] = useState<boolean>(false);
   const [adminUsernameInput, setAdminUsernameInput] = useState<string>('');
   const [adminPasswordInput, setAdminPasswordInput] = useState<string>('');

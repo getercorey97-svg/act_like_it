@@ -31,7 +31,7 @@ class _QaWebPortalDashboardScreenState
     QaFeedbackReport(
       id: 'soa-alpha-001',
       testerHandle: '@s26_ultra_lead',
-      appVersion: '1.0.0+1 (S.O.A. Alpha)',
+      appVersion: '1.0.0',
       bugType: 'AI Score',
       screenshotUrl: '/app_logo.png',
       deviceInfo: const <String, dynamic>{
@@ -65,7 +65,7 @@ class _QaWebPortalDashboardScreenState
     QaFeedbackReport(
       id: 'soa-alpha-002',
       testerHandle: '@method_queen_ny',
-      appVersion: '1.0.0+1 (S.O.A. Alpha)',
+      appVersion: '1.0.0',
       bugType: 'UI',
       screenshotUrl: '/app_logo.png',
       deviceInfo: const <String, dynamic>{
@@ -154,7 +154,7 @@ class _QaWebPortalDashboardScreenState
       setState(() {
         _isLoading = false;
         _connectionStatus =
-            'HYBRID LOCAL + S.O.A. SEED STREAM (Connect Supabase for Cloud Sync)';
+            'HYBRID LOCAL + BETA SEED STREAM (Connect Supabase for Cloud Sync)';
       });
     }
   }
@@ -341,7 +341,7 @@ class _QaWebPortalDashboardScreenState
       appBar: AppBar(
         backgroundColor: const Color(0xFF0D111A),
         title: const Text(
-          'ACT LIKE IT · S.O.A. QA WEB PORTAL (/qa-dashboard)',
+          'ACT LIKE IT · BETA QA TELEMETRY PORTAL (/qa-dashboard)',
           style: TextStyle(
             fontFamily: 'monospace',
             fontSize: 14,

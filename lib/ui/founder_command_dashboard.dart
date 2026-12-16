@@ -77,6 +77,7 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
   String _selectedPromoRewardType = 'vip_30d';
   bool _isGeneratingPromo = false;
   List<String> _recentGeneratedPromoCodes = <String>[];
+  bool _founderSessionNeedsReauth = false;
 
   RealtimeChannel? _founderRealtimeChannel;
   Timer? _cooldownTickTimer;
@@ -294,32 +295,58 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
         }
       } catch (_) {}
 
-      try {
-        final dynamic slotsResp = await client
-            .rpc('founder_list_vip_tester_slots')
-            .timeout(const Duration(seconds: 5));
-        if (slotsResp is Map && slotsResp['slots'] is List) {
-          _vipTesterSlots = (slotsResp['slots'] as List)
-              .whereType<Map>()
-              .map((m) => Map<String, dynamic>.from(m))
-              .toList();
+      final founderToken = AuthService.instance.founderSessionToken;
+      if (founderToken != null && founderToken.isNotEmpty) {
+        try {
+          final dynamic slotsResp = await client
+              .rpc(
+                'founder_list_vip_tester_slots',
+                params: <String, dynamic>{'p_session_token': founderToken},
+              )
+              .timeout(const Duration(seconds: 5));
+          if (slotsResp is Map && slotsResp['slots'] is List) {
+            _vipTesterSlots = (slotsResp['slots'] as List)
+                .whereType<Map>()
+                .map((m) => Map<String, dynamic>.from(m))
+                .toList();
+            _founderSessionNeedsReauth = false;
+          }
+        } catch (e) {
+          if (AuthService.isFounderSessionError(e)) {
+            _founderSessionNeedsReauth = true;
+            await AuthService.instance.clearExpiredFounderServerSession();
+          }
         }
-      } catch (_) {}
 
-      try {
-        final dynamic intentResp = await client
-            .rpc(
-              'founder_list_paywall_intent_logs',
-              params: const <String, dynamic>{'p_limit': 20},
-            )
-            .timeout(const Duration(seconds: 5));
-        if (intentResp is Map && intentResp['logs'] is List) {
-          _paywallIntentLogs = (intentResp['logs'] as List)
-              .whereType<Map>()
-              .map((m) => Map<String, dynamic>.from(m))
-              .toList();
+        final activeToken = AuthService.instance.founderSessionToken;
+        if (activeToken != null && activeToken.isNotEmpty) {
+          try {
+            final dynamic intentResp = await client
+                .rpc(
+                  'founder_list_paywall_intent_logs',
+                  params: <String, dynamic>{
+                    'p_session_token': activeToken,
+                    'p_limit': 20,
+                  },
+                )
+                .timeout(const Duration(seconds: 5));
+            if (intentResp is Map && intentResp['logs'] is List) {
+              _paywallIntentLogs = (intentResp['logs'] as List)
+                  .whereType<Map>()
+                  .map((m) => Map<String, dynamic>.from(m))
+                  .toList();
+              _founderSessionNeedsReauth = false;
+            }
+          } catch (e) {
+            if (AuthService.isFounderSessionError(e)) {
+              _founderSessionNeedsReauth = true;
+              await AuthService.instance.clearExpiredFounderServerSession();
+            }
+          }
         }
-      } catch (_) {}
+      } else {
+        _founderSessionNeedsReauth = true;
+      }
     }
 
     // Merge active local profile + saved local roster
@@ -621,6 +648,65 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                   ],
                 ),
                 const SizedBox(height: 8),
+                if (AppConfig.hasCloudSupabase &&
+                    (_founderSessionNeedsReauth ||
+                        !auth.hasValidFounderServerSession)) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x28F59E0B),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFFF59E0B),
+                        width: 1.4,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.verified_user_rounded,
+                          color: Color(0xFFFFD700),
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Verify your 24h Founder server session to run cloud admin actions.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFFDE68A),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFFFD700),
+                            foregroundColor: const Color(0xFF07090E),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                          ),
+                          onPressed: _promptFounderReauthDialog,
+                          child: const Text(
+                            'VERIFY',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 // Quick Founder summary strip
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -1061,6 +1147,34 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
       targetHandle: handle,
     );
     if (!mounted) return;
+    if (res.sessionExpired) {
+      setState(() => _founderSessionNeedsReauth = true);
+      final renewed = await _promptFounderReauthDialog();
+      if (renewed && mounted) {
+        final retry = await AuthService.instance.founderForceSignOutUser(
+          profileId,
+          targetHandle: handle,
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: retry.success
+                ? const Color(0xFF065F46)
+                : const Color(0xFF991B1B),
+            content: Text(
+              retry.message,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        );
+        unawaited(_refreshLiveRosterAndTelemetry());
+      }
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor:
@@ -1166,6 +1280,34 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
       targetHandle: handle,
     );
     if (!mounted) return;
+    if (res.sessionExpired) {
+      setState(() => _founderSessionNeedsReauth = true);
+      final renewed = await _promptFounderReauthDialog();
+      if (renewed && mounted) {
+        final retry = await AuthService.instance.founderDeleteUserData(
+          profileId,
+          targetHandle: handle,
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: retry.success
+                ? const Color(0xFF991B1B)
+                : const Color(0xFF475569),
+            content: Text(
+              retry.message,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        );
+        unawaited(_refreshLiveRosterAndTelemetry());
+      }
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor:
@@ -2309,6 +2451,17 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                 setDlgState(() => errMsg = 'Supabase connection unavailable.');
                 return;
               }
+              final founderToken = AuthService.instance.founderSessionToken;
+              if (founderToken == null ||
+                  founderToken.isEmpty ||
+                  !AuthService.instance.hasValidFounderServerSession) {
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                final renewed = await _promptFounderReauthDialog();
+                if (renewed && mounted) {
+                  await _openEditVipTesterSlotDialog(slot);
+                }
+                return;
+              }
               setDlgState(() {
                 saving = true;
                 errMsg = null;
@@ -2318,6 +2471,7 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                     .rpc(
                       'founder_upsert_vip_tester_slot',
                       params: <String, dynamic>{
+                        'p_session_token': founderToken,
                         'p_slot_number': slotNum,
                         'p_username': userCtrl.text.trim(),
                         'p_password': passCtrl.text.trim(),
@@ -2349,6 +2503,15 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                   });
                 }
               } catch (e) {
+                if (AuthService.isFounderSessionError(e)) {
+                  await AuthService.instance.clearExpiredFounderServerSession();
+                  if (mounted) {
+                    setState(() => _founderSessionNeedsReauth = true);
+                  }
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  await _promptFounderReauthDialog();
+                  return;
+                }
                 setDlgState(() => errMsg = 'RPC error: $e');
               } finally {
                 if (ctx.mounted) setDlgState(() => saving = false);
@@ -2457,9 +2620,166 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
     passCtrl.dispose();
   }
 
+  Future<bool> _promptFounderReauthDialog() async {
+    final activeHandle =
+        AuthService.instance.currentProfile?.username.trim().isNotEmpty == true
+            ? AuthService.instance.currentProfile!.username.trim()
+            : 'founder88';
+    final userCtrl = TextEditingController(
+      text: activeHandle.toLowerCase() == 'admin88' ? 'admin88' : 'founder88',
+    );
+    final passCtrl = TextEditingController();
+    bool verifying = false;
+    String? errMsg;
+    bool authenticated = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDlgState) {
+            Future<void> submit() async {
+              final u = userCtrl.text.trim();
+              final p = passCtrl.text.trim();
+              if (u.isEmpty || p.isEmpty) {
+                setDlgState(() => errMsg = 'Enter Founder username and passcode.');
+                return;
+              }
+              setDlgState(() {
+                verifying = true;
+                errMsg = null;
+              });
+              final res = await AuthService.instance.requestFounderServerSession(
+                username: u,
+                password: p,
+              );
+              if (res.ok) {
+                authenticated = true;
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              } else {
+                setDlgState(() {
+                  verifying = false;
+                  errMsg = res.error == 'NETWORK_UNAVAILABLE'
+                      ? 'Could not reach Supabase server. Check connection.'
+                      : (res.error ?? 'Invalid Founder credentials.');
+                });
+              }
+            }
+
+            return AlertDialog(
+              backgroundColor: const Color(0xFF0B101B),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFFFFD700), width: 1.6),
+              ),
+              title: const Text(
+                'VERIFY FOUNDER SERVER SESSION',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFFFFD700),
+                ),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Admin cloud actions require an active 24-hour server-signed Founder session token.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFFCBD5E1),
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: userCtrl,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText: 'Founder Username',
+                        filled: true,
+                        fillColor: Color(0xFF07090E),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      onSubmitted: (_) => submit(),
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText: 'Founder Passcode',
+                        filled: true,
+                        fillColor: Color(0xFF07090E),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    if (errMsg != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        errMsg!,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFFFCA5A5),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: verifying ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('CANCEL'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFD700),
+                    foregroundColor: const Color(0xFF07090E),
+                  ),
+                  onPressed: verifying ? null : submit,
+                  child: Text(verifying ? 'VERIFYING...' : 'AUTHENTICATE'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    userCtrl.dispose();
+    passCtrl.dispose();
+
+    if (authenticated && mounted) {
+      setState(() => _founderSessionNeedsReauth = false);
+      unawaited(_refreshLiveRosterAndTelemetry());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Color(0xFF065F46),
+          content: Text('Founder server session verified (24h TTL active).'),
+        ),
+      );
+    }
+    return authenticated;
+  }
+
   Future<void> _handleGeneratePromoCode() async {
     final client = supabaseOrNull;
     if (client == null || _isGeneratingPromo) return;
+    var founderToken = AuthService.instance.founderSessionToken;
+    if (founderToken == null ||
+        founderToken.isEmpty ||
+        !AuthService.instance.hasValidFounderServerSession) {
+      final renewed = await _promptFounderReauthDialog();
+      if (!renewed) return;
+      founderToken = AuthService.instance.founderSessionToken;
+      if (founderToken == null || founderToken.isEmpty) return;
+    }
     HapticFeedback.mediumImpact();
     setState(() => _isGeneratingPromo = true);
     try {
@@ -2467,6 +2787,7 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
           .rpc(
             'founder_generate_promo_codes',
             params: <String, dynamic>{
+              'p_session_token': founderToken,
               'p_reward_type': _selectedPromoRewardType,
               'p_count': 1,
             },
@@ -2501,7 +2822,13 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
         }
       }
     } catch (e) {
-      if (mounted) {
+      if (AuthService.isFounderSessionError(e)) {
+        await AuthService.instance.clearExpiredFounderServerSession();
+        if (mounted) {
+          setState(() => _founderSessionNeedsReauth = true);
+          await _promptFounderReauthDialog();
+        }
+      } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Promo code generation notice: $e')),
         );

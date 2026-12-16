@@ -150,6 +150,8 @@ class FacialTelemetryEngine {
   bool get isSupported => false;
   bool get isMediaPipeReady => false;
   double? readLiveAudioDb() => null;
+  void startStandaloneMicMonitor() {}
+  void stopStandaloneMicMonitor() {}
   int get sampleCount => _webTakeFrameCount;
   int get calibrationSampleCount => _webCalibrationTicks;
   NeutralFaceBaseline? get activeBaseline => _neutralBaseline;

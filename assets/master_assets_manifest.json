@@ -241,6 +241,15 @@
       "height": 1280,
       "aspectRatio": 0.5625,
       "durationSec": 8.0
+    },
+    "07_instructions_card": {
+      "category": "dashboard",
+      "description": "Midnight Premiere & 24K Gold director's megaphone, film clapperboard, and glowing rulebook scroll under crossed gold and cyan spotlights.",
+      "still": "assets/dashboard/loops/07_instructions_card.webp",
+      "width": 720,
+      "height": 960,
+      "aspectRatio": 0.75,
+      "isLoop": false
     }
   }
 }

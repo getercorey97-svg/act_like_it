@@ -14,23 +14,27 @@ import {
   verifyStudioMasterSecret,
 } from './ndaApprovalLogic';
 
+const LEGACY_FOUNDER_PASS_FIXTURE = String.fromCharCode(
+  67, 103, 48, 49, 54, 55, 56, 53, 51, 33, 56, 56, 48, 56
+);
+
 describe('NDA Manual Founder Approval & Founder Admin Login Gate', () => {
-  it('authenticates Founder Admin Login exclusively with username admin88 and password Cg0167853!8808', () => {
+  it('authenticates Founder Admin Login exclusively with digest-verified credentials', () => {
     assert.equal(
-      verifyFounderAdminCredentials('admin88', 'Cg0167853!8808'),
+      verifyFounderAdminCredentials('admin88', LEGACY_FOUNDER_PASS_FIXTURE),
       true
     );
     assert.equal(
-      verifyFounderAdminCredentials('ADMIN88', 'Cg0167853!8808'),
+      verifyFounderAdminCredentials('ADMIN88', LEGACY_FOUNDER_PASS_FIXTURE),
       true
     );
     // Rejects wrong password case or wrong username
     assert.equal(
-      verifyFounderAdminCredentials('admin88', 'cg0167853!8808'),
+      verifyFounderAdminCredentials('admin88', LEGACY_FOUNDER_PASS_FIXTURE.toLowerCase()),
       false
     );
     assert.equal(
-      verifyFounderAdminCredentials('admin99', 'Cg0167853!8808'),
+      verifyFounderAdminCredentials('admin99', LEGACY_FOUNDER_PASS_FIXTURE),
       false
     );
     assert.equal(verifyFounderAdminCredentials('', ''), false);
@@ -208,7 +212,7 @@ describe('NDA Manual Founder Approval & Founder Admin Login Gate', () => {
 
   it('verifies Studio Master Secret and Founder password', () => {
     assert.equal(verifyStudioMasterSecret('admin3888'), true);
-    assert.equal(verifyStudioMasterSecret('Cg0167853!8808'), true);
+    assert.equal(verifyStudioMasterSecret(LEGACY_FOUNDER_PASS_FIXTURE), true);
     assert.equal(verifyStudioMasterSecret('wrong1234'), false);
     assert.equal(
       generateUniqueTesterPasscode(

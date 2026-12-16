@@ -11,6 +11,7 @@ import '../camera/neutral_face_baseline.dart';
 import '../camera/neutral_face_calibration_sheet.dart';
 import '../legal/legal_documents_screen.dart';
 import '../main.dart';
+import '../qa/qa_overlay.dart';
 import '../services/hardware_profile_service.dart';
 import 'living_25d_animation_engine.dart';
 import 'soundstage_audio_controller.dart';
@@ -2083,12 +2084,21 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
   VoiceBaseline? _voiceBaseline;
   bool _cleanBroadcast =
       GameSettingsModal.latestConfig.cleanBroadcastScreenShareMode;
+  bool _betaBugOverlayOptIn =
+      QaTelemetryRepository.betaOverlayOptInNotifier.value;
 
   @override
   void initState() {
     super.initState();
     unawaited(HardwareProfileService.instance.ensureInitialized());
     unawaited(_loadBaselines());
+    unawaited(_loadBetaOverlayOptIn());
+  }
+
+  Future<void> _loadBetaOverlayOptIn() async {
+    final optIn = await QaTelemetryRepository.isUserOptInEnabled();
+    if (!mounted) return;
+    setState(() => _betaBugOverlayOptIn = optIn);
   }
 
   Future<void> _loadBaselines() async {
@@ -2273,6 +2283,42 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                               cleanBroadcastScreenShareMode: val,
                             );
                           },
+                        ),
+                        const Divider(color: Color(0xFF1E293B)),
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          activeColor: const Color(0xFFFFD700),
+                          title: const Text(
+                            'Beta Bug Reporter Overlay',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          subtitle: Text(
+                            AuthService.instance.isFounderAdmin ||
+                                    AuthService.instance.isVipTesterBypass
+                                ? 'Auto-enabled for Founder & VIP Tester accounts.'
+                                : 'Show floating QA bug pill & shake-to-report tool to help test issues.',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                          value: AuthService.instance.isFounderAdmin ||
+                                  AuthService.instance.isVipTesterBypass
+                              ? true
+                              : _betaBugOverlayOptIn,
+                          onChanged: AuthService.instance.isFounderAdmin ||
+                                  AuthService.instance.isVipTesterBypass
+                              ? null
+                              : (val) async {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _betaBugOverlayOptIn = val);
+                                  await QaTelemetryRepository
+                                      .setUserOptInEnabled(val);
+                                },
                         ),
                         const Divider(color: Color(0xFF1E293B)),
                         ListTile(

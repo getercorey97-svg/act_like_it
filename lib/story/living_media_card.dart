@@ -41,6 +41,11 @@ class DashboardMediaRegistry {
   static const String cardSettingsImage =
       'assets/dashboard/loops/asset_143995372_1796268833420813.webp';
 
+  /// Card 7: Instructions — 24K brushed gold director's megaphone, Hollywood
+  /// clapperboard & glowing rulebook scroll under crossed gold/cyan spotlights.
+  static const String cardInstructionsImage =
+      'assets/dashboard/loops/07_instructions_card.webp';
+
   static const StoryMediaSlot multiplayerCardSlot = StoryMediaSlot(
     key: 'dashboard_multiplayer_soundstage',
     label: 'Multiplayer Soundstage',
@@ -69,12 +74,12 @@ class DashboardMediaRegistry {
     videoAssetPath: null,
   );
 
-  /// Card 7: Instructions — Cohesive 60fps Midnight Premiere animated fallback
-  /// canvas (zero broken asset or blank box).
+  /// Card 7: Instructions — Bespoke Midnight Premiere & 24K Gold `.webp` artwork
+  /// with procedural animated fallback canvas if unavailable.
   static const StoryMediaSlot instructionsCardSlot = StoryMediaSlot(
     key: 'dashboard_instructions',
     label: 'Instructions',
-    stillAssetPath: null,
+    stillAssetPath: cardInstructionsImage,
     videoAssetPath: null,
   );
 
@@ -530,43 +535,45 @@ class _LivingMediaCardState extends State<LivingMediaCard>
     // - 11s ease-in-out Ken Burns breathing zoom (1.00 -> 1.07 -> 1.00)
     // - Subtle horizontal drift (-6px -> +6px)
     // - Sweeping 24K gold/cyan diagonal spotlight beam shimmer + rising dust motes
-    return AnimatedBuilder(
-      animation: Listenable.merge(<Listenable>[
-        _livingPhotoController,
-        _ambientSweepController,
-      ]),
-      child: baseImage,
-      builder: (context, child) {
-        final double eased =
-            Curves.easeInOut.transform(_livingPhotoController.value);
-        final double scale = 1.00 + (0.07 * eased);
-        final double dx = -6.0 + (12.0 * eased);
-        final double dy = math.sin(eased * math.pi) * -2.5;
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: Listenable.merge(<Listenable>[
+          _livingPhotoController,
+          _ambientSweepController,
+        ]),
+        child: baseImage,
+        builder: (context, child) {
+          final double eased =
+              Curves.easeInOut.transform(_livingPhotoController.value);
+          final double scale = 1.00 + (0.07 * eased);
+          final double dx = -6.0 + (12.0 * eased);
+          final double dy = math.sin(eased * math.pi) * -2.5;
 
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            Transform.translate(
-              offset: Offset(dx, dy),
-              child: Transform.scale(
-                scale: scale,
-                child: child,
-              ),
-            ),
-            IgnorePointer(
-              ignoring: true,
-              child: CustomPaint(
-                painter: _LivingPhotoSpotlightAndMotesPainter(
-                  sweepProgress: _ambientSweepController.value,
-                  breatheProgress: eased,
-                  accentColor: widget.accentColor,
-                  seedHash: widget.slot.key.hashCode,
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Transform.translate(
+                offset: Offset(dx, dy),
+                child: Transform.scale(
+                  scale: scale,
+                  child: child,
                 ),
               ),
-            ),
-          ],
-        );
-      },
+              IgnorePointer(
+                ignoring: true,
+                child: CustomPaint(
+                  painter: _LivingPhotoSpotlightAndMotesPainter(
+                    sweepProgress: _ambientSweepController.value,
+                    breatheProgress: eased,
+                    accentColor: widget.accentColor,
+                    seedHash: widget.slot.key.hashCode,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 

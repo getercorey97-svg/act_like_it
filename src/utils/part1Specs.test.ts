@@ -657,4 +657,80 @@ test('1-Tap Social Login, 2-8 Player Turn Engine, Vocal Rules Briefing, 2.5s Sma
   }
 });
 
+test('Public Launch Readiness Decisions (1A Founder Session Auth Lockdown, 2A Clean QA Overlay, 3A Live Mic Voice Calibration, 4B Card 7 Artwork, 5A Legacy SDK Removal, 6A Paywall Placeholders)', () => {
+  const sessionSql = fs.readFileSync(
+    'supabase/migrations/20261216000001_founder_session_auth_lockdown.sql',
+    'utf8'
+  );
+  const authDart = fs.readFileSync('lib/auth/auth_service.dart', 'utf8');
+  const founderDashDart = fs.readFileSync(
+    'lib/ui/founder_command_dashboard.dart',
+    'utf8'
+  );
+  const qaOverlayDart = fs.readFileSync('lib/qa/qa_overlay.dart', 'utf8');
+  const qaPortalDart = fs.readFileSync('lib/qa/qa_web_portal.dart', 'utf8');
+  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+  const voiceCalDart = fs.readFileSync(
+    'lib/audio/voice_calibration_sheet.dart',
+    'utf8'
+  );
+  const livingCardDart = fs.readFileSync(
+    'lib/story/living_media_card.dart',
+    'utf8'
+  );
+  const pubspecDisk = fs.readFileSync('pubspec.yaml', 'utf8');
+  const manifestJson = JSON.parse(
+    fs.readFileSync('assets/master_assets_manifest.json', 'utf8')
+  );
+
+  // 1A: Server-side Founder session auth lockdown across all 6 founder_* RPCs
+  assert.ok(sessionSql.includes('CREATE TABLE IF NOT EXISTS public.founder_admin_sessions'));
+  assert.ok(sessionSql.includes('CREATE TABLE IF NOT EXISTS public.founder_login_attempts'));
+  assert.ok(sessionSql.includes('CREATE OR REPLACE FUNCTION public.verify_founder_login('));
+  assert.ok(sessionSql.includes('CREATE OR REPLACE FUNCTION public.revoke_founder_session('));
+  assert.ok(sessionSql.includes('CREATE OR REPLACE FUNCTION public._assert_valid_founder_session('));
+  assert.ok(sessionSql.includes('DROP FUNCTION IF EXISTS public.founder_force_signout_user(text);'));
+  assert.ok(sessionSql.includes('DROP FUNCTION IF EXISTS public.founder_delete_user_data(text);'));
+  assert.ok(sessionSql.includes('DROP FUNCTION IF EXISTS public.founder_list_vip_tester_slots();'));
+  assert.ok(sessionSql.includes('DROP FUNCTION IF EXISTS public.founder_upsert_vip_tester_slot(integer, text, text, text, boolean);'));
+  assert.ok(sessionSql.includes('DROP FUNCTION IF EXISTS public.founder_generate_promo_codes(text, integer);'));
+  assert.ok(sessionSql.includes('DROP FUNCTION IF EXISTS public.founder_list_paywall_intent_logs(integer);'));
+  assert.ok(authDart.includes("'verify_founder_login'"));
+  assert.ok(authDart.includes("'revoke_founder_session'"));
+  assert.ok(authDart.includes("'p_session_token': token"));
+  assert.ok(founderDashDart.includes('_promptFounderReauthDialog'));
+  assert.ok(founderDashDart.includes("'p_session_token': founderToken"));
+
+  // 2A: Clean public release UI (QA overlay hidden by default, Settings opt-in, zero S.O.A. Alpha)
+  assert.ok(qaOverlayDart.includes("static const String appVersionString = '1.0.0';"));
+  assert.ok(qaOverlayDart.includes('bool _isTester = false;'));
+  assert.equal(qaOverlayDart.includes('S.O.A.'), false);
+  assert.equal(qaPortalDart.includes('S.O.A.'), false);
+  assert.ok(settingsDart.includes("'Beta Bug Reporter Overlay'"));
+
+  // 3A: Real live microphone decibel sampling in 5-second Voice Calibration
+  assert.ok(voiceCalDart.includes('AudioProsodySampler'));
+  assert.ok(voiceCalDart.includes('startStandaloneMicMonitor'));
+  assert.ok(voiceCalDart.includes('webrtc.navigator.mediaDevices'));
+  assert.ok(voiceCalDart.includes('WidgetsBindingObserver'));
+
+  // 4B: Card 7 Instructions .webp artwork exists with valid RIFF/WEBP header & wired cleanly
+  const card7Path = 'assets/dashboard/loops/07_instructions_card.webp';
+  assert.ok(fs.existsSync(card7Path));
+  const card7Bytes = fs.readFileSync(card7Path);
+  assert.equal(card7Bytes.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(card7Bytes.subarray(8, 12).toString('ascii'), 'WEBP');
+  assert.ok(card7Bytes.length > 10000);
+  assert.ok(livingCardDart.includes(card7Path));
+  assert.equal(manifestJson.assets['07_instructions_card'].still, card7Path);
+
+  // 5A: Unused legacy google_generative_ai removed from pubspec.yaml
+  const pubCheck = validateFlutterPubspec(pubspecDisk);
+  assert.equal(pubCheck.valid, true);
+  assert.equal(pubCheck.hasAiHttpRouter, true);
+  assert.equal(pubCheck.hasLegacyGeminiSdk, false);
+  assert.equal(pubspecDisk.includes('google_generative_ai'), false);
+});
+
+
 

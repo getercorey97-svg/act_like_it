@@ -204,6 +204,10 @@ class FacialTelemetryEngine {
     return null;
   }
 
+  void startStandaloneMicMonitor() => _startMicMonitor();
+
+  void stopStandaloneMicMonitor() => _stopMicMonitor();
+
   void _startMicMonitor() {
     try {
       _bridge?.callMethod('startMicMonitor'.toJS);

@@ -258,6 +258,10 @@ class AuthService extends ChangeNotifier {
       'act_like_it_selected_avatar_v1';
   static const String _kIsFounderAdminPrefsKey =
       'act_like_it_is_founder_admin_v1';
+  static const String _kFounderSessionTokenPrefsKey =
+      'act_like_it_founder_session_token_v1';
+  static const String _kFounderSessionExpiresPrefsKey =
+      'act_like_it_founder_session_expires_v1';
   static const String _kAdminSimulatePaywallPrefsKey =
       'act_like_it_admin_simulate_paywall_v1';
   static const String _kIsVipTesterPrefsKey = 'act_like_it_is_vip_tester_v1';
@@ -279,6 +283,8 @@ class AuthService extends ChangeNotifier {
   final List<ActorProfileState> _savedProfiles = <ActorProfileState>[];
   bool _isLoading = false;
   bool _isFounderAdmin = false;
+  String? _founderSessionToken;
+  DateTime? _founderSessionExpiresAt;
   bool _adminSimulatePaywall = false;
   bool _isVipTesterBypass = false;
   int? _vipTesterSlotNumber;
@@ -307,6 +313,31 @@ class AuthService extends ChangeNotifier {
   String? get forcedSignOutNotice => _forcedSignOutNotice;
   bool get isAuthenticated => _currentProfile != null;
   bool get isFounderAdmin => _isFounderAdmin;
+  String? get founderSessionToken => _founderSessionToken;
+  DateTime? get founderSessionExpiresAt => _founderSessionExpiresAt;
+  bool get hasValidFounderServerSession =>
+      _isFounderAdmin &&
+      _founderSessionToken != null &&
+      _founderSessionToken!.isNotEmpty &&
+      (_founderSessionExpiresAt == null ||
+          _founderSessionExpiresAt!.isAfter(DateTime.now().toUtc()));
+
+  static bool isFounderSessionError(Object? error) {
+    final msg = (error ?? '').toString().toUpperCase();
+    return msg.contains('UNAUTHORIZED_FOUNDER_SESSION') ||
+        msg.contains('42501');
+  }
+
+  Future<void> clearExpiredFounderServerSession() async {
+    _founderSessionToken = null;
+    _founderSessionExpiresAt = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kFounderSessionTokenPrefsKey);
+      await prefs.remove(_kFounderSessionExpiresPrefsKey);
+    } catch (_) {}
+    notifyListeners();
+  }
 
   String? consumeForcedSignOutNotice() {
     final msg = _forcedSignOutNotice;
@@ -453,16 +484,88 @@ class AuthService extends ChangeNotifier {
     return isAdmin88User && isAdmin88Pass;
   }
 
-  /// Authenticates Founder credentials (`founder88` or `admin88`), persists
-  /// `isFounderAdmin = true`, unlocks all vaults & 999,999 AI tokens, and
-  /// hydrates/persists the Founder Tech-Staff profile.
+  /// Requests a 24-hour server-validated Founder session token from Supabase
+  /// (`verify_founder_login` RPC) over HTTPS. Never logs or prints the token.
+  Future<({bool ok, String? error})> requestFounderServerSession({
+    required String username,
+    required String password,
+  }) async {
+    if (!AppConfig.hasCloudSupabase) {
+      return (ok: false, error: 'Offline mode — cloud server unreachable.');
+    }
+    try {
+      final dynamic raw = await Supabase.instance.client
+          .rpc(
+            'verify_founder_login',
+            params: <String, dynamic>{
+              'p_username': username.trim(),
+              'p_password': password.trim(),
+            },
+          )
+          .timeout(const Duration(seconds: 8));
+      final Map<String, dynamic> resp = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : const <String, dynamic>{};
+      if (resp['ok'] == true) {
+        final token = (resp['session_token'] ?? '').toString().trim();
+        final expiresAt = DateTime.tryParse(
+          (resp['expires_at'] ?? '').toString(),
+        )?.toUtc();
+        if (token.isNotEmpty) {
+          _founderSessionToken = token;
+          _founderSessionExpiresAt =
+              expiresAt ?? DateTime.now().toUtc().add(const Duration(hours: 24));
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(_kFounderSessionTokenPrefsKey, token);
+            await prefs.setString(
+              _kFounderSessionExpiresPrefsKey,
+              _founderSessionExpiresAt!.toIso8601String(),
+            );
+          } catch (_) {}
+          notifyListeners();
+          return (ok: true, error: null);
+        }
+      }
+      final errCode = (resp['error'] ?? 'INVALID_CREDENTIALS').toString();
+      if (errCode == 'TOO_MANY_ATTEMPTS') {
+        return (
+          ok: false,
+          error: 'Too many failed Founder attempts. Please wait 15 minutes.',
+        );
+      }
+      return (ok: false, error: 'Invalid Founder Tech-Staff credentials.');
+    } catch (_) {
+      return (ok: false, error: 'NETWORK_UNAVAILABLE');
+    }
+  }
+
+  /// Authenticates Founder credentials (`founder88` or `admin88`), obtains a
+  /// server-validated 24-hour session token when online (with offline dual-prime
+  /// fallback so Founder is never locked out offline), unlocks all vaults &
+  /// 999,999 AI tokens, and hydrates/persists the Founder Tech-Staff profile.
   Future<ActorProfileState> authenticateFounderAccount({
     required String username,
     required String password,
     String avatarArchetypeId = 'the_method_actor',
   }) async {
-    if (!verifyFounderDigests(username, password)) {
+    final bool localDigestValid = verifyFounderDigests(username, password);
+    if (!localDigestValid) {
       throw StateError('Invalid Founder Tech-Staff credentials.');
+    }
+
+    // Attempt server-side session issuance whenever cloud Supabase is reachable.
+    if (AppConfig.hasCloudSupabase) {
+      final serverAuth = await requestFounderServerSession(
+        username: username,
+        password: password,
+      );
+      if (!serverAuth.ok &&
+          serverAuth.error != null &&
+          serverAuth.error != 'NETWORK_UNAVAILABLE' &&
+          !serverAuth.error!.startsWith('Offline mode')) {
+        throw StateError(serverAuth.error!);
+      }
     }
 
     final cleanHandle = username.trim().toLowerCase().replaceAll('@', '');
@@ -803,6 +906,24 @@ class AuthService extends ChangeNotifier {
       try {
         final prefs = await SharedPreferences.getInstance();
         _isFounderAdmin = prefs.getBool(_kIsFounderAdminPrefsKey) ?? false;
+        final savedFounderToken =
+            prefs.getString(_kFounderSessionTokenPrefsKey)?.trim();
+        final savedFounderExpRaw =
+            prefs.getString(_kFounderSessionExpiresPrefsKey)?.trim();
+        final savedFounderExp = savedFounderExpRaw != null
+            ? DateTime.tryParse(savedFounderExpRaw)?.toUtc()
+            : null;
+        if (_isFounderAdmin &&
+            savedFounderToken != null &&
+            savedFounderToken.isNotEmpty &&
+            (savedFounderExp == null ||
+                savedFounderExp.isAfter(DateTime.now().toUtc()))) {
+          _founderSessionToken = savedFounderToken;
+          _founderSessionExpiresAt = savedFounderExp;
+        } else {
+          _founderSessionToken = null;
+          _founderSessionExpiresAt = null;
+        }
         _adminSimulatePaywall =
             prefs.getBool(_kAdminSimulatePaywallPrefsKey) ?? false;
         _isVipTesterBypass = prefs.getBool(_kIsVipTesterPrefsKey) ?? false;
@@ -1707,29 +1828,59 @@ class AuthService extends ChangeNotifier {
   }
 
   /// Founder Tech-Staff Action: Force Sign-Out a target user across cloud + local.
-  Future<({bool success, String message})> founderForceSignOutUser(
+  Future<({bool success, String message, bool sessionExpired})>
+      founderForceSignOutUser(
     String targetProfileId, {
     String? targetHandle,
   }) async {
     final id = targetProfileId.trim();
     if (id.isEmpty) {
-      return (success: false, message: 'Missing user profile ID.');
+      return (
+        success: false,
+        message: 'Missing user profile ID.',
+        sessionExpired: false,
+      );
     }
     bool cloudOk = false;
     if (AppConfig.hasCloudSupabase) {
+      final token = _founderSessionToken;
+      if (token == null || token.isEmpty || !hasValidFounderServerSession) {
+        return (
+          success: false,
+          message:
+              'Founder server session required or expired. Re-authenticate to sign out users.',
+          sessionExpired: true,
+        );
+      }
       try {
         final dynamic resp = await Supabase.instance.client
             .rpc(
               'founder_force_signout_user',
-              params: <String, dynamic>{'target_profile_id': id},
+              params: <String, dynamic>{
+                'p_session_token': token,
+                'target_profile_id': id,
+              },
             )
             .timeout(const Duration(seconds: 6));
         if (resp is Map && resp['success'] == true) {
           cloudOk = true;
         } else if (resp is Map && resp['error'] != null) {
-          return (success: false, message: resp['error'].toString());
+          return (
+            success: false,
+            message: resp['error'].toString(),
+            sessionExpired: false,
+          );
         }
       } catch (e) {
+        if (isFounderSessionError(e)) {
+          await clearExpiredFounderServerSession();
+          return (
+            success: false,
+            message:
+                'Founder server session expired (24h TTL). Please re-authenticate.',
+            sessionExpired: true,
+          );
+        }
         debugPrint('founder_force_signout_user RPC notice: $e');
       }
     }
@@ -1739,33 +1890,64 @@ class AuthService extends ChangeNotifier {
       message: cloudOk
           ? 'Force signed out $label and evicted active lobby seats.'
           : 'Revoked local session signal for $label (offline mode).',
+      sessionExpired: false,
     );
   }
 
   /// Founder Tech-Staff Action: Permanently delete a target user's cloud & local data.
-  Future<({bool success, String message})> founderDeleteUserData(
+  Future<({bool success, String message, bool sessionExpired})>
+      founderDeleteUserData(
     String targetProfileId, {
     String? targetHandle,
   }) async {
     final id = targetProfileId.trim();
     if (id.isEmpty) {
-      return (success: false, message: 'Missing user profile ID.');
+      return (
+        success: false,
+        message: 'Missing user profile ID.',
+        sessionExpired: false,
+      );
     }
     bool cloudOk = false;
     if (AppConfig.hasCloudSupabase) {
+      final token = _founderSessionToken;
+      if (token == null || token.isEmpty || !hasValidFounderServerSession) {
+        return (
+          success: false,
+          message:
+              'Founder server session required or expired. Re-authenticate to delete user data.',
+          sessionExpired: true,
+        );
+      }
       try {
         final dynamic resp = await Supabase.instance.client
             .rpc(
               'founder_delete_user_data',
-              params: <String, dynamic>{'target_profile_id': id},
+              params: <String, dynamic>{
+                'p_session_token': token,
+                'target_profile_id': id,
+              },
             )
             .timeout(const Duration(seconds: 8));
         if (resp is Map && resp['success'] == true) {
           cloudOk = true;
         } else if (resp is Map && resp['error'] != null) {
-          return (success: false, message: resp['error'].toString());
+          return (
+            success: false,
+            message: resp['error'].toString(),
+            sessionExpired: false,
+          );
         }
       } catch (e) {
+        if (isFounderSessionError(e)) {
+          await clearExpiredFounderServerSession();
+          return (
+            success: false,
+            message:
+                'Founder server session expired (24h TTL). Please re-authenticate.',
+            sessionExpired: true,
+          );
+        }
         debugPrint('founder_delete_user_data RPC notice: $e');
       }
     }
@@ -1793,6 +1975,7 @@ class AuthService extends ChangeNotifier {
       message: cloudOk
           ? 'Permanently deleted cloud & local data for $label.'
           : 'Purged local profile & calibration data for $label.',
+      sessionExpired: false,
     );
   }
 
@@ -1800,6 +1983,21 @@ class AuthService extends ChangeNotifier {
     _setLoading(true);
     _stopForceLogoutMonitor();
     try {
+      final activeFounderToken = _founderSessionToken;
+      if (AppConfig.hasCloudSupabase &&
+          activeFounderToken != null &&
+          activeFounderToken.isNotEmpty) {
+        try {
+          await Supabase.instance.client
+              .rpc(
+                'revoke_founder_session',
+                params: <String, dynamic>{
+                  'p_session_token': activeFounderToken,
+                },
+              )
+              .timeout(const Duration(seconds: 4));
+        } catch (_) {}
+      }
       if (AppConfig.hasCloudSupabase) {
         try {
           await Supabase.instance.client.auth.signOut();
@@ -1809,6 +2007,8 @@ class AuthService extends ChangeNotifier {
       _signedInAt = null;
       _forcedSignOutNotice = forcedReason;
       _isFounderAdmin = false;
+      _founderSessionToken = null;
+      _founderSessionExpiresAt = null;
       _adminSimulatePaywall = false;
       _isVipTesterBypass = false;
       _vipTesterSlotNumber = null;
@@ -1821,6 +2021,8 @@ class AuthService extends ChangeNotifier {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_kIsFounderAdminPrefsKey);
+        await prefs.remove(_kFounderSessionTokenPrefsKey);
+        await prefs.remove(_kFounderSessionExpiresPrefsKey);
         await prefs.remove(_kAdminSimulatePaywallPrefsKey);
         await prefs.remove(_kIsVipTesterPrefsKey);
         await prefs.remove(_kVipTesterSlotPrefsKey);

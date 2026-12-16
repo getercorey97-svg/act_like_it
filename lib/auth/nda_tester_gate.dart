@@ -14,7 +14,7 @@ import '../ui/soundstage_audio_controller.dart';
 import 'auth_service.dart';
 
 /// Mandatory Closed Alpha NDA, Partnership Dossier, Dedicated Founder's Admin
-/// Login Page (`admin88` / `Cg0167853!8808`), State-of-the-Art Founder Command
+/// Login Page (`founder88` / legacy `admin88` via salted polynomial digest), State-of-the-Art Founder Command
 /// Center Dashboard, & Device-Bound Unique Passcode Security Gate.
 /// Optional Closed Alpha lockdown flag (default `false` for frictionless
 /// final testing & commercial release; pass `--dart-define=CLOSED_ALPHA_LOCKDOWN=true`

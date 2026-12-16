@@ -480,15 +480,17 @@ class _BoondocksCharacterRigState extends State<BoondocksCharacterRig>
 
   @override
   Widget build(BuildContext context) {
-    final child = _rigController != null
-        ? AnimatedBuilder(
-            animation: _rigController!,
-            builder: (context, _) {
-              final elapsedSec = _rigController!.value * 6.4;
-              return _buildLivingRigAtPhase(elapsedSec);
-            },
-          )
-        : _buildLivingRigAtPhase(widget.externalPhase ?? 0.0);
+    final child = RepaintBoundary(
+      child: _rigController != null
+          ? AnimatedBuilder(
+              animation: _rigController!,
+              builder: (context, _) {
+                final elapsedSec = _rigController!.value * 6.4;
+                return _buildLivingRigAtPhase(elapsedSec);
+              },
+            )
+          : _buildLivingRigAtPhase(widget.externalPhase ?? 0.0),
+    );
 
     final rigBox = Opacity(
       opacity: widget.isMirroredReflection ? 0.54 : 1.0,

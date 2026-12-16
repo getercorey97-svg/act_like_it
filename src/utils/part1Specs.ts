@@ -444,14 +444,14 @@ class LateNightVaultGateController extends ChangeNotifier {
     language: 'dart',
     part: 4,
     description:
-      'Tri-Modal Judging Engine: Google Gemini multimodal video/audio telemetrics (gemini-2.5-flash), Supabase Storage looped video replay (performance-loops), and Social Share metric calculator.',
+      'Tri-Modal Judging Engine: Multi-API AiFailoverRouter multimodal video/audio telemetrics (package:http + ai-judge-proxy), Supabase Storage looped video replay (performance-loops), and Social Share metric calculator.',
     lineCount: 472,
-    content: `import 'package:google_generative_ai/google_generative_ai.dart';
+    content: `import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 
 class TriModalJudgingEngine extends ChangeNotifier {
   static const String storageBucket = 'performance-loops';
-  // GenerativeModel(model: 'gemini-2.5-flash') + controller.setLooping(true)
+  // AiFailoverRouter (package:http -> Gemini / Groq / OpenRouter / ai-judge-proxy) + controller.setLooping(true)
 }`,
   },
   {
@@ -480,13 +480,13 @@ import 'package:livekit_client/livekit_client.dart';
     language: 'yaml',
     part: 1,
     description:
-      'Flutter manifest configuring supabase_flutter, livekit_client, flutter_webrtc, google_generative_ai, video_player, audioplayers: ^6.1.0, camera, path_provider, connectivity_plus, shared_preferences: ^2.5.2, and dependency_overrides for shared_preferences_android: ^2.4.7.',
+      'Flutter manifest configuring supabase_flutter, livekit_client, flutter_webrtc, http (AiFailoverRouter + ai-judge-proxy), video_player, audioplayers: ^6.1.0, camera, path_provider, connectivity_plus, shared_preferences: ^2.5.2, and dependency_overrides for shared_preferences_android: ^2.4.7.',
     lineCount: 53,
     content: `name: act_like_it
 description: >-
   Act Like It — A full-stack real-time multiplayer acting and performance game
   powered by Supabase (PostgreSQL, Realtime Channels, Edge Storage), LiveKit
-  WebRTC SFU (2-8 remote players), and Google Gemini Multimodal AI Telemetrics.
+  WebRTC SFU (2-8 remote players), and Multi-API Multimodal AI Telemetrics.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -503,9 +503,6 @@ dependencies:
   # Real-Time Video/Audio WebRTC SFU Routing (2-8 Remote Players)
   livekit_client: ^2.3.0
   flutter_webrtc: ^0.12.0
-
-  # Multimodal AI Telemetrics Judging (Video/Audio Frame Evaluation)
-  google_generative_ai: ^0.4.6
 
   # Media Playback, Camera Capture & Device Permissions
   video_player: ^2.9.2
@@ -561,16 +558,19 @@ export function validateFlutterPubspec(yamlContent: string): {
   valid: boolean;
   hasSupabase: boolean;
   hasLiveKit: boolean;
-  hasGemini: boolean;
+  hasAiHttpRouter: boolean;
+  hasLegacyGeminiSdk: boolean;
 } {
   const hasSupabase = yamlContent.includes('supabase_flutter:');
   const hasLiveKit = yamlContent.includes('livekit_client:');
-  const hasGemini = yamlContent.includes('google_generative_ai:');
+  const hasAiHttpRouter = yamlContent.includes('http:');
+  const hasLegacyGeminiSdk = yamlContent.includes('google_generative_ai:');
   return {
-    valid: hasSupabase && hasLiveKit && hasGemini,
+    valid: hasSupabase && hasLiveKit && hasAiHttpRouter && !hasLegacyGeminiSdk,
     hasSupabase,
     hasLiveKit,
-    hasGemini,
+    hasAiHttpRouter,
+    hasLegacyGeminiSdk,
   };
 }
 
@@ -631,18 +631,19 @@ export function validatePart3WebRtcManager(dartContent: string): {
 
 export function validatePart4JudgingEngine(dartContent: string): {
   valid: boolean;
-  hasGeminiModel: boolean;
+  hasAiFailoverRouter: boolean;
   hasSupabaseStorageLoop: boolean;
   hasVideoLooping: boolean;
 } {
-  const hasGeminiModel =
-    dartContent.includes('GenerativeModel') ||
-    dartContent.includes('gemini-2.5-flash');
+  const hasAiFailoverRouter =
+    dartContent.includes('AiFailoverRouter') ||
+    dartContent.includes('ai-judge-proxy') ||
+    dartContent.includes('package:http/http.dart');
   const hasSupabaseStorageLoop = dartContent.includes('performance-loops');
   const hasVideoLooping = dartContent.includes('setLooping(true)');
   return {
-    valid: hasGeminiModel && hasSupabaseStorageLoop && hasVideoLooping,
-    hasGeminiModel,
+    valid: hasAiFailoverRouter && hasSupabaseStorageLoop && hasVideoLooping,
+    hasAiFailoverRouter,
     hasSupabaseStorageLoop,
     hasVideoLooping,
   };

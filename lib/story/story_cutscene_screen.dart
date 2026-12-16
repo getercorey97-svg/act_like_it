@@ -42,7 +42,8 @@ class StoryCutsceneScreen extends StatefulWidget {
   State<StoryCutsceneScreen> createState() => _StoryCutsceneScreenState();
 }
 
-class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
+class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
+    with WidgetsBindingObserver {
   int _beatIndex = 0;
   int _visibleChars = 0;
   Timer? _typewriterTimer;
@@ -63,7 +64,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
     if (!_activeCutsceneSlot.isSilentLoop && !_cutsceneMuted) {
       unawaited(
         SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
-          isLiveSoundstage: false,
+          isLiveSoundstage: true,
         ),
       );
     } else {
@@ -78,9 +79,23 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _syncBackgroundAudioForCutscene();
     unawaited(StoryStateManager.instance.markEpisodeDiscovered(_ep.id));
     _startTypewriterForCurrentBeat();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _typewriterTimer?.cancel();
+    } else if (state == AppLifecycleState.resumed && mounted) {
+      _syncBackgroundAudioForCutscene();
+      if (_visibleChars < _currentBeat.line.length) {
+        _startTypewriterForCurrentBeat();
+      }
+    }
   }
 
   void _startTypewriterForCurrentBeat() {
@@ -123,6 +138,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _typewriterTimer?.cancel();
     super.dispose();
   }

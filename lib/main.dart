@@ -812,6 +812,19 @@ class SafeBootEmergencyApp extends StatelessWidget {
   }
 }
 
+class _ActLikeItScrollBehavior extends MaterialScrollBehavior {
+  const _ActLikeItScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const <PointerDeviceKind>{
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.invertedStylus,
+      };
+}
+
 class ActLikeItApp extends StatelessWidget {
   const ActLikeItApp({super.key});
 
@@ -823,6 +836,7 @@ class ActLikeItApp extends StatelessWidget {
     return MaterialApp(
       title: 'Act Like It',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const _ActLikeItScrollBehavior(),
       navigatorKey: navigatorKey,
       navigatorObservers: <NavigatorObserver>[QaRouteObserver.instance],
       onGenerateRoute: (RouteSettings settings) {

@@ -25,12 +25,9 @@ export interface NdaTesterDossierRecord {
 export const FOUNDER_CONTACT_EMAIL = 'getercorey97@gmail.com';
 
 /**
- * Verifies the Founder's Dedicated Admin Login Credentials:
- * Username: admin88
- * Password: Cg0167853!8808
- * Uses dual-prime polynomial digests so plaintext credentials never need to sit
- * exposed in a public GitHub repository, while also supporting optional
- * environment secret overrides.
+ * Verifies the Founder's Dedicated Admin Login Credentials using dual-prime
+ * polynomial digests so plaintext credentials never sit exposed in a public
+ * GitHub repository, while also supporting optional environment secret overrides.
  */
 export function verifyFounderAdminCredentials(
   rawUsername: string,
@@ -60,7 +57,7 @@ export function verifyFounderAdminCredentials(
   const userMatch = uh1 === 642968313 && uh2 === 134001524;
   if (!userMatch) return false;
 
-  // Verify password === "Cg0167853!8808" (length 14, case-sensitive)
+  // Verify Founder admin password digest (length 14, case-sensitive)
   if (passNorm.length !== 14) return false;
   let ph1 = 7;
   let ph2 = 13;

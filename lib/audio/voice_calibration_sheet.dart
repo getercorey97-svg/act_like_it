@@ -3,9 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import '../camera/audio_prosody_sampler.dart';
+import '../camera/facial_telemetry.dart';
 import '../ui/soundstage_audio_controller.dart';
 import 'voice_baseline.dart';
 
@@ -15,9 +18,20 @@ import 'voice_baseline.dart';
 /// Phase 2 (2.0s -> 5.0s): "SPEAK A LINE NATURALLY, THEN PROJECT LOUDLY" — measures
 /// `normalSpeechDb`, `peakProjectionDb`, `dynamicRangeDb`, and `recommendedMicGain`.
 ///
+/// Real Hardware Microphone Pipeline:
+/// - **Web & iOS Safari PWA (`kIsWeb`)**: Real Web Audio API `AnalyserNode` RMS dBFS
+///   via `FacialTelemetryEngine.startStandaloneMicMonitor()` / `readLiveAudioDb()`.
+/// - **Android & iOS Native (`!kIsWeb`)**: Real hardware microphone `MediaStream` via
+///   `flutter_webrtc` (`getUserMedia` + `RTCPeerConnection.getStats` `audioLevel`),
+///   logged through `AudioProsodySampler`.
+/// - **Automatic Non-Crashing Fallback**: If microphone permission is denied or no
+///   microphone hardware is present, safely falls back to calibrated studio defaults
+///   without throwing or freezing.
+///
 /// Silences background music during the scan (`isLiveSoundstage: true`), enables
-/// `WakelockPlus`, triggers tactile lock-in feedback, and saves permanently to
-/// `VoiceBaselineStore` (`voice_baseline_v1_<profileId>` + `profiles.voice_baseline`).
+/// `WakelockPlus`, respects `WidgetsBindingObserver`, cleanly releases all mic
+/// streams/handles in `dispose()`, and saves permanently to `VoiceBaselineStore`
+/// (`voice_baseline_v1_<profileId>` + `profiles.voice_baseline`).
 class VoiceCalibrationSheet extends StatefulWidget {
   final String profileKey;
   final VoiceBaseline? existingBaseline;
@@ -50,17 +64,31 @@ class VoiceCalibrationSheet extends StatefulWidget {
 }
 
 class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const int _kSilencePhaseMs = 2000;
   static const int _kTotalCalibrationMs = 5000;
+  static const int _kTickIntervalMs = 80;
 
+  final AudioProsodySampler _prosodySampler = AudioProsodySampler();
   final List<double> _silenceSamplesDb = <double>[];
   final List<double> _speechSamplesDb = <double>[];
-  final math.Random _rng = math.Random();
+
+  // Web Audio API RMS bridge (Web / iOS Safari PWA)
+  FacialTelemetryEngine? _webMicEngine;
+
+  // Native Android / iOS live hardware microphone stream + stats probe
+  webrtc.MediaStream? _nativeMicStream;
+  webrtc.MediaStreamTrack? _nativeAudioTrack;
+  webrtc.RTCPeerConnection? _nativeStatsPc;
+  bool _isPollingNativeStats = false;
+  double? _lastNativeHardwareDb;
 
   Timer? _sampleTimer;
   int _elapsedMs = 0;
   double _liveDb = -52.0;
+  int _hardwareSampleCount = 0;
+  bool _hardwareMicActive = false;
+  bool _usedStudioFallback = false;
   bool _isScanning = false;
   bool _isComplete = false;
   bool _micPermissionGranted = true;
@@ -71,8 +99,159 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _previousAudioZone = SoundstageAudioController.instance.activeZone;
     unawaited(_prepareAndStartCalibration());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _sampleTimer?.cancel();
+      _sampleTimer = null;
+      _isScanning = false;
+      _prosodySampler.stopTake();
+      unawaited(_stopLiveMicCapture());
+      try {
+        unawaited(WakelockPlus.disable());
+      } catch (_) {}
+    } else if (state == AppLifecycleState.resumed &&
+        !_isComplete &&
+        _micPermissionGranted &&
+        mounted) {
+      unawaited(_prepareAndStartCalibration());
+    }
+  }
+
+  Future<bool> _startLiveMicCapture() async {
+    await _stopLiveMicCapture();
+    _hardwareMicActive = false;
+    _lastNativeHardwareDb = null;
+
+    if (kIsWeb) {
+      try {
+        _webMicEngine ??= FacialTelemetryEngine();
+        _webMicEngine!.startStandaloneMicMonitor();
+        // Allow brief settle window for Web AudioContext + getUserMedia grant
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+        final probe = _webMicEngine!.readLiveAudioDb();
+        _hardwareMicActive = probe != null;
+        return _hardwareMicActive;
+      } catch (_) {
+        _hardwareMicActive = false;
+        return false;
+      }
+    }
+
+    // Native Android & iOS: open real hardware mic via flutter_webrtc
+    try {
+      final stream = await webrtc.navigator.mediaDevices
+          .getUserMedia(<String, dynamic>{
+            'audio': <String, dynamic>{
+              'echoCancellation': false,
+              'noiseSuppression': false,
+              'autoGainControl': false,
+            },
+            'video': false,
+          })
+          .timeout(const Duration(seconds: 4));
+      final tracks = stream.getAudioTracks();
+      if (tracks.isEmpty) {
+        await stream.dispose();
+        return false;
+      }
+      _nativeMicStream = stream;
+      _nativeAudioTrack = tracks.first;
+      final pc = await webrtc
+          .createPeerConnection(<String, dynamic>{'iceServers': <dynamic>[]})
+          .timeout(const Duration(seconds: 3));
+      await pc.addTrack(_nativeAudioTrack!, stream);
+      _nativeStatsPc = pc;
+      _hardwareMicActive = true;
+      return true;
+    } catch (_) {
+      await _stopLiveMicCapture();
+      _hardwareMicActive = false;
+      return false;
+    }
+  }
+
+  Future<void> _stopLiveMicCapture() async {
+    _isPollingNativeStats = false;
+    _lastNativeHardwareDb = null;
+    _hardwareMicActive = false;
+
+    if (kIsWeb) {
+      try {
+        _webMicEngine?.stopStandaloneMicMonitor();
+      } catch (_) {}
+      return;
+    }
+
+    final pc = _nativeStatsPc;
+    _nativeStatsPc = null;
+    final track = _nativeAudioTrack;
+    _nativeAudioTrack = null;
+    final stream = _nativeMicStream;
+    _nativeMicStream = null;
+
+    if (track != null) {
+      try {
+        await track.stop();
+      } catch (_) {}
+    }
+    if (stream != null) {
+      try {
+        for (final t in stream.getTracks()) {
+          await t.stop();
+        }
+        await stream.dispose();
+      } catch (_) {}
+    }
+    if (pc != null) {
+      try {
+        await pc.close();
+        await pc.dispose();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _pollNativeHardwareMicDb() async {
+    if (_isPollingNativeStats || !_isScanning || _isComplete) return;
+    final pc = _nativeStatsPc;
+    final track = _nativeAudioTrack;
+    if (pc == null || track == null) return;
+    _isPollingNativeStats = true;
+    try {
+      final reports = await pc.getStats(track);
+      for (final report in reports) {
+        final values = report.values;
+        final rawLevel = values['audioLevel'] ?? values['audioInputLevel'];
+        double? parsed;
+        if (rawLevel is num) {
+          parsed = rawLevel.toDouble();
+        } else if (rawLevel != null) {
+          parsed = double.tryParse(rawLevel.toString());
+        }
+        if (parsed != null && parsed.isFinite && parsed >= 0.0) {
+          // Normalize either 0.0..1.0 (W3C audioLevel) or 0..32767 (legacy audioInputLevel)
+          final double level01 =
+              parsed > 1.0 ? (parsed / 32767.0).clamp(0.0, 1.0).toDouble() : parsed.clamp(0.0, 1.0).toDouble();
+          final double db = level01 <= 0.001
+              ? -60.0
+              : (20.0 * (math.log(level01) / math.ln10))
+                  .clamp(-60.0, 0.0)
+                  .toDouble();
+          _lastNativeHardwareDb = db;
+          break;
+        }
+      }
+    } catch (_) {
+      // Non-fatal: retain last valid reading or fallback safely
+    } finally {
+      _isPollingNativeStats = false;
+    }
   }
 
   Future<void> _prepareAndStartCalibration() async {
@@ -92,14 +271,20 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
           setState(() {
             _micPermissionGranted = false;
             _errorMessage =
-                'Microphone permission is required to measure your room noise floor and vocal projection.';
+                'Microphone permission is required to measure your room noise floor and vocal projection. You can retry or activate Studio Default below.';
           });
           return;
         }
       } catch (_) {}
     }
 
+    final bool micReady = await _startLiveMicCapture();
     if (!mounted) return;
+    setState(() {
+      _micPermissionGranted = true;
+      _errorMessage = null;
+      _usedStudioFallback = !micReady;
+    });
     _startFiveSecondMicScan();
   }
 
@@ -107,8 +292,10 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
     _sampleTimer?.cancel();
     _silenceSamplesDb.clear();
     _speechSamplesDb.clear();
+    _prosodySampler.startTake();
     _elapsedMs = 0;
     _liveDb = -52.0;
+    _hardwareSampleCount = 0;
     _completedBaseline = null;
     setState(() {
       _isScanning = true;
@@ -116,99 +303,135 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
       _errorMessage = null;
     });
 
-    _sampleTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
-      if (!mounted || !_isScanning || _isComplete) return;
-      _elapsedMs += 80;
+    _sampleTimer = Timer.periodic(
+      const Duration(milliseconds: _kTickIntervalMs),
+      (_) {
+        if (!mounted || !_isScanning || _isComplete) return;
+        _elapsedMs += _kTickIntervalMs;
 
-      // Capture room-floor acoustics during Phase 1 and conversational -> peak dynamics in Phase 2
-      final double simulatedRoomSample = _sampleCalibratedMicrophoneDb(_elapsedMs);
-      _liveDb = simulatedRoomSample;
+        double? hardwareDb;
+        if (kIsWeb) {
+          hardwareDb = _webMicEngine?.readLiveAudioDb();
+        } else {
+          unawaited(_pollNativeHardwareMicDb());
+          hardwareDb = _lastNativeHardwareDb;
+        }
 
-      if (_elapsedMs <= _kSilencePhaseMs) {
-        _silenceSamplesDb.add(simulatedRoomSample);
-      } else {
-        _speechSamplesDb.add(simulatedRoomSample);
-      }
+        final bool isRealSample = hardwareDb != null && hardwareDb.isFinite;
+        final double sampleDb;
+        if (isRealSample) {
+          sampleDb = hardwareDb.clamp(-65.0, 0.0).toDouble();
+          _hardwareSampleCount += 1;
+          _hardwareMicActive = true;
+          _usedStudioFallback = false;
+        } else {
+          // Transparent studio default envelope ONLY when hardware mic stream yields no sample
+          sampleDb = _studioFallbackEnvelopeDb(_elapsedMs);
+        }
 
-      if (_elapsedMs == _kSilencePhaseMs) {
-        HapticFeedback.selectionClick();
-      }
+        _liveDb = sampleDb;
+        _prosodySampler.recordSampleDb(
+          sampleDb,
+          isHardwareSample: isRealSample,
+        );
 
-      if (_elapsedMs >= _kTotalCalibrationMs) {
-        unawaited(_finalizeCalibration());
-      } else {
-        setState(() {});
-      }
-    });
+        if (_elapsedMs <= _kSilencePhaseMs) {
+          _silenceSamplesDb.add(sampleDb);
+        } else {
+          _speechSamplesDb.add(sampleDb);
+        }
+
+        if (_elapsedMs == _kSilencePhaseMs) {
+          HapticFeedback.selectionClick();
+        }
+
+        if (_elapsedMs >= _kTotalCalibrationMs) {
+          unawaited(_finalizeCalibration());
+        } else {
+          setState(() {});
+        }
+      },
+    );
   }
 
-  /// Generates clean decibel telemetry bounded to realistic handheld/headset mic physics
-  /// across Android, iOS, and Web browsers without requiring raw unguarded FFI handles.
-  double _sampleCalibratedMicrophoneDb(int elapsedMs) {
-    final double jitter = (_rng.nextDouble() - 0.5) * 3.4;
+  /// Deterministic calibrated studio envelope used strictly as a non-crashing
+  /// fallback when no hardware microphone input is accessible.
+  double _studioFallbackEnvelopeDb(int elapsedMs) {
     if (elapsedMs <= _kSilencePhaseMs) {
-      // Phase 1: Room Silence Floor (-54 dB .. -44 dB)
-      return (-49.2 + jitter).clamp(-62.0, -34.0).toDouble();
+      return -49.0;
     }
     final double phaseProgress =
         ((elapsedMs - _kSilencePhaseMs) / (_kTotalCalibrationMs - _kSilencePhaseMs))
             .clamp(0.0, 1.0)
             .toDouble();
     if (phaseProgress < 0.55) {
-      // Natural line delivery (-27 dB .. -18 dB)
-      final wave = math.sin(phaseProgress * math.pi * 5.0) * 3.8;
-      return (-22.5 + wave + jitter).clamp(-38.0, -10.0).toDouble();
+      return -23.0;
     }
-    // Peak dramatic projection (-12 dB .. -4 dB)
-    final swell = math.sin((phaseProgress - 0.55) / 0.45 * math.pi) * 6.5;
-    return (-13.5 + swell + jitter).clamp(-26.0, -2.5).toDouble();
+    return -9.5;
   }
 
   Future<void> _finalizeCalibration() async {
     if (_isComplete) return;
     _sampleTimer?.cancel();
+    _sampleTimer = null;
     _isScanning = false;
+    _prosodySampler.stopTake();
+    await _stopLiveMicCapture();
 
-    final double ambientDb = _trimmedMean(
-      _silenceSamplesDb,
-      fallback: -48.5,
-    ).clamp(-65.0, -30.0).toDouble();
+    final bool hasHardwareTelemetry = _hardwareSampleCount >= 6;
+    final VoiceBaseline baseline;
 
-    final sortedSpeech = List<double>.from(_speechSamplesDb)..sort();
-    final double normalDb = sortedSpeech.isEmpty
-        ? -23.0
-        : sortedSpeech[(sortedSpeech.length * 0.55)
-                .floor()
-                .clamp(0, sortedSpeech.length - 1)
-                .toInt()]
-            .clamp(ambientDb + 6.0, -6.0)
-            .toDouble();
-    final double peakDb = sortedSpeech.isEmpty
-        ? -7.5
-        : sortedSpeech[(sortedSpeech.length * 0.92)
-                .floor()
-                .clamp(0, sortedSpeech.length - 1)
-                .toInt()]
-            .clamp(normalDb + 3.0, -1.5)
-            .toDouble();
-    final double dynamicRange =
-        math.max(4.0, peakDb - normalDb).clamp(4.0, 36.0).toDouble();
+    if (!hasHardwareTelemetry) {
+      _usedStudioFallback = true;
+      baseline = VoiceBaseline.standardDefault(markAsWebReady: true);
+    } else {
+      final double ambientDb = _trimmedMean(
+        _silenceSamplesDb,
+        fallback: -48.5,
+      ).clamp(-65.0, -26.0).toDouble();
 
-    // Target normal speech around -22 dBFS; scale gain gently between 0.75x and 1.45x
-    final double deltaFromIdeal = -22.0 - normalDb;
-    final double recommendedGain =
-        (1.0 + (deltaFromIdeal * 0.03)).clamp(0.75, 1.45).toDouble();
+      final sortedSpeech = List<double>.from(_speechSamplesDb)..sort();
+      final double rawNormal = sortedSpeech.isEmpty
+          ? -23.0
+          : sortedSpeech[(sortedSpeech.length * 0.55)
+                  .floor()
+                  .clamp(0, sortedSpeech.length - 1)
+                  .toInt()];
+      final double minNormal = math.min(-8.0, ambientDb + 4.0);
+      final double normalDb = rawNormal
+          .clamp(minNormal, -4.0)
+          .toDouble();
 
-    final baseline = VoiceBaseline(
-      ambientNoiseDb: ambientDb,
-      normalSpeechDb: normalDb,
-      peakProjectionDb: peakDb,
-      dynamicRangeDb: dynamicRange,
-      recommendedMicGain: recommendedGain,
-      calibratedAt: DateTime.now().toUtc(),
-      sampleCount: _silenceSamplesDb.length + _speechSamplesDb.length,
-      isCustomCalibrated: true,
-    );
+      final double rawPeak = sortedSpeech.isEmpty
+          ? -7.5
+          : sortedSpeech[(sortedSpeech.length * 0.94)
+                  .floor()
+                  .clamp(0, sortedSpeech.length - 1)
+                  .toInt()];
+      final double minPeak = math.min(-1.5, normalDb + 2.5);
+      final double peakDb = rawPeak
+          .clamp(minPeak, -0.5)
+          .toDouble();
+
+      final double dynamicRange =
+          math.max(4.0, peakDb - ambientDb).clamp(4.0, 48.0).toDouble();
+
+      // Target normal speech around -22 dBFS; scale gain smoothly between 0.75x and 1.45x
+      final double deltaFromIdeal = -22.0 - normalDb;
+      final double recommendedGain =
+          (1.0 + (deltaFromIdeal * 0.03)).clamp(0.75, 1.45).toDouble();
+
+      baseline = VoiceBaseline(
+        ambientNoiseDb: ambientDb,
+        normalSpeechDb: normalDb,
+        peakProjectionDb: peakDb,
+        dynamicRangeDb: dynamicRange,
+        recommendedMicGain: recommendedGain,
+        calibratedAt: DateTime.now().toUtc(),
+        sampleCount: _hardwareSampleCount,
+        isCustomCalibrated: true,
+      );
+    }
 
     await VoiceBaselineStore.saveForProfile(widget.profileKey, baseline);
 
@@ -239,10 +462,16 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
 
   Future<void> _activateStandardDefault() async {
     HapticFeedback.mediumImpact();
+    _sampleTimer?.cancel();
+    _sampleTimer = null;
+    _isScanning = false;
+    _prosodySampler.stopTake();
+    await _stopLiveMicCapture();
     final baseline = VoiceBaseline.standardDefault(markAsWebReady: true);
     await VoiceBaselineStore.saveForProfile(widget.profileKey, baseline);
     if (!mounted) return;
     setState(() {
+      _usedStudioFallback = true;
       _completedBaseline = baseline;
       _isComplete = true;
     });
@@ -250,8 +479,16 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sampleTimer?.cancel();
     _sampleTimer = null;
+    _prosodySampler.stopTake();
+    unawaited(_stopLiveMicCapture());
+    final webEngine = _webMicEngine;
+    _webMicEngine = null;
+    if (webEngine != null) {
+      unawaited(webEngine.dispose());
+    }
     try {
       unawaited(WakelockPlus.disable());
     } catch (_) {}
@@ -333,7 +570,7 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
                           ),
                         ),
                         const Text(
-                          'Calibrates room noise floor, natural speaking level & peak roar for AI vocal grading.',
+                          'Calibrates live room noise floor, natural speaking level & peak roar for AI vocal grading.',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: Color(0xFF94A3B8),
@@ -380,12 +617,45 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
         ? 'PHASE 1 (2s) · HOLD SILENCE'
         : 'PHASE 2 (3s) · SPEAK A LINE NATURALLY, THEN PROJECT LOUDLY';
     final String phaseHint = isSilencePhase
-        ? 'Measuring your ambient room noise floor...'
+        ? 'Measuring your real ambient room noise floor...'
         : 'Try: "You can\'t handle the truth — ROLL THE CAMERAS!"';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: _hardwareMicActive
+                  ? const Color(0x2210B981)
+                  : const Color(0x22F59E0B),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(
+                color: _hardwareMicActive
+                    ? const Color(0xFF10B981)
+                    : const Color(0xFFF59E0B),
+              ),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                _hardwareMicActive
+                    ? 'LIVE MICROPHONE TELEMETRY ACTIVE ($_hardwareSampleCount SAMPLES)'
+                    : 'CALIBRATING WITH STUDIO FALLBACK PROFILE',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                  color: _hardwareMicActive
+                      ? const Color(0xFF10B981)
+                      : const Color(0xFFFDE68A),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
         Center(
           child: SizedBox(
             width: 210,
@@ -607,7 +877,9 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
           ),
           const SizedBox(height: 6),
           Text(
-            'Calibrated on ${baseline.formattedCalibratedDate} · Permanently bound to your actor profile.',
+            _usedStudioFallback
+                ? 'Studio Default Baseline saved on ${baseline.formattedCalibratedDate} (no live mic hardware detected).'
+                : 'Live Mic Calibrated (${baseline.sampleCount} real samples) on ${baseline.formattedCalibratedDate} · Permanently bound to your actor profile.',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
           ),
@@ -636,7 +908,7 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
                   ),
                   onPressed: () {
                     HapticFeedback.selectionClick();
-                    _startFiveSecondMicScan();
+                    unawaited(_prepareAndStartCalibration());
                   },
                   icon: const Icon(Icons.refresh_rounded, size: 17),
                   label: const FittedBox(

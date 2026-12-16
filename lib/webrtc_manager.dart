@@ -4647,207 +4647,222 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     final animPhase =
         (_stageManager.performanceElapsedSeconds * 0.45) + (_vuDancingOffset * 0.05);
 
-    return Row(
-      children: [
-        // Left 50%: LEAD A framed in Limelight Gold (#F5DEB3)
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xFFF5DEB3), width: 2.0),
-            ),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (isAnsweringOpenCoStar)
-                  Container(
-                    decoration: const BoxDecoration(
-                      gradient: RadialGradient(
-                        colors: [Color(0xFF28190B), Color(0xFF0B0E17)],
-                      ),
-                    ),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          BoondocksCharacterRig(
-                            archetype: resolveAvatarArchetype('the_method_actor'),
-                            size: 108,
-                            isSelected: true,
-                            externalPhase: animPhase,
-                          ),
-                          const SizedBox(height: 6),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                coStarName,
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFFF5DEB3),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                else
-                  _buildPrimaryVideoSurface(),
-                Positioned(
-                  top: 46,
-                  left: 8,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xD9050508),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(color: const Color(0xFFF5DEB3)),
-                    ),
-                    child: Text(
-                      isAnsweringOpenCoStar
-                          ? 'LEAD A · ${widget.openCoStarLeadAHandle ?? 'CHALLENGER'}'
-                          : 'LEAD A · GOLD',
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 9,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFFF5DEB3),
-                      ),
-                    ),
+    final Widget leadAPanel = Expanded(
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xFFF5DEB3), width: 2.0),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (isAnsweringOpenCoStar)
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: RadialGradient(
+                    colors: [Color(0xFF28190B), Color(0xFF0B0E17)],
                   ),
                 ),
-              ],
-            ),
-          ),
-        ),
-        // Right 50%: LEAD B / CO-STAR framed in Soundstage Cyan (#0CB6D4)
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xFF0CB6D4), width: 2.0),
-            ),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (isAnsweringOpenCoStar)
-                  _buildPrimaryVideoSurface()
-                else if (coStarVideoTrack != null)
-                  VideoTrackRenderer(
-                    coStarVideoTrack,
-                    fit: VideoViewFit.cover,
-                  )
-                else
-                  Container(
-                    decoration: const BoxDecoration(
-                      gradient: RadialGradient(
-                        colors: [
-                          Color(0xFF132338),
-                          Color(0xFF0B0E17),
-                        ],
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BoondocksCharacterRig(
+                        archetype: resolveAvatarArchetype('the_method_actor'),
+                        size: 108,
+                        isSelected: true,
+                        externalPhase: animPhase,
                       ),
-                    ),
-                    child: GestureDetector(
-                      onTap: _triggerCoStarLeadBDelivery,
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            BoondocksCharacterRig(
-                              archetype: coStarArchetype,
-                              size: 108,
-                              isSelected: true,
-                              externalPhase: _coStarSpeakingNow
-                                  ? animPhase * 2.4
-                                  : animPhase,
+                      const SizedBox(height: 6),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            coStarName,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFF5DEB3),
                             ),
-                            const SizedBox(height: 6),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  coStarName,
-                                  style: const TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFF0CB6D4),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _coStarSpeakingNow
-                                    ? const Color(0x330CB6D4)
-                                    : const Color(0x8805070B),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: _coStarSpeakingNow
-                                      ? const Color(0xFFFFD700)
-                                      : const Color(0xFF0CB6D4),
-                                ),
-                              ),
-                              child: Text(
-                                _coStarSpeakingNow
-                                    ? '🔊 AI CO-STAR DELIVERING LEAD B LINE...'
-                                    : '🔊 TAP OR HIT 12s FOR AI CO-STAR VOICE CUE',
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 7.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                Positioned(
-                  top: 46,
-                  right: 8,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xD9050508),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(color: const Color(0xFF0CB6D4)),
-                    ),
-                    child: Text(
-                      isAnsweringOpenCoStar
-                          ? 'LEAD B · YOU (CO-STAR AUDITION)'
-                          : 'LEAD B · CYAN',
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 9,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFF0CB6D4),
-                      ),
+                ),
+              )
+            else
+              _buildPrimaryVideoSurface(),
+            Positioned(
+              top: 46,
+              left: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xD9050508),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: const Color(0xFFF5DEB3)),
+                ),
+                child: Text(
+                  isAnsweringOpenCoStar
+                      ? 'LEAD A · ${widget.openCoStarLeadAHandle ?? 'CHALLENGER'}'
+                      : 'LEAD A · GOLD',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFFF5DEB3),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final Widget leadBPanel = Expanded(
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xFF0CB6D4), width: 2.0),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (isAnsweringOpenCoStar)
+              _buildPrimaryVideoSurface()
+            else if (coStarVideoTrack != null)
+              VideoTrackRenderer(
+                coStarVideoTrack,
+                fit: VideoViewFit.cover,
+              )
+            else
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: RadialGradient(
+                    colors: [
+                      Color(0xFF132338),
+                      Color(0xFF0B0E17),
+                    ],
+                  ),
+                ),
+                child: GestureDetector(
+                  onTap: _triggerCoStarLeadBDelivery,
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        BoondocksCharacterRig(
+                          archetype: coStarArchetype,
+                          size: 108,
+                          isSelected: true,
+                          externalPhase: _coStarSpeakingNow
+                              ? animPhase * 2.4
+                              : animPhase,
+                        ),
+                        const SizedBox(height: 6),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              coStarName,
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF0CB6D4),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _coStarSpeakingNow
+                                ? const Color(0x330CB6D4)
+                                : const Color(0x8805070B),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: _coStarSpeakingNow
+                                  ? const Color(0xFFFFD700)
+                                  : const Color(0xFF0CB6D4),
+                            ),
+                          ),
+                          child: Text(
+                            _coStarSpeakingNow
+                                ? '🔊 AI CO-STAR DELIVERING LEAD B LINE...'
+                                : '🔊 TAP OR HIT 12s FOR AI CO-STAR VOICE CUE',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 7.5,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ],
+              ),
+            Positioned(
+              top: 10,
+              right: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xD9050508),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: const Color(0xFF0CB6D4)),
+                ),
+                child: Text(
+                  isAnsweringOpenCoStar
+                      ? 'LEAD B · YOU (CO-STAR AUDITION)'
+                      : 'LEAD B · CYAN',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF0CB6D4),
+                  ),
+                ),
+              ),
             ),
-          ),
+          ],
         ),
-      ],
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool isWideSplit = constraints.maxWidth >= 640;
+        if (isWideSplit) {
+          return Row(
+            children: <Widget>[
+              leadAPanel,
+              leadBPanel,
+            ],
+          );
+        }
+        return Column(
+          children: <Widget>[
+            leadAPanel,
+            leadBPanel,
+          ],
+        );
+      },
     );
   }
 

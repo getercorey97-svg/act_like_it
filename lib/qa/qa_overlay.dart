@@ -129,36 +129,72 @@ class QaTelemetryRepository {
   static const String tableName = 'qa_feedback';
   static const String localCachePrefsKey = 'qa_feedback_local_cache_v1';
   static const String testerEnabledPrefsKey = 'is_tester';
-  static const String appVersionString = '1.0.0+1 (S.O.A. Alpha)';
+  static const String betaOverlayOptInPrefsKey =
+      'act_like_it_beta_qa_overlay_opt_in_v1';
+  static const String appVersionString = '1.0.0';
 
-  /// Checks whether the current account has `is_tester = true` enabled.
-  /// Defaults to `true` during the closed S.O.A. alpha test so every build
-  /// is immediately instrumented out of the box.
-  static Future<bool> isTesterAccountEnabled() async {
+  /// Live notifier updated whenever the user toggles "Beta Bug Reporter Overlay"
+  /// inside Settings so the floating pill & shake sensor update immediately.
+  static final ValueNotifier<bool> betaOverlayOptInNotifier =
+      ValueNotifier<bool>(false);
+
+  static Future<bool> isUserOptInEnabled() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.containsKey(testerEnabledPrefsKey)) {
-        return prefs.getBool(testerEnabledPrefsKey) ?? true;
-      }
-      await prefs.setBool(testerEnabledPrefsKey, true);
-      return true;
+      final val = prefs.getBool(betaOverlayOptInPrefsKey) ?? false;
+      betaOverlayOptInNotifier.value = val;
+      return val;
     } catch (_) {
-      return true;
+      return false;
     }
   }
 
-  /// Captures a complete dump of `SharedPreferences` and active route state.
+  static Future<void> setUserOptInEnabled(bool enabled) async {
+    betaOverlayOptInNotifier.value = enabled;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(betaOverlayOptInPrefsKey, enabled);
+      await prefs.setBool(testerEnabledPrefsKey, enabled);
+    } catch (_) {}
+  }
+
+  /// Checks whether the floating QA Bug Reporter Overlay should be active.
+  /// Defaults to `false` for public users; auto-enabled for Founder Tech-Staff
+  /// and the 12 Hidden VIP Testers, or whenever opted in via Studio Settings.
+  static Future<bool> isTesterAccountEnabled() async {
+    final auth = AuthService.instance;
+    if (auth.isFounderAdmin || auth.isVipTesterBypass) {
+      return true;
+    }
+    return isUserOptInEnabled();
+  }
+
+  /// Captures a privacy-safe dump of non-sensitive `SharedPreferences` and active route state.
   static Future<Map<String, dynamic>> buildLocalStateDump({
     required String testerNote,
     required String activeRoute,
   }) async {
     final prefsDump = <String, dynamic>{};
+    const sensitiveTokens = <String>[
+      'key',
+      'token',
+      'secret',
+      'pass',
+      'pin',
+      'founder',
+      'vip_tester',
+      'email',
+      'profile_v1',
+      'saved_actor_profiles',
+      'baseline',
+    ];
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final key in prefs.getKeys()) {
-        if (key.contains('api_key') || key.contains('anon_key')) {
-          final val = prefs.getString(key) ?? '';
-          prefsDump[key] = val.isEmpty ? '<empty>' : '<redacted_${val.length}_chars>';
+        final lowerKey = key.toLowerCase();
+        final isSensitive = sensitiveTokens.any(lowerKey.contains);
+        if (isSensitive) {
+          prefsDump[key] = '<redacted>';
         } else {
           prefsDump[key] = prefs.get(key);
         }
@@ -168,11 +204,20 @@ class QaTelemetryRepository {
     }
 
     final profile = AuthService.instance.currentProfile;
+    final safeProfileSummary = profile == null
+        ? <String, dynamic>{'status': 'guest'}
+        : <String, dynamic>{
+            'user_id': profile.userId,
+            'username': profile.username,
+            'avatar_archetype': profile.avatarArchetypeId,
+            'onboarding_completed': profile.onboardingCompleted,
+            'career_xp': profile.careerXp,
+          };
     return <String, dynamic>{
       'tester_note': testerNote.trim(),
       'active_page_route': activeRoute,
       'route_breadcrumb': QaRouteObserver.instance.routeBreadcrumb,
-      'active_profile': profile?.toJson() ?? <String, dynamic>{'status': 'guest'},
+      'active_profile': safeProfileSummary,
       'safe_boot_logs_tail': SafeBootDiagnostics.bootLogs.length > 10
           ? SafeBootDiagnostics.bootLogs
               .sublist(SafeBootDiagnostics.bootLogs.length - 10)
@@ -424,7 +469,7 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
   final GlobalKey _repaintBoundaryKey = GlobalKey();
   StreamSubscription<UserAccelerometerEvent>? _userAccelSub;
   DateTime _lastShakeTriggeredAt = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _isTester = true;
+  bool _isTester = false;
   bool _isSheetOpen = false;
   bool _isCapturingScreenshot = false;
   double _fabRightOffset = 12.0;
@@ -433,18 +478,32 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
   @override
   void initState() {
     super.initState();
-    _initTesterStatusAndShakeSensor();
+    AuthService.instance.addListener(_handleEntitlementOrOptInChange);
+    QaTelemetryRepository.betaOverlayOptInNotifier
+        .addListener(_handleEntitlementOrOptInChange);
+    unawaited(_syncTesterStatusAndShakeSensor());
   }
 
-  Future<void> _initTesterStatusAndShakeSensor() async {
+  void _handleEntitlementOrOptInChange() {
+    unawaited(_syncTesterStatusAndShakeSensor());
+  }
+
+  Future<void> _syncTesterStatusAndShakeSensor() async {
     final enabled = await QaTelemetryRepository.isTesterAccountEnabled();
     if (!mounted) return;
-    setState(() {
-      _isTester = enabled;
-    });
+    if (_isTester != enabled) {
+      setState(() {
+        _isTester = enabled;
+      });
+    }
 
-    if (!enabled) return;
+    if (!enabled) {
+      await _userAccelSub?.cancel();
+      _userAccelSub = null;
+      return;
+    }
 
+    if (_userAccelSub != null) return;
     try {
       _userAccelSub = userAccelerometerEventStream(
         samplingPeriod: SensorInterval.gameInterval,
@@ -473,6 +532,9 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
 
   @override
   void dispose() {
+    AuthService.instance.removeListener(_handleEntitlementOrOptInChange);
+    QaTelemetryRepository.betaOverlayOptInNotifier
+        .removeListener(_handleEntitlementOrOptInChange);
     _userAccelSub?.cancel();
     super.dispose();
   }
@@ -789,7 +851,7 @@ class _QaBugReportBottomSheetState extends State<_QaBugReportBottomSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'S.O.A. ALPHA · SHAKE-TO-REPORT QA',
+                        'ACT LIKE IT · BETA BUG REPORTER',
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 12,
@@ -966,7 +1028,7 @@ class _QaBugReportBottomSheetState extends State<_QaBugReportBottomSheet> {
                       ? 'TELEMETRY UPLOADED TO QA_FEEDBACK!'
                       : (_isSubmitting
                           ? 'UPLOADING SCREENSHOT & STATE DUMP...'
-                          : 'SUBMIT S.O.A. BUG REPORT'),
+                          : 'SUBMIT BUG REPORT'),
                 ),
               ),
             ),
