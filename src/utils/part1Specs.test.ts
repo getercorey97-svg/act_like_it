@@ -616,9 +616,10 @@ test('1-Tap Social Login, 2-8 Player Turn Engine, Vocal Rules Briefing, 2.5s Sma
   assert.ok(catalogDart.includes('adaptSceneForSupportingActor'));
   assert.ok(lobbyDart.includes('AUDITION TURN-ORDER METHOD (2–8 PLAYERS)'));
 
-  // 4. Studio Director Vocal Rules Briefing + 30s Scene Countdown + 2.5s Smart Auto-Cut
-  assert.ok(webrtcDart.includes('_startDirectorVocalRulesBriefing'));
-  assert.ok(webrtcDart.includes('SKIP VOCAL RULES BRIEFING'));
+  // 4. Untimed Script Prep & Rehearsal Gate + 30s Scene Countdown + 2.5s Smart Auto-Cut
+  assert.ok(webrtcDart.includes('SoundstagePhase.scriptPrep'));
+  assert.ok(webrtcDart.includes('_buildScriptPrepRehearsalGate'));
+  assert.ok(webrtcDart.includes("I'M READY — START CAMERA & ROLL"));
   assert.ok(webrtcDart.includes('_postSpeechSilenceMs >= 2500'));
   assert.ok(webrtcDart.includes('SCENE BEAT HOLD · AUTO-CUT IN'));
 
@@ -731,6 +732,80 @@ test('Public Launch Readiness Decisions (1A Founder Session Auth Lockdown, 2A Cl
   assert.equal(pubCheck.hasLegacyGeminiSdk, false);
   assert.equal(pubspecDisk.includes('google_generative_ai'), false);
 });
+
+test('Soundstage Speech Recognition, Untimed Script Prep Gate, Podcast MP3 Co-Star Dialogue & Silent-Take Judging Telemetry', () => {
+  const pubspecDisk = fs.readFileSync('pubspec.yaml', 'utf8');
+  const manifestXml = fs.readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
+  const infoPlist = fs.readFileSync('ios/Runner/Info.plist', 'utf8');
+  const voiceBaselineDart = fs.readFileSync('lib/audio/voice_baseline.dart', 'utf8');
+  const audioCtrlDart = fs.readFileSync('lib/ui/soundstage_audio_controller.dart', 'utf8');
+  const faceNativeDart = fs.readFileSync('lib/camera/facial_telemetry_engine.dart', 'utf8');
+  const faceWebDart = fs.readFileSync('lib/camera/facial_telemetry_web.dart', 'utf8');
+  const faceStubDart = fs.readFileSync('lib/camera/facial_telemetry_stub.dart', 'utf8');
+  const alignerDart = fs.readFileSync('lib/camera/voice_teleprompter_aligner.dart', 'utf8');
+  const directorDart = fs.readFileSync('lib/story/single_player_dialogue_director.dart', 'utf8');
+  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+  const judgingDart = fs.readFileSync('lib/judging_engine.dart', 'utf8');
+  const webrtcDart = fs.readFileSync('lib/webrtc_manager.dart', 'utf8');
+
+  // 1. Package, Asset & OS Speech Permissions (ZERO flutter_tts)
+  assert.ok(pubspecDisk.includes('speech_to_text: ^7.5.0'));
+  assert.ok(pubspecDisk.includes('- assets/audio/dialogue/'));
+  assert.equal(pubspecDisk.includes('flutter_tts'), false);
+  assert.ok(manifestXml.includes('android.speech.RecognitionService'));
+  assert.ok(manifestXml.includes('android.permission.RECORD_AUDIO'));
+  assert.ok(infoPlist.includes('NSSpeechRecognitionUsageDescription'));
+
+  // 2. Voice Baseline + Audio Ducking + 3-Way Facial Mouth Activity Parity
+  assert.ok(voiceBaselineDart.includes('double get ambientFloorDb => ambientNoiseDb;'));
+  assert.ok(audioCtrlDart.includes('setDialogueDucking'));
+  assert.ok(audioCtrlDart.includes('effectiveDialogueVolume'));
+  for (const faceFile of [faceNativeDart, faceWebDart, faceStubDart]) {
+    assert.ok(faceFile.includes('latestMouthAperture'));
+    assert.ok(faceFile.includes('lastMouthMotionAt'));
+    assert.ok(faceFile.includes('hasRecentMouthActivity'));
+  }
+
+  // 3. Real-Time Speech Recognition, 3-Signal Silence Detection & Voice-Synced Aligner
+  assert.ok(alignerDart.includes('enum WordState'));
+  assert.ok(alignerDart.includes('class VoiceTeleprompterAligner'));
+  assert.ok(alignerDart.includes('class VoiceTeleprompterReport'));
+  assert.ok(alignerDart.includes('SpeechListenOptions'));
+  assert.ok(alignerDart.includes('ListenMode.dictation'));
+  assert.ok(alignerDart.includes('pauseForCoStarAudio'));
+  assert.ok(alignerDart.includes('resumeAfterCoStarAudio'));
+  assert.ok(alignerDart.includes('isSilenceWarningActive'));
+  assert.ok(alignerDart.includes('ambientFloorDb'));
+
+  // 4. Podcast-Mastered MP3 Single-Player Dialogue Director + Half-Duplex 180ms Echo Guard
+  assert.ok(directorDart.includes('class SinglePlayerDialogueDirector'));
+  assert.ok(directorDart.includes('assets/audio/dialogue/dialogue_manifest.json'));
+  assert.ok(directorDart.includes('universalCues'));
+  assert.ok(directorDart.includes('180'));
+  assert.ok(directorDart.includes('playCoStarOpeningLineWithEchoGuard'));
+  assert.ok(directorDart.includes('playCurveballIntercomWithEchoGuard'));
+  assert.ok(directorDart.includes('setDialogueDucking'));
+  assert.equal(directorDart.includes('flutter_tts'), false);
+
+  // 5. Settings & Soundstage Untimed Script Prep Gate + Voice-Synced Teleprompter
+  assert.ok(settingsDart.includes('teleprompterAutoPaceFallback'));
+  assert.ok(settingsDart.includes('Auto-Pace Fallback (Teleprompter)'));
+  assert.ok(webrtcDart.includes('enum SoundstagePhase'));
+  assert.ok(webrtcDart.includes('_buildScriptPrepRehearsalGate'));
+  assert.ok(webrtcDart.includes("I'M READY — START CAMERA & ROLL"));
+  assert.ok(webrtcDart.includes('SILENCE DETECTED — SPEAK LINE TO ADVANCE'));
+  assert.ok(webrtcDart.includes('YOUR LINE — SPEAK NOW'));
+  assert.ok(webrtcDart.includes('SKIP LINE'));
+  assert.ok(webrtcDart.includes('Scrollable.ensureVisible'));
+
+  // 6. Judging Engine Spoken-Word & Dead-Air Anti-Cheese + Scorecard Receipt Chip
+  assert.ok(judgingDart.includes('voiceTeleprompterReport'));
+  assert.ok(judgingDart.includes('wordSyncAccuracyPct < 15.0'));
+  assert.ok(judgingDart.includes('formattedReceiptChip'));
+  assert.ok(judgingDart.includes('clamp(5.0, 15.0)'));
+  assert.ok(judgingDart.includes('clamp(8.0, 28.0)'));
+});
+
 
 
 

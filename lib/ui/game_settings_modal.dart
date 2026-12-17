@@ -31,6 +31,7 @@ class GameSettingsConfig {
   final bool lifeIsImprovMode;
   final bool speakeasyDoubleOrNothingSubtext;
   final bool voiceOnlyRadioDrama;
+  final bool teleprompterAutoPaceFallback;
   final int roundsCount;
   final String turnMode; // 'pass_and_play' | 'cross_internet_live'
 
@@ -47,6 +48,7 @@ class GameSettingsConfig {
     this.lifeIsImprovMode = false,
     this.speakeasyDoubleOrNothingSubtext = false,
     this.voiceOnlyRadioDrama = false,
+    this.teleprompterAutoPaceFallback = false,
     this.roundsCount = 3,
     this.turnMode = 'cross_internet_live',
   });
@@ -67,6 +69,7 @@ class GameSettingsConfig {
     bool? lifeIsImprovMode,
     bool? speakeasyDoubleOrNothingSubtext,
     bool? voiceOnlyRadioDrama,
+    bool? teleprompterAutoPaceFallback,
     int? roundsCount,
     String? turnMode,
   }) {
@@ -89,6 +92,8 @@ class GameSettingsConfig {
       speakeasyDoubleOrNothingSubtext:
           speakeasyDoubleOrNothingSubtext ?? this.speakeasyDoubleOrNothingSubtext,
       voiceOnlyRadioDrama: voiceOnlyRadioDrama ?? this.voiceOnlyRadioDrama,
+      teleprompterAutoPaceFallback:
+          teleprompterAutoPaceFallback ?? this.teleprompterAutoPaceFallback,
       roundsCount: roundsCount ?? this.roundsCount,
       turnMode: turnMode ?? this.turnMode,
     );
@@ -279,6 +284,8 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
       speakeasyDoubleOrNothingSubtext:
           GameSettingsModal.latestConfig.speakeasyDoubleOrNothingSubtext,
       voiceOnlyRadioDrama: _voiceOnlyRadioDrama,
+      teleprompterAutoPaceFallback:
+          GameSettingsModal.latestConfig.teleprompterAutoPaceFallback,
       roundsCount: _threeActBlockbusterTournament ? 3 : _roundsCount,
       turnMode: _turnMode,
     );
@@ -2084,6 +2091,8 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
   VoiceBaseline? _voiceBaseline;
   bool _cleanBroadcast =
       GameSettingsModal.latestConfig.cleanBroadcastScreenShareMode;
+  bool _autoPaceFallback =
+      GameSettingsModal.latestConfig.teleprompterAutoPaceFallback;
   bool _betaBugOverlayOptIn =
       QaTelemetryRepository.betaOverlayOptInNotifier.value;
 
@@ -2281,6 +2290,35 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                             GameSettingsModal.latestConfig =
                                 GameSettingsModal.latestConfig.copyWith(
                               cleanBroadcastScreenShareMode: val,
+                            );
+                          },
+                        ),
+                        const Divider(color: Color(0xFF1E293B)),
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          activeColor: const Color(0xFF0CB6D4),
+                          title: const Text(
+                            'Auto-Pace Fallback (Teleprompter)',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'When speech recognition is unavailable on a restricted browser, pace lines only while active voice audio is detected.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                          value: _autoPaceFallback,
+                          onChanged: (val) {
+                            HapticFeedback.selectionClick();
+                            setState(() => _autoPaceFallback = val);
+                            GameSettingsModal.latestConfig =
+                                GameSettingsModal.latestConfig.copyWith(
+                              teleprompterAutoPaceFallback: val,
                             );
                           },
                         ),

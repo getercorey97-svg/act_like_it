@@ -158,6 +158,9 @@ class FacialTelemetryEngine {
   bool get hasCustomBaseline => _neutralBaseline?.isCustomCalibrated == true;
   bool get laughBreakDetected => false;
   int? get laughBreakTimestampMs => null;
+  double get latestMouthAperture => 0.0;
+  DateTime? get lastMouthMotionAt => null;
+  bool get hasRecentMouthActivity => false;
 
   void setNeutralBaseline(NeutralFaceBaseline? baseline) {
     if (_isDisposed) return;

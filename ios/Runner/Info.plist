@@ -59,6 +59,8 @@
 	<string>ACT LIKE IT uses your camera for live multiplayer screen tests, 50/50 co-star duets, and on-device 5-second neutral face baseline calibration.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>ACT LIKE IT uses your microphone for live acting performances, Voice-Only Radio Drama takes, and AI vocal prosody judging.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>ACT LIKE IT uses live speech recognition during takes to sync teleprompter word highlighting to your voice and verify line delivery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>ACT LIKE IT accesses your photo library when you choose to share or save a highlight reel from the Cutting Room Floor.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

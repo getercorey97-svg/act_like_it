@@ -507,6 +507,10 @@ class FacialTelemetryEngine {
   FacialCueSample? _curveballBaselineSample;
   FacialCueSample? _previousDetectedSample;
 
+  // Live mouth-aperture cadence tracking for VoiceTeleprompterAligner silence fusion
+  double _latestMouthAperture = 0.0;
+  DateTime? _lastMouthMotionAt;
+
   FacialTelemetryEngine({this.onPeakMomentDetected}) {
     _faceDetector = FaceDetector(
       options: FaceDetectorOptions(
@@ -531,6 +535,13 @@ class FacialTelemetryEngine {
   bool get hasCustomBaseline => _neutralBaseline?.isCustomCalibrated == true;
   bool get laughBreakDetected => _laughBreakDetected;
   int? get laughBreakTimestampMs => _laughBreakTimestampMs;
+  double get latestMouthAperture => _latestMouthAperture;
+  DateTime? get lastMouthMotionAt => _lastMouthMotionAt;
+  bool get hasRecentMouthActivity {
+    final ts = _lastMouthMotionAt;
+    if (ts == null) return false;
+    return DateTime.now().difference(ts).inMilliseconds <= 1100;
+  }
 
   NeutralFaceBaseline get _effectiveBaseline =>
       _neutralBaseline ?? const NeutralFaceBaseline();
@@ -1204,6 +1215,13 @@ class FacialTelemetryEngine {
       mouthApertureDelta: mouthApertureDelta,
       proximityLeanDelta: proximityLeanDelta,
     );
+    final double prevMouth = _latestMouthAperture;
+    _latestMouthAperture = mouthAperture;
+    if ((mouthAperture - prevMouth).abs() >= 0.035 ||
+        mouthApertureDelta.abs() >= 0.06 ||
+        mouthAperture >= 0.14) {
+      _lastMouthMotionAt = DateTime.now();
+    }
     _samples.add(sample);
 
     // Compute 15s Improv Curveball reaction latency on first significant shift

@@ -162,6 +162,8 @@ class FacialTelemetryEngine {
   Timer? _calibrationPollTimer;
   Timer? _takePollTimer;
   bool _isDisposed = false;
+  double _latestMouthAperture = 0.0;
+  DateTime? _lastMouthMotionAt;
 
   FacialTelemetryEngine({this.onPeakMomentDetected}) {
     _warmUpMediaPipeBridge();
@@ -184,6 +186,13 @@ class FacialTelemetryEngine {
   }
 
   bool get isSupported => _bridge != null;
+  double get latestMouthAperture => _latestMouthAperture;
+  DateTime? get lastMouthMotionAt => _lastMouthMotionAt;
+  bool get hasRecentMouthActivity {
+    final ts = _lastMouthMotionAt;
+    if (ts == null) return false;
+    return DateTime.now().difference(ts).inMilliseconds <= 1100;
+  }
   bool get isMediaPipeReady {
     try {
       final raw = _bridge?.callMethod('isReady'.toJS);
@@ -526,6 +535,14 @@ class FacialTelemetryEngine {
   void _recordTakeSample(FacialCueSample sample) {
     _takeSamples.add(sample);
     if (!sample.faceDetected) return;
+
+    final double prevMouth = _latestMouthAperture;
+    _latestMouthAperture = sample.mouthAperture;
+    if ((sample.mouthAperture - prevMouth).abs() >= 0.035 ||
+        sample.mouthApertureDelta.abs() >= 0.06 ||
+        sample.mouthAperture >= 0.14) {
+      _lastMouthMotionAt = DateTime.now();
+    }
 
     final eyesClosed = sample.leftEyeOpen < 0.30 && sample.rightEyeOpen < 0.30;
     if (eyesClosed && !_wasEyesClosed) {

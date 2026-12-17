@@ -37,6 +37,7 @@ import 'multiplayer/online_turn_sync_controller.dart';
 import 'multiplayer/backstage_dressing_room_lounge.dart';
 import 'story/quick_play_catalog_15.dart';
 import 'story/quick_play_controller.dart';
+import 'camera/voice_teleprompter_aligner.dart';
 
 /// Top-level isolate helper for off-thread JSON encoding of facial telemetry.
 String _encodeTelemetryJsonInIsolate(Map<String, dynamic> data) =>
@@ -188,6 +189,7 @@ class AiTelemetricsReport {
   final String aiProviderUsed;
   final String aiModelUsed;
   final String aiThinkingLevel;
+  final VoiceTeleprompterReport? voiceTeleprompterReport;
 
   const AiTelemetricsReport({
     required this.overallAiScore,
@@ -218,6 +220,7 @@ class AiTelemetricsReport {
     this.aiProviderUsed = 'GEMINI',
     this.aiModelUsed = 'gemini-3.8-flash',
     this.aiThinkingLevel = 'MEDIUM',
+    this.voiceTeleprompterReport,
   })  : compositeAiScore = compositeAiScore ?? overallAiScore,
         facialKinesiologyScore =
             facialKinesiologyScore ?? facialExpressionScore,
@@ -509,6 +512,7 @@ class AiTelemetricsReport {
     required String mandatoryCue,
     Map<String, dynamic>? facialTelemetrySummary,
     Map<String, dynamic>? audioProsodySummary,
+    VoiceTeleprompterReport? voiceTeleprompterReport,
     bool isVoiceOnlyRadioDrama = false,
     String? aiProviderUsedOverride,
     String? aiModelUsedOverride,
@@ -566,6 +570,17 @@ class AiTelemetricsReport {
       }
     }
 
+    // Anti-Cheese Guardrail #3: Live STT / Voice-Synced Teleprompter Silent Take
+    final VoiceTeleprompterReport? activeVoiceReport =
+        voiceTeleprompterReport ?? this.voiceTeleprompterReport;
+    final bool isSilentSpeechSyncTake = activeVoiceReport != null &&
+        activeVoiceReport.speechRecognitionAvailable &&
+        (activeVoiceReport.spokenWordCount == 0 ||
+            (activeVoiceReport.totalScriptWords > 5 &&
+                activeVoiceReport.wordSyncAccuracyPct < 15.0));
+    final bool isSevereSilentTake =
+        isSilentSpeechSyncTake || isAntiCheeseSilenceTriggered;
+
     double fk = facialKinesiologyScore.clamp(0.0, 100.0).toDouble();
     double of = ocularFidelityScore.clamp(0.0, 100.0).toDouble();
     double vp = vocalProsodyScore.clamp(0.0, 100.0).toDouble();
@@ -586,9 +601,9 @@ class AiTelemetricsReport {
       st = st.clamp(16.0, 38.0).toDouble();
     }
 
-    if (isAntiCheeseSilenceTriggered) {
-      ca = ca.clamp(10.0, 25.0).toDouble();
-      vp = vp.clamp(10.0, 25.0).toDouble();
+    if (isSevereSilentTake) {
+      ca = ca.clamp(5.0, 15.0).toDouble();
+      vp = vp.clamp(8.0, 22.0).toDouble();
     }
 
     final double groundedFivePillarMean = isVoiceOnlyRadioDrama
@@ -603,8 +618,8 @@ class AiTelemetricsReport {
     if (isAntiFakeVideoTriggered) {
       groundedComposite = groundedComposite.clamp(15.0, 42.0).toDouble();
     }
-    if (isAntiCheeseSilenceTriggered) {
-      groundedComposite = groundedComposite.clamp(12.0, 38.0).toDouble();
+    if (isSevereSilentTake) {
+      groundedComposite = groundedComposite.clamp(8.0, 28.0).toDouble();
     }
 
     final groundedTier = groundedComposite >= 90.0
@@ -674,20 +689,19 @@ class AiTelemetricsReport {
       finalNote =
           'Nice ceiling fan audition ($pct% face presence in frame) — next take, put your face back in the key light! $finalNote';
     }
-    if (isAntiCheeseSilenceTriggered &&
-        !finalNote.toLowerCase().contains('silent') &&
-        !finalNote.toLowerCase().contains('speech') &&
-        !finalNote.toLowerCase().contains('mic')) {
-      final speechPct = (detectedSpeechRatio * 100.0).toStringAsFixed(0);
+    if (isSevereSilentTake) {
+      final String syncLabel = activeVoiceReport != null
+          ? '${activeVoiceReport.spokenWordCount}/${activeVoiceReport.totalScriptWords} words (${activeVoiceReport.wordSyncAccuracyPct.round()}% sync, ${activeVoiceReport.deadAirSeconds.toStringAsFixed(1)}s dead air)'
+          : '${(detectedSpeechRatio * 100.0).toStringAsFixed(0)}% active speech';
       finalNote =
-          'Mic check needed: only $speechPct% active speech detected across the take — project your lines cleanly to unlock full scores! $finalNote';
+          'Quiet on set wasn\'t meant for YOU, star! Silent take detected ($syncLabel) — this isn\'t a 1922 silent film, project your lines cleanly to unlock full Academy scores! $finalNote';
     }
 
     final groundedPanel = virtualPanel.map((j) {
       double capped = j.score;
       if (isAntiFakeVideoTriggered) capped = capped.clamp(14.0, 42.0).toDouble();
-      if (isAntiCheeseSilenceTriggered) {
-        capped = capped.clamp(12.0, 38.0).toDouble();
+      if (isSevereSilentTake) {
+        capped = capped.clamp(8.0, 28.0).toDouble();
       }
       return VirtualAcademyJudgeVerdict(
         role: j.role,
@@ -721,6 +735,7 @@ class AiTelemetricsReport {
       aiProviderUsed: aiProviderUsedOverride ?? aiProviderUsed,
       aiModelUsed: aiModelUsedOverride ?? aiModelUsed,
       aiThinkingLevel: aiThinkingLevelOverride ?? aiThinkingLevel,
+      voiceTeleprompterReport: activeVoiceReport,
     );
   }
 }
@@ -1141,6 +1156,7 @@ class TriModalJudgingEngine extends ChangeNotifier {
     required List<TelemetricsFrameSample> samples,
     Map<String, dynamic>? facialTelemetrySummary,
     Map<String, dynamic>? audioProsodySummary,
+    VoiceTeleprompterReport? voiceTeleprompterReport,
     Uint8List? takeAudioBytes,
     String takeAudioMimeType = 'audio/mp4',
     bool isVoiceOnlyRadioDrama = false,
@@ -1219,6 +1235,19 @@ class TriModalJudgingEngine extends ChangeNotifier {
         }
       }
 
+      String voiceTeleprompterJson =
+          '{"available":false,"note":"Live speech-to-text alignment unavailable for this session."}';
+      if (voiceTeleprompterReport != null) {
+        try {
+          voiceTeleprompterJson = await compute(
+            _encodeTelemetryJsonInIsolate,
+            voiceTeleprompterReport.toJson(),
+          );
+        } catch (_) {
+          voiceTeleprompterJson = jsonEncode(voiceTeleprompterReport.toJson());
+        }
+      }
+
       if (!AiFailoverRouter.instance.hasAnyCloudKeyConfigured ||
           !OfflineManager.instance.isOnline) {
         throw Exception(
@@ -1284,7 +1313,7 @@ Always return `virtualPanel` with exactly 3 distinct studio judges:
 
 ANTI-CHEESE REALITY CHECK (MANDATORY):
 - In video takes, if `facePresenceRatio < 0.25` OR zero expression variance across all facial metrics, cap `facialExpressiveness <= 35` and `overallAIScore <= 42` with a witty specific roast.
-- If `audioProsody.available == true` and `activeSpeechRatio < 0.15` (silent/muted/lip-sync take), cap `lineAccuracy <= 25`, `vocalDynamism <= 25`, and `overallAIScore <= 38`.
+- If `spokenWordCount == 0` OR (`totalScriptWords > 5` and `wordSyncAccuracyPct < 15.0`) OR (`audioProsody.available == true` and `activeSpeechRatio < 0.15`), cap `lineAccuracy <= 15`, `vocalDynamism <= 22`, and `overallAIScore <= 28` with a playful casting-director critique calling out the silent take.
 
 STRICT SCORING DISTRIBUTION MATRIX (MANDATORY):
 - Score 90–100 ("90-100_OSCAR_LEVEL") ONLY for flawless, Oscar-level delivery where facial micro-expressions, vocal prosody shifts, and the Director Cue align with unmistakable conviction.
@@ -1323,6 +1352,8 @@ ${telemetryTimelineLines.isEmpty ? '  - No frame samples captured (0ms).' : tele
 $facialTelemetryJson
 - CHANNEL 3 — On-Device 100ms Audio Prosody Summary (JSON):
 $audioProsodyJson
+- CHANNEL 3B — On-Device Real-Time Speech Recognition & Teleprompter Sync Report (JSON):
+$voiceTeleprompterJson
 
 $modeRubricDirective
 
@@ -1421,6 +1452,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         mandatoryCue: scene.directorCue,
         facialTelemetrySummary: facialTelemetrySummary,
         audioProsodySummary: audioProsodySummary,
+        voiceTeleprompterReport: voiceTeleprompterReport,
         isVoiceOnlyRadioDrama: isVoiceOnlyRadioDrama,
         aiProviderUsedOverride: routerResp.providerName,
         aiModelUsedOverride: routerResp.modelUsed,
@@ -1531,8 +1563,14 @@ Return strict JSON matching this exact schema (preserving required top-level cam
               (smileVariance < 0.0004 &&
                   browVariance < 0.0004 &&
                   mouthActivity < 4.0));
+      final bool isSilentSpeechSyncFail = voiceTeleprompterReport != null &&
+          voiceTeleprompterReport.speechRecognitionAvailable &&
+          (voiceTeleprompterReport.spokenWordCount == 0 ||
+              (voiceTeleprompterReport.totalScriptWords > 5 &&
+                  voiceTeleprompterReport.wordSyncAccuracyPct < 15.0));
       final bool isAntiCheeseSilenceFail =
-          hasAudioProsody && activeSpeechRatio < 0.15;
+          (hasAudioProsody && activeSpeechRatio < 0.15) ||
+              isSilentSpeechSyncFail;
 
       final bool isLowEnergyOrSilence =
           samples.length < 2 || avgDecibels < -38.0 || isAntiCheeseSilenceFail;
@@ -1575,41 +1613,50 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         commitmentScore =
             (20.0 + (mouthActivity * 0.15)).clamp(16.0, 37.5).toDouble();
         vocalScore = (isLowEnergyOrSilence
-                ? 24.0
+                ? 18.0
                 : 54.0 + ((avgDecibels + 38.0).clamp(0.0, 24.0) * 0.8))
-            .clamp(15.0, 74.0)
+            .clamp(12.0, isAntiCheeseSilenceFail ? 22.0 : 74.0)
             .toDouble();
-        curveballScore = isAntiCheeseSilenceFail ? 24.0 : 32.0;
+        curveballScore = isAntiCheeseSilenceFail ? 12.0 : 32.0;
         calibratedScore = ((facialScore +
                     ocularScore +
                     vocalScore +
                     commitmentScore +
                     curveballScore) /
                 5.0)
-            .clamp(15.0, 42.0)
+            .clamp(10.0, isAntiCheeseSilenceFail ? 28.0 : 42.0)
             .toDouble();
         calibratedTier = '0-49_LOW_ENERGY_OR_MISSED_CUE';
         calibratedCritique =
             'ANTI-FAKE CASTING AUDIT: Only ${(facePresence * 100.0).toStringAsFixed(0)}% face presence detected between $firstProofStamp and $secondProofStamp — great audition for the ceiling light, zero facial range for "${scene.title}". Put your face in the frame and commit to "${scene.directorCue}"!';
       } else if (isLowEnergyOrSilence) {
-        final lowBase = 30.0 +
-            (samples.length.clamp(0, 5).toInt() * 1.8) +
-            ((avgDecibels + 50.0).clamp(0.0, 12.0) * 0.35);
+        final lowBase = 24.0 +
+            (samples.length.clamp(0, 5).toInt() * 1.4) +
+            ((avgDecibels + 50.0).clamp(0.0, 12.0) * 0.30);
         calibratedScore = lowBase
-            .clamp(15.0, isAntiCheeseSilenceFail ? 38.0 : 48.5)
+            .clamp(10.0, isAntiCheeseSilenceFail ? 28.0 : 48.5)
             .toDouble();
-        facialScore = (calibratedScore + 1.0).clamp(18.0, 48.0).toDouble();
-        ocularScore = (calibratedScore - 1.0).clamp(18.0, 48.0).toDouble();
+        facialScore = (calibratedScore + 1.0)
+            .clamp(12.0, isAntiCheeseSilenceFail ? 34.0 : 48.0)
+            .toDouble();
+        ocularScore = (calibratedScore - 1.0)
+            .clamp(12.0, isAntiCheeseSilenceFail ? 34.0 : 48.0)
+            .toDouble();
         vocalScore = (calibratedScore - 4.0)
-            .clamp(12.0, isAntiCheeseSilenceFail ? 25.0 : 44.0)
+            .clamp(8.0, isAntiCheeseSilenceFail ? 22.0 : 44.0)
             .toDouble();
-        commitmentScore = calibratedScore.clamp(18.0, 48.0).toDouble();
-        curveballScore = (calibratedScore - 3.0)
-            .clamp(12.0, isAntiCheeseSilenceFail ? 25.0 : 46.0)
+        commitmentScore = calibratedScore
+            .clamp(12.0, isAntiCheeseSilenceFail ? 32.0 : 48.0)
+            .toDouble();
+        curveballScore = (calibratedScore - 6.0)
+            .clamp(5.0, isAntiCheeseSilenceFail ? 15.0 : 46.0)
             .toDouble();
         calibratedTier = '0-49_LOW_ENERGY_OR_MISSED_CUE';
+        final String syncDetail = voiceTeleprompterReport != null
+            ? '${voiceTeleprompterReport.spokenWordCount}/${voiceTeleprompterReport.totalScriptWords} words (${voiceTeleprompterReport.wordSyncAccuracyPct.round()}% sync, ${voiceTeleprompterReport.deadAirSeconds.toStringAsFixed(1)}s dead air)'
+            : '${(activeSpeechRatio * 100.0).toStringAsFixed(0)}% active speech';
         calibratedCritique =
-            'CASTING AUDIT REJECTED: Mean projection (${avgDecibels.toStringAsFixed(1)} dBFS over ${samples.length * 1000}ms, ${(activeSpeechRatio * 100.0).toStringAsFixed(0)}% active speech) fell below soundstage floor. At $firstProofStamp and $secondProofStamp vocal energy flatlined without executing "${scene.directorCue}".';
+            'Quiet on set wasn\'t meant for YOU, star! Silent take detected ($syncDetail · ${avgDecibels.toStringAsFixed(1)} dBFS). Between $firstProofStamp and $secondProofStamp your mic stayed ghost-quiet instead of delivering "${scene.directorCue}" — speak your lines out loud on the next take!';
       } else {
         final durationFactor = (samples.length.clamp(2, 20).toInt() / 20.0) * 10.0;
         final projectionFactor =
@@ -1777,6 +1824,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         aiProviderUsed: 'LOCAL',
         aiModelUsed: 'on-device-biometric',
         aiThinkingLevel: AiFailoverRouter.instance.activeThinkingDepthLabel,
+        voiceTeleprompterReport: voiceTeleprompterReport,
         facialMicroExpressions: facialEvents,
         vocalProsodyShifts: <VocalProsodyShiftTelemetry>[
           VocalProsodyShiftTelemetry(
@@ -2222,6 +2270,7 @@ class TriModalJudgingScreen extends StatefulWidget {
   final int? totalLocalPlayers;
   final Map<String, dynamic>? facialTelemetrySummary;
   final Map<String, dynamic>? audioProsodySummary;
+  final VoiceTeleprompterReport? voiceTeleprompterReport;
   final Uint8List? takeAudioBytes;
   final String takeAudioMimeType;
   final bool isVoiceOnlyRadioDrama;
@@ -2249,6 +2298,7 @@ class TriModalJudgingScreen extends StatefulWidget {
     this.totalLocalPlayers,
     this.facialTelemetrySummary,
     this.audioProsodySummary,
+    this.voiceTeleprompterReport,
     this.takeAudioBytes,
     this.takeAudioMimeType = 'audio/mp4',
     this.isVoiceOnlyRadioDrama = false,
@@ -2393,6 +2443,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
       samples: widget.capturedSamples,
       facialTelemetrySummary: widget.facialTelemetrySummary,
       audioProsodySummary: widget.audioProsodySummary,
+      voiceTeleprompterReport: widget.voiceTeleprompterReport,
       takeAudioBytes: widget.takeAudioBytes,
       takeAudioMimeType: widget.takeAudioMimeType,
       isVoiceOnlyRadioDrama:
@@ -3185,6 +3236,41 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                               color: Color(0xFFF59E0B),
                             ),
                           ),
+                        ),
+                      if ((widget.voiceTeleprompterReport ??
+                              report?.voiceTeleprompterReport) !=
+                          null)
+                        Builder(
+                          builder: (context) {
+                            final vReport = (widget.voiceTeleprompterReport ??
+                                report?.voiceTeleprompterReport)!;
+                            final Color chipColor =
+                                vReport.wordSyncAccuracyPct >= 65.0
+                                    ? const Color(0xFF10B981)
+                                    : (vReport.wordSyncAccuracyPct >= 30.0
+                                        ? const Color(0xFFFFD700)
+                                        : const Color(0xFFF59E0B));
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: chipColor.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: chipColor),
+                              ),
+                              child: Text(
+                                '🎙️ ${vReport.formattedReceiptChip}',
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: chipColor,
+                                ),
+                              ),
+                            );
+                          },
                         ),
                     ],
                   ),

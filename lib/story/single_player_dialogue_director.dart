@@ -1,0 +1,516 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../camera/voice_teleprompter_aligner.dart';
+import '../ui/soundstage_audio_controller.dart';
+
+/// Metadata for a single podcast-mastered MP3 dialogue clip from
+/// `assets/audio/dialogue/dialogue_manifest.json`.
+class DialogueClipSpec {
+  final String assetPath;
+  final String speakerName;
+  final String lineText;
+  final String cueType;
+
+  const DialogueClipSpec({
+    required this.assetPath,
+    required this.speakerName,
+    required this.lineText,
+    required this.cueType,
+  });
+
+  /// Returns the normalized path expected by `audioplayers` `AssetSource(...)`
+  /// (which automatically prefixes `assets/`).
+  String get audioplayersAssetPath {
+    final trimmed = assetPath.trim();
+    if (trimmed.startsWith('assets/')) {
+      return trimmed.substring('assets/'.length);
+    }
+    if (trimmed.startsWith('/assets/')) {
+      return trimmed.substring('/assets/'.length);
+    }
+    if (trimmed.startsWith('audio/')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('dialogue/')) {
+      return 'audio/$trimmed';
+    }
+    if (!trimmed.contains('/')) {
+      return 'audio/dialogue/$trimmed';
+    }
+    return trimmed;
+  }
+}
+
+/// Podcast-Grade Single-Player Co-Star & Director Dialogue Controller.
+///
+/// Plays ONLY real pre-rendered MP3 assets listed in
+/// `assets/audio/dialogue/dialogue_manifest.json` (with `universalCues` fallback
+/// for custom Writer's Room scenes). ZERO OS text-to-speech, ZERO procedural
+/// audio synthesizers.
+///
+/// Implements the Half-Duplex Echo Guard during live Soundstage takes:
+/// 1. Pauses `VoiceTeleprompterAligner` STT & freezes `deadAirSeconds` while a
+///    Co-Star or Director Intercom `.mp3` plays.
+/// 2. Smoothly ducks background zone music via `SoundstageAudioController`.
+/// 3. Waits a crisp **180 ms acoustic echo-tail buffer** upon clip completion or
+///    1-tap skip before firing `HapticFeedback.lightImpact()` and resuming STT.
+class SinglePlayerDialogueDirector extends ChangeNotifier {
+  static const String _kManifestAssetPath =
+      'assets/audio/dialogue/dialogue_manifest.json';
+  static const int _kAcousticEchoTailMs = 180;
+  static const Duration _kMaxClipSafetyTimeout = Duration(seconds: 14);
+
+  static bool _manifestAttempted = false;
+  static Map<String, Map<String, DialogueClipSpec>> _sceneClipsById =
+      <String, Map<String, DialogueClipSpec>>{};
+  static Map<String, DialogueClipSpec> _universalCues =
+      <String, DialogueClipSpec>{};
+
+  final AudioPlayer _dialoguePlayer = AudioPlayer();
+  StreamSubscription<void>? _completeSub;
+  Completer<void>? _activePlayCompleter;
+  Timer? _yourTurnBannerTimer;
+
+  bool _isLoaded = false;
+  bool _isCoStarSpeaking = false;
+  bool _isDirectorBriefingPlaying = false;
+  bool _isIntercomSpeaking = false;
+  bool _isYourTurnCueVisible = false;
+  bool _isDisposed = false;
+
+  String _activeSpeakerName = 'CO-STAR';
+  String _activeSpokenLine = '';
+
+  bool get isLoaded => _isLoaded;
+  bool get isCoStarSpeaking => _isCoStarSpeaking;
+  bool get isDirectorBriefingPlaying => _isDirectorBriefingPlaying;
+  bool get isIntercomSpeaking => _isIntercomSpeaking;
+  bool get isAnyDialoguePlaying =>
+      _isCoStarSpeaking || _isDirectorBriefingPlaying || _isIntercomSpeaking;
+  bool get isYourTurnCueVisible => _isYourTurnCueVisible;
+  String get activeSpeakerName => _activeSpeakerName;
+  String get activeSpokenLine => _activeSpokenLine;
+
+  SinglePlayerDialogueDirector() {
+    _completeSub = _dialoguePlayer.onPlayerComplete.listen((_) {
+      _completeActivePlayback();
+    });
+  }
+
+  /// Loads `assets/audio/dialogue/dialogue_manifest.json` cleanly once and caches
+  /// all scene cues + `universalCues`. Fails silently if the manifest has not yet
+  /// been bundled in a dev environment.
+  Future<void> ensureManifestLoaded() async {
+    if (_manifestAttempted) {
+      _isLoaded = true;
+      return;
+    }
+    _manifestAttempted = true;
+    try {
+      final raw = await rootBundle.loadString(_kManifestAssetPath);
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        _parseManifestMap(decoded);
+      }
+    } catch (e) {
+      debugPrint(
+        'SinglePlayerDialogueDirector: dialogue_manifest.json unavailable in local bundle ($e)',
+      );
+    }
+    _isLoaded = true;
+    _safeNotifyListeners();
+  }
+
+  static void _parseManifestMap(Map<String, dynamic> root) {
+    final parsedScenes = <String, Map<String, DialogueClipSpec>>{};
+    final parsedUniversal = <String, DialogueClipSpec>{};
+
+    // Parse universalCues (supports `universalCues` or `universal_cues`)
+    final dynamic rawUniversal = root['universalCues'] ?? root['universal_cues'];
+    if (rawUniversal is Map) {
+      rawUniversal.forEach((key, value) {
+        final k = key.toString().trim();
+        final spec = _parseClipEntry(
+          cueKey: k,
+          raw: value,
+          defaultSpeaker: k.contains('curveball')
+              ? 'DIRECTOR INTERCOM'
+              : 'STUDIO DIRECTOR',
+        );
+        if (spec != null) {
+          parsedUniversal[k] = spec;
+        }
+      });
+    }
+
+    // Parse scenes (supports Map<sceneId, {...}> or List<{id/sceneId, ...}>)
+    final dynamic rawScenes = root['scenes'] ?? root['episodes'] ?? root['clips'];
+    if (rawScenes is Map) {
+      rawScenes.forEach((sceneKey, sceneVal) {
+        final sid = sceneKey.toString().trim();
+        if (sid.isEmpty || sceneVal is! Map) return;
+        final cues = _parseSceneCueMap(Map<String, dynamic>.from(sceneVal));
+        if (cues.isNotEmpty) {
+          _registerSceneIdVariants(parsedScenes, sid, cues);
+        }
+      });
+    } else if (rawScenes is List) {
+      for (final item in rawScenes) {
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+        final sid = (map['sceneId'] ?? map['scene_id'] ?? map['id'] ?? '')
+            .toString()
+            .trim();
+        if (sid.isEmpty) continue;
+        final cues = _parseSceneCueMap(map);
+        if (cues.isNotEmpty) {
+          _registerSceneIdVariants(parsedScenes, sid, cues);
+        }
+      }
+    }
+
+    _sceneClipsById = parsedScenes;
+    _universalCues = parsedUniversal;
+  }
+
+  static void _registerSceneIdVariants(
+    Map<String, Map<String, DialogueClipSpec>> target,
+    String rawId,
+    Map<String, DialogueClipSpec> cues,
+  ) {
+    final lower = rawId.toLowerCase();
+    target[lower] = cues;
+    if (lower.startsWith('story_')) {
+      target[lower.substring('story_'.length)] = cues;
+    } else if (lower.startsWith('s1_e')) {
+      target['story_$lower'] = cues;
+    }
+  }
+
+  static Map<String, DialogueClipSpec> _parseSceneCueMap(
+    Map<String, dynamic> map,
+  ) {
+    final cues = <String, DialogueClipSpec>{};
+    final dynamic nested = map['cues'] ?? map['clips'] ?? map;
+    if (nested is! Map) return cues;
+    final cueSource = Map<String, dynamic>.from(nested);
+    final defaultSpeaker =
+        (map['coStarName'] ?? map['co_star_name'] ?? map['speaker'] ?? 'CO-STAR')
+            .toString()
+            .trim();
+
+    for (final key in const <String>[
+      'prep_intro',
+      'before_player_line_1',
+      'curveball_15s',
+    ]) {
+      if (cueSource.containsKey(key)) {
+        final spec = _parseClipEntry(
+          cueKey: key,
+          raw: cueSource[key],
+          defaultSpeaker: key == 'before_player_line_1'
+              ? (defaultSpeaker.isNotEmpty ? defaultSpeaker : 'CO-STAR')
+              : (key == 'curveball_15s'
+                  ? 'DIRECTOR INTERCOM'
+                  : 'STUDIO DIRECTOR'),
+        );
+        if (spec != null) {
+          cues[key] = spec;
+        }
+      }
+    }
+    return cues;
+  }
+
+  static DialogueClipSpec? _parseClipEntry({
+    required String cueKey,
+    required dynamic raw,
+    required String defaultSpeaker,
+  }) {
+    if (raw is String && raw.trim().isNotEmpty) {
+      return DialogueClipSpec(
+        assetPath: raw.trim(),
+        speakerName: defaultSpeaker,
+        lineText: '',
+        cueType: cueKey,
+      );
+    }
+    if (raw is Map) {
+      final m = Map<String, dynamic>.from(raw);
+      final path =
+          (m['file'] ?? m['path'] ?? m['asset'] ?? m['assetPath'] ?? m['mp3'] ?? '')
+              .toString()
+              .trim();
+      if (path.isEmpty) return null;
+      final speaker = (m['speaker'] ??
+              m['speakerName'] ??
+              m['character'] ??
+              m['role'] ??
+              defaultSpeaker)
+          .toString()
+          .trim();
+      final line = (m['line'] ??
+              m['text'] ??
+              m['dialogue'] ??
+              m['transcript'] ??
+              m['script'] ??
+              '')
+          .toString()
+          .trim();
+      return DialogueClipSpec(
+        assetPath: path,
+        speakerName: speaker.isEmpty ? defaultSpeaker : speaker,
+        lineText: line,
+        cueType: cueKey,
+      );
+    }
+    return null;
+  }
+
+  /// Resolves a scene-specific clip or falls back cleanly to `universalCues`.
+  DialogueClipSpec? resolveClip({
+    required String? sceneId,
+    required String cueKey,
+    String? universalFallbackKey,
+  }) {
+    final normalized = (sceneId ?? '').trim().toLowerCase();
+    if (normalized.isNotEmpty) {
+      final Map<String, DialogueClipSpec>? direct = _sceneClipsById[normalized] ??
+          (normalized.startsWith('story_')
+              ? _sceneClipsById[normalized.substring('story_'.length)]
+              : _sceneClipsById['story_$normalized']);
+      if (direct != null && direct.containsKey(cueKey)) {
+        return direct[cueKey];
+      }
+    }
+    if (universalFallbackKey != null &&
+        _universalCues.containsKey(universalFallbackKey)) {
+      return _universalCues[universalFallbackKey];
+    }
+    return null;
+  }
+
+  DialogueClipSpec? resolveCoStarOpeningLine(String? sceneId) => resolveClip(
+        sceneId: sceneId,
+        cueKey: 'before_player_line_1',
+        universalFallbackKey: 'action_generic',
+      );
+
+  DialogueClipSpec? resolvePrepBriefing(String? sceneId) => resolveClip(
+        sceneId: sceneId,
+        cueKey: 'prep_intro',
+        universalFallbackKey: 'prep_generic',
+      );
+
+  DialogueClipSpec? resolveCurveballIntercom(String? sceneId) => resolveClip(
+        sceneId: sceneId,
+        cueKey: 'curveball_15s',
+        universalFallbackKey: 'curveball_generic',
+      );
+
+  /// Plays (or stops if already playing) the Director Briefing MP3 during Script Prep.
+  Future<void> togglePrepBriefing({
+    required String? sceneId,
+    String fallbackSpeaker = 'STUDIO DIRECTOR',
+    String fallbackLine = '',
+  }) async {
+    await ensureManifestLoaded();
+    if (_isDirectorBriefingPlaying) {
+      await stopAll();
+      return;
+    }
+    final spec = resolvePrepBriefing(sceneId);
+    if (spec == null) {
+      SoundstageAudioController.instance.playClickSfx();
+      return;
+    }
+
+    _isDirectorBriefingPlaying = true;
+    _activeSpeakerName =
+        spec.speakerName.isNotEmpty ? spec.speakerName : fallbackSpeaker;
+    _activeSpokenLine =
+        spec.lineText.isNotEmpty ? spec.lineText : fallbackLine;
+    _safeNotifyListeners();
+
+    await _playClipAndAwait(spec);
+
+    _isDirectorBriefingPlaying = false;
+    _safeNotifyListeners();
+  }
+
+  /// Half-Duplex Echo Guard for the Single-Player Co-Star opening line:
+  /// pauses STT + freezes dead-air -> plays `.mp3` -> waits 180ms echo tail ->
+  /// fires `HapticFeedback.lightImpact()` -> flashes `"🎤 YOUR LINE — SPEAK NOW"`
+  /// -> resumes live voice-synced teleprompter.
+  Future<void> playCoStarOpeningLineWithEchoGuard({
+    required String? sceneId,
+    required VoiceTeleprompterAligner aligner,
+    String? fallbackSpeakerName,
+    String? fallbackSpokenLine,
+  }) async {
+    await ensureManifestLoaded();
+    final spec = resolveCoStarOpeningLine(sceneId);
+    if (spec == null) {
+      // No pre-rendered opening MP3 mapped for this scene; hand stage to player immediately.
+      await aligner.resumeAfterCoStarAudio();
+      _triggerYourTurnBanner();
+      return;
+    }
+
+    await aligner.pauseForCoStarAudio();
+    _isCoStarSpeaking = true;
+    _isYourTurnCueVisible = false;
+    _activeSpeakerName = spec.speakerName.isNotEmpty
+        ? spec.speakerName.toUpperCase()
+        : (fallbackSpeakerName?.trim().isNotEmpty == true
+            ? fallbackSpeakerName!.trim().toUpperCase()
+            : 'CO-STAR');
+    _activeSpokenLine = spec.lineText.isNotEmpty
+        ? spec.lineText
+        : (fallbackSpokenLine?.trim() ?? '');
+    _safeNotifyListeners();
+
+    await _playClipAndAwait(spec);
+    if (_isDisposed) return;
+
+    // 180 ms acoustic echo-tail buffer so speaker reverb never leaks into STT.
+    await Future<void>.delayed(
+      const Duration(milliseconds: _kAcousticEchoTailMs),
+    );
+    if (_isDisposed) return;
+
+    _isCoStarSpeaking = false;
+    HapticFeedback.lightImpact();
+    _triggerYourTurnBanner();
+    await aligner.resumeAfterCoStarAudio();
+    _safeNotifyListeners();
+  }
+
+  /// Half-Duplex Echo Guard for the 15-second Improv Curveball Director Intercom.
+  Future<void> playCurveballIntercomWithEchoGuard({
+    required String? sceneId,
+    required VoiceTeleprompterAligner aligner,
+    String? fallbackLine,
+  }) async {
+    await ensureManifestLoaded();
+    final spec = resolveCurveballIntercom(sceneId);
+    if (spec == null) return;
+
+    await aligner.pauseForCoStarAudio();
+    _isIntercomSpeaking = true;
+    _activeSpeakerName = spec.speakerName.isNotEmpty
+        ? spec.speakerName.toUpperCase()
+        : 'DIRECTOR INTERCOM';
+    _activeSpokenLine =
+        spec.lineText.isNotEmpty ? spec.lineText : (fallbackLine ?? '');
+    _safeNotifyListeners();
+
+    await _playClipAndAwait(spec);
+    if (_isDisposed) return;
+
+    await Future<void>.delayed(
+      const Duration(milliseconds: _kAcousticEchoTailMs),
+    );
+    if (_isDisposed) return;
+
+    _isIntercomSpeaking = false;
+    HapticFeedback.lightImpact();
+    await aligner.resumeAfterCoStarAudio();
+    _safeNotifyListeners();
+  }
+
+  /// 1-tap "SKIP LINE" action: stops playback immediately and resolves the awaiting
+  /// echo-guard flow so the 180 ms buffer + player handoff runs cleanly.
+  Future<void> skipActiveLine() async {
+    HapticFeedback.selectionClick();
+    try {
+      await _dialoguePlayer.stop();
+    } catch (_) {}
+    _completeActivePlayback();
+  }
+
+  Future<void> stopAll() async {
+    _yourTurnBannerTimer?.cancel();
+    _yourTurnBannerTimer = null;
+    try {
+      await _dialoguePlayer.stop();
+    } catch (_) {}
+    _completeActivePlayback();
+    await SoundstageAudioController.instance.setDialogueDucking(false);
+    _isCoStarSpeaking = false;
+    _isDirectorBriefingPlaying = false;
+    _isIntercomSpeaking = false;
+    _isYourTurnCueVisible = false;
+    _safeNotifyListeners();
+  }
+
+  Future<void> _playClipAndAwait(DialogueClipSpec spec) async {
+    final double vol = SoundstageAudioController.instance.effectiveDialogueVolume;
+    if (vol <= 0.005) return;
+
+    _completeActivePlayback();
+    final completer = Completer<void>();
+    _activePlayCompleter = completer;
+
+    await SoundstageAudioController.instance.setDialogueDucking(true);
+    try {
+      await _dialoguePlayer.stop();
+      await _dialoguePlayer.setReleaseMode(ReleaseMode.stop);
+      await _dialoguePlayer.setVolume(vol);
+      await _dialoguePlayer.play(AssetSource(spec.audioplayersAssetPath));
+      await completer.future.timeout(
+        _kMaxClipSafetyTimeout,
+        onTimeout: () {},
+      );
+    } catch (e) {
+      debugPrint(
+        'SinglePlayerDialogueDirector playback skipped (${spec.audioplayersAssetPath}): $e',
+      );
+    } finally {
+      _completeActivePlayback();
+      await SoundstageAudioController.instance.setDialogueDucking(false);
+    }
+  }
+
+  void _triggerYourTurnBanner() {
+    _yourTurnBannerTimer?.cancel();
+    _isYourTurnCueVisible = true;
+    _safeNotifyListeners();
+    _yourTurnBannerTimer = Timer(const Duration(milliseconds: 2400), () {
+      if (!_isDisposed) {
+        _isYourTurnCueVisible = false;
+        _safeNotifyListeners();
+      }
+    });
+  }
+
+  void _completeActivePlayback() {
+    final c = _activePlayCompleter;
+    _activePlayCompleter = null;
+    if (c != null && !c.isCompleted) {
+      c.complete();
+    }
+  }
+
+  void _safeNotifyListeners() {
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    _yourTurnBannerTimer?.cancel();
+    _completeActivePlayback();
+    unawaited(_completeSub?.cancel());
+    unawaited(SoundstageAudioController.instance.setDialogueDucking(false));
+    unawaited(_dialoguePlayer.dispose());
+    super.dispose();
+  }
+}

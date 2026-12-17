@@ -117,6 +117,7 @@ class SoundstageAudioController extends ChangeNotifier
   bool _musicPlaying = false;
   bool _isCrossfading = false;
   bool _isBackgrounded = false;
+  bool _isDialogueDucked = false;
   int _transitionToken = 0;
 
   Timer? _paparazziTimer;
@@ -236,7 +237,9 @@ class SoundstageAudioController extends ChangeNotifier
       return 0.0;
     }
     final double zoneBase = defaultGainForZone(_activeZone);
-    final double scaled = zoneBase * (_masterVolume / 0.72) * (_musicVolume / 0.42);
+    final double duckFactor = _isDialogueDucked ? 0.22 : 1.0;
+    final double scaled =
+        zoneBase * (_masterVolume / 0.72) * (_musicVolume / 0.42) * duckFactor;
     return scaled.clamp(0.0, 1.0).toDouble();
   }
 
@@ -248,6 +251,31 @@ class SoundstageAudioController extends ChangeNotifier
   double get _effectivePaparazziVolume {
     if (!_masterEnabled || !_paparazziEnabled) return 0.0;
     return (_masterVolume * _sfxVolume * 0.52).clamp(0.0, 1.0).toDouble();
+  }
+
+  /// Target playback gain for Single-Player podcast-mastered Co-Star & Director MP3s.
+  double get effectiveDialogueVolume {
+    if (!_masterEnabled) return 0.0;
+    return (_masterVolume * 0.96).clamp(0.0, 1.0).toDouble();
+  }
+
+  /// Smoothly ducks looping background music while podcast-grade dialogue MP3s speak,
+  /// then restores volume cleanly upon completion.
+  Future<void> setDialogueDucking(bool ducked) async {
+    if (_isDialogueDucked == ducked) return;
+    _isDialogueDucked = ducked;
+    if (_musicPlaying && !isSilentZone(_activeZone)) {
+      final int myToken = ++_transitionToken;
+      final double currentApprox = ducked
+          ? (_effectiveMusicTargetVolume / 0.22).clamp(0.0, 1.0).toDouble()
+          : (_effectiveMusicTargetVolume * 0.22).clamp(0.0, 1.0).toDouble();
+      await _fadeMusicVolume(
+        from: currentApprox,
+        to: _effectiveMusicTargetVolume,
+        durationMs: 180,
+        token: myToken,
+      );
+    }
   }
 
   Future<void> initialize() async {

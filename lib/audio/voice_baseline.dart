@@ -48,8 +48,9 @@ class VoiceBaseline {
     );
   }
 
-  /// Compatibility alias for [ambientNoiseDb].
+  /// Compatibility aliases for [ambientNoiseDb].
   double get noiseFloorDb => ambientNoiseDb;
+  double get ambientFloorDb => ambientNoiseDb;
 
   /// Active speech threshold anchored cleanly above this actor's ambient room floor.
   double get activeSpeechThresholdDb {

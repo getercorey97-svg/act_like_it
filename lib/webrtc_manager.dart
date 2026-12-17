@@ -26,9 +26,11 @@ import 'social/cutting_room_feed.dart';
 import 'camera/facial_telemetry.dart';
 import 'camera/neutral_face_baseline.dart';
 import 'camera/audio_prosody_sampler.dart';
+import 'camera/voice_teleprompter_aligner.dart';
 import 'platform/cross_platform_runtime.dart';
 import 'story/story_catalog_35.dart';
 import 'story/story_models.dart';
+import 'story/single_player_dialogue_director.dart';
 import 'multiplayer/online_turn_sync_controller.dart';
 import 'multiplayer/cast_turn_stepper_rail.dart';
 import 'multiplayer/backstage_dressing_room_lounge.dart';
@@ -37,6 +39,14 @@ import 'multiplayer/studio_lot_presence_service.dart';
 enum SfuParticipantRole {
   activePerformer,
   remoteSpectator,
+}
+
+/// 4-state Soundstage capture lifecycle preventing rushed auto-roll takes.
+enum SoundstagePhase {
+  scriptPrep,
+  countdown,
+  rolling,
+  completed,
 }
 
 class TelemetricsFrameSample {
@@ -1319,14 +1329,29 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   DateTime? _lastStandingOvationAt;
   Timer? _reactionClearTimer;
 
-  // Pre-Roll Countdown State (10s -> 0s) & Studio Director Vocal Rules Start Sequence
+  // 4-State Soundstage Lifecycle (scriptPrep -> countdown -> rolling -> completed)
+  SoundstagePhase _stagePhase = SoundstagePhase.scriptPrep;
+  late final VoiceTeleprompterAligner _voiceAligner;
+  late final SinglePlayerDialogueDirector _dialogueDirector;
+  VoiceBaseline? _loadedVoiceBaseline;
+  bool _coStarVoiceEnabled = true;
+  bool _countdown321Enabled = true;
+  int? _onlinePrepCapSecondsLeft;
+  Timer? _onlinePrepCapTimer;
+  final Map<int, GlobalKey> _teleprompterWordKeys = <int, GlobalKey>{};
+  int _lastScrolledWordIndex = -1;
+
+  // Countdown & legacy rules timer handles
   bool _isRulesBriefingActive = false;
   int _rulesBriefingStepIndex = 0;
   Timer? _rulesBriefingTimer;
-  bool _isPreRolling = true;
   bool _permissionsResolvedForPreRoll = false;
-  int _preRollSecondsLeft = 10;
+  int _preRollSecondsLeft = 3;
   Timer? _preRollTimer;
+
+  bool get _isPreRolling =>
+      _stagePhase == SoundstagePhase.scriptPrep ||
+      _stagePhase == SoundstagePhase.countdown;
 
   // Smart 2.5-Second End-of-Scene Auto-Cut Detector State
   bool _actorFinishedLinesHoldActive = false;
@@ -1384,6 +1409,22 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       widget.lobbySession.selectedCategory ==
           SceneCategory.awardsBestSupportingActor;
 
+  bool get _isSinglePlayerSession =>
+      widget.storyEpisodeId != null ||
+      widget.isQuickPlayMode ||
+      _isPassAndPlayOrAiTurn;
+
+  bool get _isOnlineMultiplayerPrep =>
+      widget.turnSyncController != null && !_isSinglePlayerSession;
+
+  String _resolvePlayerScriptForTeleprompter(ScenePrompt? scene) {
+    if (scene == null) return '';
+    if (_duetModeEnabled && scene.duetLeadA.trim().isNotEmpty) {
+      return scene.duetLeadA.trim();
+    }
+    return scene.promptScript.trim();
+  }
+
   List<String> get _directorRulesSubtitles {
     if (widget.storyEpisodeId != null || widget.isQuickPlayMode) {
       final modeTag = widget.storyEpisodeId != null
@@ -1425,9 +1466,57 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _stageManager = WebRtcStageManager();
     _stageManager.addListener(_onStageUpdated);
 
+    _voiceAligner = VoiceTeleprompterAligner();
+    _voiceAligner.addListener(_onVoiceOrDialogueUpdated);
+    _voiceAligner.prepareScript(
+      _resolvePlayerScriptForTeleprompter(widget.lobbySession.activeScene),
+      autoPaceFallback: GameSettingsModal.latestConfig.teleprompterAutoPaceFallback,
+    );
+
+    _dialogueDirector = SinglePlayerDialogueDirector();
+    _dialogueDirector.addListener(_onVoiceOrDialogueUpdated);
+    unawaited(_dialogueDirector.ensureManifestLoaded());
+    unawaited(_loadActorVoiceBaseline());
+
     _initializeStageAfterPermissions();
     _bindSpectatorHypeRealtimeChannel();
     _startVuMeterModulation();
+  }
+
+  Future<void> _loadActorVoiceBaseline() async {
+    try {
+      final profile = AuthService.instance.currentProfile;
+      final voiceKey = VoiceBaselineStore.resolveProfileKey(profile);
+      final saved = await VoiceBaselineStore.loadForProfile(voiceKey);
+      if (!mounted) return;
+      _loadedVoiceBaseline = saved;
+      _voiceAligner.updateVoiceBaseline(saved);
+    } catch (_) {}
+  }
+
+  void _onVoiceOrDialogueUpdated() {
+    if (!mounted) return;
+    final int activeIdx = _voiceAligner.currentWordIndex;
+    if (activeIdx != _lastScrolledWordIndex &&
+        _stagePhase == SoundstagePhase.rolling) {
+      _lastScrolledWordIndex = activeIdx;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final key = _teleprompterWordKeys[activeIdx];
+        final ctx = key?.currentContext;
+        if (ctx != null) {
+          try {
+            Scrollable.ensureVisible(
+              ctx,
+              alignment: 0.45,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+            );
+          } catch (_) {}
+        }
+      });
+    }
+    setState(() {});
   }
 
   Future<void> _enableStageWakelock() async {
@@ -1460,44 +1549,126 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     setState(() {
       _permissionsResolvedForPreRoll = true;
     });
-    if (widget.isAudiencePeekMode) {
+    if (widget.isAudiencePeekMode || !isPerformerRole) {
       setState(() {
-        _isPreRolling = false;
+        _stagePhase = SoundstagePhase.rolling;
         _isRulesBriefingActive = false;
       });
       return;
     }
-    if (widget.lobbySession.currentPlayerIndex == 0) {
-      _startDirectorVocalRulesBriefing();
-    } else {
-      _startPreRollCountdown();
+    _enterScriptPrepPhase();
+  }
+
+  /// Enters the untimed Script Prep & Rehearsal Gate (camera recording OFF,
+  /// countdown PAUSED). Unlimited time in Single-Player Story Mode, Quick Play,
+  /// and Couch Pass & Play; optional 60s host-safe cap only in online rooms.
+  void _enterScriptPrepPhase() {
+    _preRollTimer?.cancel();
+    _preRollTimer = null;
+    _rulesBriefingTimer?.cancel();
+    _rulesBriefingTimer = null;
+    _onlinePrepCapTimer?.cancel();
+    _onlinePrepCapTimer = null;
+    unawaited(_voiceAligner.stopListening());
+    unawaited(_dialogueDirector.stopAll());
+
+    final scene = widget.lobbySession.activeScene;
+    _teleprompterWordKeys.clear();
+    _lastScrolledWordIndex = -1;
+    _voiceAligner.prepareScript(
+      _resolvePlayerScriptForTeleprompter(scene),
+      voiceBaseline: _loadedVoiceBaseline,
+      autoPaceFallback:
+          GameSettingsModal.latestConfig.teleprompterAutoPaceFallback,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _stagePhase = SoundstagePhase.scriptPrep;
+      _isRulesBriefingActive = false;
+      _preRollSecondsLeft = _countdown321Enabled ? 3 : 0;
+      _autoCutTriggeredAt30s = false;
+      _actorFinishedLinesHoldActive = false;
+      _postSpeechSilenceMs = 0;
+      _coStarLeadBSpoken = false;
+      _coStarSpeakingNow = false;
+      _onlinePrepCapSecondsLeft = _isOnlineMultiplayerPrep ? 60 : null;
+    });
+
+    if (_isOnlineMultiplayerPrep) {
+      _onlinePrepCapTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted || _stagePhase != SoundstagePhase.scriptPrep) {
+          timer.cancel();
+          return;
+        }
+        final remaining = (_onlinePrepCapSecondsLeft ?? 1) - 1;
+        if (remaining <= 0) {
+          timer.cancel();
+          _handleActorReadyToRoll();
+        } else {
+          setState(() {
+            _onlinePrepCapSecondsLeft = remaining;
+          });
+        }
+      });
     }
   }
 
-  void _startDirectorVocalRulesBriefing() {
-    _rulesBriefingTimer?.cancel();
+  /// Triggered strictly by the manual "I'M READY — START CAMERA & ROLL" CTA
+  /// (or Desktop Enter/Space when no TextField has focus).
+  void _handleActorReadyToRoll() {
+    if (_stagePhase != SoundstagePhase.scriptPrep) return;
+    _onlinePrepCapTimer?.cancel();
+    _onlinePrepCapTimer = null;
+    unawaited(_dialogueDirector.stopAll());
+    HapticFeedback.heavyImpact();
+
+    if (_countdown321Enabled) {
+      _startCountdown321();
+    } else {
+      _beginRollingTake();
+    }
+  }
+
+  void _startCountdown321() {
+    _preRollTimer?.cancel();
     setState(() {
-      _isRulesBriefingActive = true;
-      _rulesBriefingStepIndex = 0;
+      _stagePhase = SoundstagePhase.countdown;
+      _preRollSecondsLeft = 3;
+      _isRulesBriefingActive = false;
     });
-    SoundstageAudioController.instance.playSelectSweep();
-    _rulesBriefingTimer =
-        Timer.periodic(const Duration(milliseconds: 2200), (timer) {
-      if (!mounted) {
+    SoundstageAudioController.instance.playCountdownTick(finalBeat: true);
+    if (_isLocalDevicePerformer && widget.turnSyncController != null) {
+      unawaited(
+        widget.turnSyncController!.publishActiveStepProgress(
+          step: OnlineActorStep.preRoll,
+          secondsRemaining: 3,
+        ),
+      );
+    }
+
+    _preRollTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _stagePhase != SoundstagePhase.countdown) {
         timer.cancel();
         return;
       }
-      final nextStep = _rulesBriefingStepIndex + 1;
-      if (nextStep >= _directorRulesSubtitles.length) {
-        _skipVocalRulesBriefing();
+      if (_preRollSecondsLeft <= 1) {
+        timer.cancel();
+        _beginRollingTake();
       } else {
         HapticFeedback.selectionClick();
-        SoundstageAudioController.instance.playCountdownTick(
-          finalBeat: nextStep == _directorRulesSubtitles.length - 1,
-        );
+        SoundstageAudioController.instance.playCountdownTick(finalBeat: true);
         setState(() {
-          _rulesBriefingStepIndex = nextStep;
+          _preRollSecondsLeft -= 1;
         });
+        if (_isLocalDevicePerformer && widget.turnSyncController != null) {
+          unawaited(
+            widget.turnSyncController!.publishActiveStepProgress(
+              step: OnlineActorStep.preRoll,
+              secondsRemaining: _preRollSecondsLeft,
+            ),
+          );
+        }
       }
     });
   }
@@ -1506,11 +1677,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _rulesBriefingTimer?.cancel();
     _rulesBriefingTimer = null;
     if (!mounted) return;
-    HapticFeedback.mediumImpact();
     setState(() {
       _isRulesBriefingActive = false;
     });
-    _startPreRollCountdown();
+    _handleActorReadyToRoll();
   }
 
   void _bindSpectatorHypeRealtimeChannel() {
@@ -1667,51 +1837,30 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     }
   }
 
-  void _startPreRollCountdown() {
-    _preRollTimer?.cancel();
-    _preRollSecondsLeft = 10;
-    _isPreRolling = true;
-    _autoCutTriggeredAt30s = false;
-    _actorFinishedLinesHoldActive = false;
-    _postSpeechSilenceMs = 0;
-    _coStarLeadBSpoken = false;
-    _coStarSpeakingNow = false;
+  void _startPreRollCountdown() => _enterScriptPrepPhase();
 
-    _preRollTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
-      if (!_permissionsResolvedForPreRoll && _stageManager.isConnecting) {
-        return;
-      }
-      if (_preRollSecondsLeft <= 1) {
-        _skipPreRollAndRollCamera();
-      } else {
-        HapticFeedback.selectionClick();
-        SoundstageAudioController.instance.playCountdownTick(
-          finalBeat: _preRollSecondsLeft <= 3,
-        );
-        setState(() {
-          _preRollSecondsLeft -= 1;
-        });
-        if (_isLocalDevicePerformer && widget.turnSyncController != null) {
-          unawaited(
-            widget.turnSyncController!.publishActiveStepProgress(
-              step: OnlineActorStep.preRoll,
-              secondsRemaining: _preRollSecondsLeft,
-            ),
-          );
-        }
-      }
-    });
-  }
+  void _skipPreRollAndRollCamera() => _beginRollingTake();
 
-  void _skipPreRollAndRollCamera() {
+  void _beginRollingTake() {
     _preRollTimer?.cancel();
     _preRollTimer = null;
-    if (!_isPreRolling) return;
+    _onlinePrepCapTimer?.cancel();
+    _onlinePrepCapTimer = null;
+    if (_stagePhase == SoundstagePhase.rolling) return;
     HapticFeedback.heavyImpact();
     SoundstageAudioController.instance.playClapperSnap();
+    final scene = widget.lobbySession.activeScene;
+    _teleprompterWordKeys.clear();
+    _lastScrolledWordIndex = -1;
+    _voiceAligner.prepareScript(
+      _resolvePlayerScriptForTeleprompter(scene),
+      voiceBaseline: _loadedVoiceBaseline,
+      autoPaceFallback:
+          GameSettingsModal.latestConfig.teleprompterAutoPaceFallback,
+    );
+
     setState(() {
-      _isPreRolling = false;
+      _stagePhase = SoundstagePhase.rolling;
       _preRollSecondsLeft = 0;
       _actorFinishedLinesHoldActive = false;
       _postSpeechSilenceMs = 0;
@@ -1726,13 +1875,39 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       );
     }
     _stageManager.startRecordingTake(
-      targetEmotion: widget.lobbySession.activeScene?.emotionalTarget ??
-          'Dramatic Intensity',
+      targetEmotion: scene?.emotionalTarget ?? 'Dramatic Intensity',
     );
+
+    final bool shouldPlayCoStarOpening = _isSinglePlayerSession &&
+        _coStarVoiceEnabled &&
+        _dialogueDirector.resolveCoStarOpeningLine(scene?.id) != null;
+
+    unawaited(
+      _voiceAligner.startListening(
+        liveMicDbProvider: () => _stageManager.sampleLiveMicrophoneDb().db,
+        mouthMotionProvider: () =>
+            _stageManager.facialTelemetryEngine.hasRecentMouthActivity,
+        startPausedForCoStar: shouldPlayCoStarOpening,
+      ),
+    );
+
+    if (shouldPlayCoStarOpening) {
+      unawaited(
+        _dialogueDirector.playCoStarOpeningLineWithEchoGuard(
+          sceneId: scene?.id,
+          aligner: _voiceAligner,
+          fallbackSpeakerName: 'CO-STAR',
+          fallbackSpokenLine: scene?.duetLeadB,
+        ),
+      );
+    }
   }
 
   void _triggerSmartEndOfSceneHold() {
-    if (_isPreRolling || !_stageManager.isRecordingTake) return;
+    if (_stagePhase != SoundstagePhase.rolling ||
+        !_stageManager.isRecordingTake) {
+      return;
+    }
     HapticFeedback.selectionClick();
     setState(() {
       _actorFinishedLinesHoldActive = !_actorFinishedLinesHoldActive;
@@ -1746,16 +1921,17 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _vuModulationTimer?.cancel();
     _vuModulationTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
       if (!mounted) return;
-      if (_stageManager.isRecordingTake) {
+      if (_stageManager.isRecordingTake &&
+          _stagePhase == SoundstagePhase.rolling) {
         final elapsed = _stageManager.performanceElapsedSeconds;
         final randomJitter =
             (math.sin(DateTime.now().millisecondsSinceEpoch / 140.0) * 8.0);
         // Smart 2.5-Second End-of-Scene Auto-Cut Detection:
-        // Once the actor has performed at least 6s of their scene and either
-        // reaches the end of their teleprompter lines (>= 24s) or holds post-delivery silence,
-        // count 2500ms (2.5 seconds) before automatically calling "CUT! SCENE COMPLETE!".
+        // Never triggers while a Co-Star or Director Intercom MP3 is speaking.
         final bool naturalLineCompletion =
-            elapsed >= 24 && !_coStarSpeakingNow;
+            !_coStarSpeakingNow &&
+            !_dialogueDirector.isAnyDialoguePlaying &&
+            (_voiceAligner.isScriptCompleted || elapsed >= 24);
         if (_isLocalDevicePerformer &&
             (_actorFinishedLinesHoldActive || naturalLineCompletion) &&
             elapsed >= 5 &&
@@ -1869,6 +2045,17 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           ? sceneTwist.trim()
           : _improvTwistDirectives[idx];
     });
+    if (_isSinglePlayerSession &&
+        _coStarVoiceEnabled &&
+        _stagePhase == SoundstagePhase.rolling) {
+      unawaited(
+        _dialogueDirector.playCurveballIntercomWithEchoGuard(
+          sceneId: widget.lobbySession.activeScene?.id,
+          aligner: _voiceAligner,
+          fallbackLine: _activeImprovTwistPrompt,
+        ),
+      );
+    }
     _triggerPersonaCutIn('⚡ CURVEBALL ACTIVE · +150 METHOD STREAK');
   }
 
@@ -1894,6 +2081,11 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     }
     _isNavigatingToVerdict = true;
     _autoCutTriggeredAt30s = true;
+    _stagePhase = SoundstagePhase.completed;
+    unawaited(_dialogueDirector.stopAll());
+    await _voiceAligner.stopListening();
+    final VoiceTeleprompterReport voiceReport = _voiceAligner.buildReport();
+
     SoundstageAudioController.instance.playClapperSnap();
     final samplesSnapshot = List<TelemetricsFrameSample>.from(
       _stageManager.capturedSamples,
@@ -1965,6 +2157,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         ),
         facialTelemetrySummary: facialTelemetrySummary,
         audioProsodySummary: audioProsodySummary,
+        voiceTeleprompterReport: voiceReport,
         takeAudioBytes: compactAudioBytes,
         isVoiceOnlyRadioDrama: GameSettingsModal.latestConfig.voiceOnlyRadioDrama,
         baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline,
@@ -2101,6 +2294,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     WidgetsBinding.instance.removeObserver(this);
     _rulesBriefingTimer?.cancel();
     _preRollTimer?.cancel();
+    _onlinePrepCapTimer?.cancel();
     _vuModulationTimer?.cancel();
     _reactionClearTimer?.cancel();
     _personaCutInTimer?.cancel();
@@ -2108,6 +2302,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _zoomPillTimer?.cancel();
     _panoramicPageController.dispose();
     _stageKeyboardFocusNode.dispose();
+    _voiceAligner.removeListener(_onVoiceOrDialogueUpdated);
+    _voiceAligner.dispose();
+    _dialogueDirector.removeListener(_onVoiceOrDialogueUpdated);
+    _dialogueDirector.dispose();
     try {
       final ch = _hypeRealtimeChannel;
       if (ch != null) {
@@ -2526,9 +2724,11 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    _isPreRolling
-                                        ? 'PRE-ROLL · ${_preRollSecondsLeft}s CUE'
-                                        : 'REC ${_stageManager.is1080pOpticsActive ? '1080p30' : '720p30'} · ${_formatSmpteTimecode(_stageManager.performanceElapsedSeconds)} · ${actorArchetype.shortBadge}',
+                                    _stagePhase == SoundstagePhase.scriptPrep
+                                        ? 'SCRIPT PREP · CAMERA STANDBY'
+                                        : (_stagePhase == SoundstagePhase.countdown
+                                            ? 'CLAPPERBOARD · ${_preRollSecondsLeft}s'
+                                            : 'REC ${_stageManager.is1080pOpticsActive ? '1080p30' : '720p30'} · ${_formatSmpteTimecode(_stageManager.performanceElapsedSeconds)} · ${actorArchetype.shortBadge}'),
                                     style: const TextStyle(
                                       fontFamily: 'monospace',
                                       fontSize: 10.5,
@@ -2645,10 +2845,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                           ),
                         ),
                         child: Text(
-                          _isRulesBriefingActive
-                              ? '🎙️ RULES BRIEFING'
-                              : (_isPreRolling
-                                  ? 'STANDBY · TURN #${widget.lobbySession.currentPlayerIndex + 1}'
+                          _stagePhase == SoundstagePhase.scriptPrep
+                              ? (_onlinePrepCapSecondsLeft != null
+                                  ? '📖 PREP · ${_onlinePrepCapSecondsLeft}s CAP'
+                                  : '📖 REHEARSE · UNTIMED')
+                              : (_stagePhase == SoundstagePhase.countdown
+                                  ? '🎬 ROLLING IN $_preRollSecondsLeft...'
                                   : '⏱️ COUNTDOWN: ${(30 - _stageManager.performanceElapsedSeconds).clamp(0, 30)}s'),
                           style: TextStyle(
                             fontFamily: 'monospace',
@@ -3271,11 +3473,13 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 ],
               ),
             ),
-          // Studio Director Vocal Rules Start Sequence Overlay (Before Player 1 Pre-Roll)
-          if (_isRulesBriefingActive && !_stealthDimmedHudMode)
-            _buildDirectorVocalRulesBriefingOverlay(),
-          // 10-Second Pre-Roll Compact Top/Bottom HUD Overlay (Leaves 80%+ center viewfinder completely unobstructed)
-          if (_isPreRolling && !_isRulesBriefingActive && !_stealthDimmedHudMode)
+          // Phase 1: Untimed Script Prep & Rehearsal Gate (camera recording OFF, countdown PAUSED)
+          if (_stagePhase == SoundstagePhase.scriptPrep &&
+              !_stealthDimmedHudMode)
+            _buildScriptPrepRehearsalGate(scene),
+          // Phase 2: Crisp 3-2-1 Clapperboard Countdown Overlay (leaves center viewfinder clear)
+          if (_stagePhase == SoundstagePhase.countdown &&
+              !_stealthDimmedHudMode)
             _buildPreRollClapperboardOverlay(scene),
         ],
       ),
@@ -3286,11 +3490,17 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       autofocus: true,
       onKeyEvent: (event) {
         if (event is! KeyDownEvent) return;
+        final focusedWidget =
+            FocusManager.instance.primaryFocus?.context?.widget;
+        if (focusedWidget is EditableText) return;
         final key = event.logicalKey;
-        if (key == LogicalKeyboardKey.space) {
-          if (_isPreRolling) {
-            _skipPreRollAndRollCamera();
-          } else {
+        if (key == LogicalKeyboardKey.space ||
+            key == LogicalKeyboardKey.enter) {
+          if (_stagePhase == SoundstagePhase.scriptPrep) {
+            _handleActorReadyToRoll();
+          } else if (_stagePhase == SoundstagePhase.countdown) {
+            _beginRollingTake();
+          } else if (key == LogicalKeyboardKey.space) {
             _triggerImprovTwist();
           }
         } else if (key == LogicalKeyboardKey.keyM) {
@@ -3598,6 +3808,48 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             ),
             const SizedBox(height: 16),
             _buildStageControlBar(isPerformer),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFF111624),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF1E293B)),
+              ),
+              child: SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                activeColor: const Color(0xFF0CB6D4),
+                title: const Text(
+                  'Auto-Pace Fallback (No-STT Browser)',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
+                subtitle: Text(
+                  _voiceAligner.isSpeechAvailable
+                      ? 'Live Speech Recognition ACTIVE · Voice-synced highlighting locked.'
+                      : 'Speech recognition unavailable here — advance lines only while live mic voice exceeds room floor.',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ),
+                value: GameSettingsModal
+                    .latestConfig.teleprompterAutoPaceFallback,
+                onChanged: (val) {
+                  HapticFeedback.selectionClick();
+                  GameSettingsModal.latestConfig =
+                      GameSettingsModal.latestConfig.copyWith(
+                    teleprompterAutoPaceFallback: val,
+                  );
+                  _voiceAligner.setAutoPaceFallback(val);
+                  setState(() {});
+                },
+              ),
+            ),
             if (scene != null) ...[
               const SizedBox(height: 18),
               Container(
@@ -4143,116 +4395,392 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
   }
 
-  Widget _buildDirectorVocalRulesBriefingOverlay() {
-    final subtitles = _directorRulesSubtitles;
-    final int safeIdx =
-        _rulesBriefingStepIndex.clamp(0, subtitles.length - 1).toInt();
-    final currentLine = subtitles[safeIdx];
-    final double maxBriefingHeight =
-        (MediaQuery.sizeOf(context).height * 0.30)
-            .clamp(130.0, 320.0)
-            .toDouble();
+  /// Phase 1: Untimed Script Prep & Rehearsal Gate (camera recording OFF, countdown PAUSED).
+  Widget _buildScriptPrepRehearsalGate(ScenePrompt? scene) {
+    final DialogueClipSpec? coStarSpec =
+        _dialogueDirector.resolveCoStarOpeningLine(scene?.id);
+    final String coStarLine = coStarSpec?.lineText.trim().isNotEmpty == true
+        ? coStarSpec!.lineText.trim()
+        : (scene?.duetLeadB.trim() ?? '');
+    final String coStarSpeaker =
+        coStarSpec?.speakerName.trim().isNotEmpty == true
+            ? coStarSpec!.speakerName.trim().toUpperCase()
+            : 'CO-STAR';
+    final String playerScript = _resolvePlayerScriptForTeleprompter(scene);
+    final bool hasPrepAudio =
+        _dialogueDirector.resolvePrepBriefing(scene?.id) != null;
 
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxBriefingHeight),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.75),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: const Color(0xFFFFD700),
-                width: 2.0,
-              ),
-            ),
-            child: SingleChildScrollView(
-              physics: const ClampingScrollPhysics(),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.record_voice_over_rounded,
-                            color: Color(0xFFFFD700),
-                            size: 16,
+    return Positioned.fill(
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[
+              const Color(0xEB07090E),
+              const Color(0xF20B0E17),
+              const Color(0xFA07090E),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header row: Prep Mode Badge + Emotional Target
+                Row(
+                  children: [
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0x260CB6D4),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: const Color(0xFF0CB6D4),
+                            width: 1.4,
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'STUDIO DIRECTOR VOCAL RULES BRIEFING (${safeIdx + 1}/${subtitles.length})',
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            _onlinePrepCapSecondsLeft != null
+                                ? '📖 SCRIPT PREP · ${_onlinePrepCapSecondsLeft}s ONLINE CAP'
+                                : '📖 SCRIPT REHEARSAL · UNTIMED PREP',
                             style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF0CB6D4),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (scene != null)
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0x26FFD700),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(0xFFFFD700),
+                              width: 1.4,
+                            ),
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '🎯 ${scene.emotionalTarget.toUpperCase()}',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFFFFD700),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                // Scrollable Script Rehearsal Card
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF101522),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: const Color(0xFFFFD700).withValues(alpha: 0.65),
+                        width: 1.6,
+                      ),
+                    ),
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            scene?.title ?? 'Soundstage Screen Test',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                              height: 1.15,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'CHARACTER: ${(scene?.characterName ?? _currentPerformerDisplayName).toUpperCase()}'
+                            '${scene != null && scene.filmOrSeries.isNotEmpty ? ' · ${scene.filmOrSeries}' : ''}',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0CB6D4),
+                            ),
+                          ),
+                          if (scene != null &&
+                              scene.directorCue.trim().isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0A0E17),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFF334155),
+                                ),
+                              ),
+                              child: Text(
+                                '🎬 DIRECTOR\'S CUE: ${scene.directorCue}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  height: 1.38,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (coStarLine.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: const Color(0x1A0CB6D4),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFF0CB6D4)
+                                      .withValues(alpha: 0.75),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '🎙️ $coStarSpeaker (CO-STAR SPOKEN LINE)',
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFF0CB6D4),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '"$coStarLine"',
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      height: 1.4,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF0CB6D4),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          const Text(
+                            '⭐ YOUR LINES (VOICE-SYNCED TELEPROMPTER)',
+                            style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 10,
                               fontWeight: FontWeight.w900,
                               color: Color(0xFFFFD700),
                             ),
                           ),
+                          const SizedBox(height: 6),
+                          _buildFormattedPrepScript(playerScript),
+                          const SizedBox(height: 14),
+                          // Compact Prep Controls
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _buildPrepToggleChip(
+                                label: _coStarVoiceEnabled
+                                    ? '🔊 Co-Star Voice: ON'
+                                    : '🔇 Co-Star Voice: OFF',
+                                active: _coStarVoiceEnabled,
+                                accent: const Color(0xFF0CB6D4),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    _coStarVoiceEnabled = !_coStarVoiceEnabled;
+                                  });
+                                },
+                              ),
+                              _buildPrepToggleChip(
+                                label: _countdown321Enabled
+                                    ? '⏱️ 3-2-1 Countdown: ON'
+                                    : '⏱️ 3-2-1 Countdown: OFF',
+                                active: _countdown321Enabled,
+                                accent: const Color(0xFFFFD700),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    _countdown321Enabled = !_countdown321Enabled;
+                                  });
+                                },
+                              ),
+                              _buildPrepToggleChip(
+                                label: _dialogueDirector.isDirectorBriefingPlaying
+                                    ? '⏹️ STOP BRIEFING'
+                                    : (hasPrepAudio
+                                        ? '🎧 HEAR DIRECTOR BRIEFING'
+                                        : '🎧 DIRECTOR BRIEFING'),
+                                active: _dialogueDirector.isDirectorBriefingPlaying,
+                                accent: const Color(0xFFE11342),
+                                onTap: () {
+                                  HapticFeedback.mediumImpact();
+                                  unawaited(
+                                    _dialogueDirector.togglePrepBriefing(
+                                      sceneId: scene?.id,
+                                      fallbackLine: scene?.directorCue ?? '',
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
                         ],
                       ),
-                      Text(
-                        _isCurrentPerformerSupportingRole
-                            ? 'SUPPORTING CUE'
-                            : 'LEAD AUDITION',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF0CB6D4),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    currentLine,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      height: 1.38,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFFFD700),
-                        backgroundColor: const Color(0xFF0B0E17),
+                ),
+                const SizedBox(height: 10),
+                // Sticky Bottom Manual Start CTA (minHeight >= 56dp, FittedBox zero clipping)
+                SizedBox(
+                  width: double.infinity,
+                  height: 58,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFE11342),
+                      foregroundColor: Colors.white,
+                      elevation: 6,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                         side: const BorderSide(
                           color: Color(0xFFFFD700),
-                          width: 1.6,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
+                          width: 2.2,
                         ),
                       ),
-                      onPressed: _skipVocalRulesBriefing,
-                      icon: const Icon(Icons.skip_next_rounded, size: 17),
-                      label: const FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'SKIP VOCAL RULES BRIEFING & START 10s PRE-ROLL',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w900,
-                          ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                    ),
+                    onPressed: _handleActorReadyToRoll,
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '🎬 I\'M READY — START CAMERA & ROLL',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8,
+                          color: Color(0xFFFFD700),
                         ),
                       ),
                     ),
                   ),
-                ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFormattedPrepScript(String script) {
+    final regex = RegExp(r'\[[^\]]+\]|[^\[]+');
+    final spans = <TextSpan>[];
+    for (final m in regex.allMatches(script)) {
+      final part = m.group(0) ?? '';
+      final isCue = part.startsWith('[') && part.endsWith(']');
+      spans.add(
+        TextSpan(
+          text: part,
+          style: TextStyle(
+            fontSize: _largeTeleprompterFont ? 17.5 : 15,
+            height: 1.48,
+            fontWeight: isCue ? FontWeight.w600 : FontWeight.w800,
+            fontStyle: isCue ? FontStyle.italic : FontStyle.normal,
+            color: isCue ? const Color(0xFF0CB6D4) : const Color(0xFFF5DEB3),
+          ),
+        ),
+      );
+    }
+    return RichText(
+      text: TextSpan(
+        children: spans.isEmpty
+            ? <TextSpan>[
+                TextSpan(
+                  text: script,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    height: 1.48,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFFF5DEB3),
+                  ),
+                ),
+              ]
+            : spans,
+      ),
+    );
+  }
+
+  Widget _buildPrepToggleChip({
+    required String label,
+    required bool active,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: active
+                ? accent.withValues(alpha: 0.22)
+                : const Color(0xFF0A0E17),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: active ? accent : const Color(0xFF334155),
+              width: 1.4,
+            ),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 10.5,
+                fontWeight: FontWeight.w900,
+                color: active ? Colors.white : const Color(0xFF94A3B8),
               ),
             ),
           ),
@@ -4261,154 +4789,120 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
   }
 
+  /// Phase 2: Crisp 3-2-1 Clapperboard Countdown Overlay (keeps 70%+ viewfinder unobstructed).
   Widget _buildPreRollClapperboardOverlay(ScenePrompt? scene) {
-    final isFinalThree = _preRollSecondsLeft <= 3;
-    final countdownHeadline = _preRollSecondsLeft <= 1
-        ? '3... 2... 1... ACTION!'
-        : (isFinalThree
-            ? 'CLAPPERBOARD READY · $_preRollSecondsLeft...'
-            : 'DIRECTOR\'S 10s PRE-ROLL · FRAME YOUR SHOT (80% CLEAR VIEW)');
     final double maxPreRollBoxHeight =
         (MediaQuery.sizeOf(context).height * 0.30)
-            .clamp(120.0, 320.0)
+            .clamp(118.0, 250.0)
             .toDouble();
 
-    // Compact lower-third HUD card constrained to max 30% of screen height with Colors.black.withValues(alpha: 0.4)
     return Align(
       alignment: Alignment.bottomCenter,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: maxPreRollBoxHeight,
-          ),
+          constraints: BoxConstraints(maxHeight: maxPreRollBoxHeight),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.4),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: isFinalThree
-                    ? const Color(0xFFE11D48)
-                    : const Color(0xFFFFD700),
+                color: const Color(0xFFE11342),
                 width: 2.0,
               ),
             ),
-            child: SingleChildScrollView(
-              physics: const ClampingScrollPhysics(),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isFinalThree
-                              ? const Color(0x33E11D48)
-                              : const Color(0x3306B6D4),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isFinalThree
-                                ? const Color(0xFFE11D48)
-                                : const Color(0xFF06B6D4),
-                            width: 1.8,
-                          ),
-                        ),
-                        child: Text(
-                          _preRollSecondsLeft <= 1
-                              ? 'ACTION!'
-                              : '${_preRollSecondsLeft}s',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 22,
-                            fontWeight: FontWeight.w900,
-                            color: isFinalThree
-                                ? const Color(0xFFE11D48)
-                                : const Color(0xFFFFD700),
-                          ),
-                        ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              countdownHeadline,
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                                color: isFinalThree
-                                    ? const Color(0xFFFFD700)
-                                    : const Color(0xFF06B6D4),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              scene != null
-                                  ? 'Scene: "${scene.title}" · ${scene.characterName}'
-                                  : 'Preparing Soundstage...',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                            if (scene != null)
-                              Text(
-                                'Cue: ${scene.directorCue}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Color(0xFFE2E8F0),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFFFD700),
-                        backgroundColor: Colors.black.withValues(alpha: 0.4),
-                        side: const BorderSide(
-                          color: Color(0xFFFFD700),
+                      decoration: BoxDecoration(
+                        color: const Color(0x33E11342),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: const Color(0xFFFFD700),
                           width: 1.8,
                         ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
+                      ),
+                      child: Text(
+                        _preRollSecondsLeft <= 1
+                            ? 'ACTION!'
+                            : '$_preRollSecondsLeft',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFFFFD700),
                         ),
                       ),
-                      onPressed: _skipPreRollAndRollCamera,
-                      icon: const Icon(Icons.fast_forward_rounded, size: 17),
-                      label: const FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'SNAP CLAPPERBOARD & ROLL CAMERA (30s TAKE)',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'CLAPPERBOARD 3-2-1 · LOCK YOUR EYELINE',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFFFD700),
+                            ),
                           ),
+                          const SizedBox(height: 3),
+                          Text(
+                            scene != null
+                                ? '"${scene.title}" · ${scene.characterName}'
+                                : 'Rolling camera...',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFFFD700),
+                      backgroundColor: Colors.black.withValues(alpha: 0.45),
+                      side: const BorderSide(
+                        color: Color(0xFFFFD700),
+                        width: 1.6,
+                      ),
+                    ),
+                    onPressed: _beginRollingTake,
+                    icon: const Icon(Icons.fast_forward_rounded, size: 17),
+                    label: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'SNAP CLAPPERBOARD NOW',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -4926,28 +5420,23 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
   }
 
+  /// Phase 3: Voice-Synced Teleprompter + Half-Duplex Co-Star Banner + Non-Blocking Silence Pill.
   Widget _buildTeleprompterOverlay(ScenePrompt scene) {
-    final words = scene.promptScript.split(' ');
-    final elapsed = _stageManager.performanceElapsedSeconds;
-    // Word-by-word smooth advancement across the 30-second take
-    const int totalDuration = 30;
-    final int highlightedWordCount = words.isEmpty
-        ? 0
-        : _isPreRolling
-            ? 0
-            : ((elapsed / totalDuration) * words.length)
-                .ceil()
-                .clamp(0, words.length)
-                .toInt();
-    final spokenPart = words.take(highlightedWordCount).join(' ');
-    final remainingPart = words.skip(highlightedWordCount).join(' ');
+    final tokens = _voiceAligner.tokens;
+    final bool isCoStarAudioActive =
+        _dialogueDirector.isCoStarSpeaking || _dialogueDirector.isIntercomSpeaking;
+    final bool isYourTurnBanner =
+        !isCoStarAudioActive && _dialogueDirector.isYourTurnCueVisible;
+    final bool isSilenceWarning =
+        !isCoStarAudioActive && _voiceAligner.isSilenceWarningActive;
+    final double fontSize = _largeTeleprompterFont ? 16.5 : 13.5;
 
     return Align(
       alignment: Alignment.bottomCenter,
       child: Container(
         width: double.infinity,
-        // Lower-third compact glassmorphic styling (bottom 28%)
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        // Lower-third compact glassmorphic styling leaving 70%+ center viewfinder clear
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.bottomCenter,
@@ -4961,8 +5450,162 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Banner 1: Half-Duplex Co-Star / Director Intercom Speaking (Cyan + Equalizer + 1-Tap Skip)
+            if (isCoStarAudioActive)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xE6071822),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFF0CB6D4),
+                    width: 1.6,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    _buildMiniEqualizerBars(),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '🎙️ ${_dialogueDirector.activeSpeakerName} SPEAKING...',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF0CB6D4),
+                            ),
+                          ),
+                          if (_dialogueDirector.activeSpokenLine.isNotEmpty)
+                            Text(
+                              '"${_dialogueDirector.activeSpokenLine}"',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => unawaited(_dialogueDirector.skipActiveLine()),
+                        child: Container(
+                          constraints: const BoxConstraints(
+                            minHeight: 48,
+                            minWidth: 68,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: const Color(0x330CB6D4),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(0xFF0CB6D4),
+                              width: 1.3,
+                            ),
+                          ),
+                          child: const Text(
+                            'SKIP LINE',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            // Banner 2: 24K Gold "YOUR LINE — SPEAK NOW" Handoff Banner
+            else if (isYourTurnBanner)
+              IgnorePointer(
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 7),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xEB1A1405),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: const Color(0xFFFFD700),
+                      width: 1.6,
+                    ),
+                  ),
+                  child: const Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '🎤 YOUR LINE — SPEAK NOW',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFFFFD700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            // Banner 3: Non-Blocking Amber Silence Freeze Warning Pill
+            else if (isSilenceWarning)
+              IgnorePointer(
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 7),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xE6261704),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: const Color(0xFFF59E0B),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: const Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '🎙️ SILENCE DETECTED — SPEAK LINE TO ADVANCE',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFFF59E0B),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            // Header row: Scene + Live Voice Sync Counter
             Row(
               children: [
                 const Icon(
@@ -4973,125 +5616,165 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '${widget.lobbySession.selectedCategory.label.toUpperCase()} · ${scene.characterName} (${scene.releaseYear})',
+                    '${widget.lobbySession.selectedCategory.label.toUpperCase()} · ${scene.characterName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontFamily: 'monospace',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
                       color: Color(0xFFF59E0B),
                     ),
                   ),
                 ),
+                const SizedBox(width: 6),
+                Text(
+                  '${_voiceAligner.spokenWordCount}/${_voiceAligner.totalSpeakableWords} · ${_voiceAligner.wordSyncAccuracyPct.round()}% SYNC',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF0CB6D4),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 4),
-            if (_duetModeEnabled) ...[
-              Builder(
-                builder: (context) {
-                  final halfLen = (words.length / 2).ceil();
-                  final leadALine = scene.duetLeadA.trim().isNotEmpty
-                      ? scene.duetLeadA.trim()
-                      : words.take(halfLen).join(' ');
-                  final leadBLine = scene.duetLeadB.trim().isNotEmpty
-                      ? scene.duetLeadB.trim()
-                      : words.skip(halfLen).join(' ');
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      RichText(
-                        text: TextSpan(
-                          style: TextStyle(
-                            fontSize: _largeTeleprompterFont ? 15.5 : 13,
-                            fontWeight: FontWeight.w800,
-                            height: 1.3,
+            const SizedBox(height: 6),
+            // Voice-Synced Word Highlighting Area (auto-centered via Scrollable.ensureVisible)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 112),
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                child: Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: tokens.map((token) {
+                    final wordKey = _teleprompterWordKeys.putIfAbsent(
+                      token.index,
+                      () => GlobalKey(),
+                    );
+                    if (token.isStageCue) {
+                      return Text(
+                        token.displayText,
+                        key: wordKey,
+                        style: TextStyle(
+                          fontSize: fontSize - 1.0,
+                          fontWeight: FontWeight.w700,
+                          fontStyle: FontStyle.italic,
+                          color: const Color(0xFF0CB6D4),
+                        ),
+                      );
+                    }
+                    if (token.state == WordState.active) {
+                      return Container(
+                        key: wordKey,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFD700).withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: const Color(0xFFFFD700),
+                            width: 1.2,
                           ),
-                          children: [
-                            const TextSpan(
-                              text: '[LEAD A - GOLD]: ',
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                color: Color(0xFFF5DEB3),
-                              ),
-                            ),
-                            TextSpan(
-                              text: '"$leadALine"',
-                              style: const TextStyle(color: Color(0xFFF5DEB3)),
+                          boxShadow: [
+                            BoxShadow(
+                              color:
+                                  const Color(0xFFFFD700).withValues(alpha: 0.35),
+                              blurRadius: 8,
                             ),
                           ],
                         ),
-                      ),
-                      if (leadBLine.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        RichText(
-                          text: TextSpan(
-                            style: TextStyle(
-                              fontSize: _largeTeleprompterFont ? 15.5 : 13,
-                              fontWeight: FontWeight.w800,
-                              height: 1.3,
-                            ),
-                            children: [
-                              const TextSpan(
-                                text: '[LEAD B - CYAN]: ',
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  color: Color(0xFF0CB6D4),
-                                ),
-                              ),
-                              TextSpan(
-                                text: '"$leadBLine"',
-                                style:
-                                    const TextStyle(color: Color(0xFF0CB6D4)),
-                              ),
-                            ],
+                        child: Text(
+                          token.displayText,
+                          style: TextStyle(
+                            fontSize: fontSize + 0.5,
+                            fontWeight: FontWeight.w900,
+                            color: const Color(0xFFFFD700),
                           ),
                         ),
-                      ],
-                    ],
-                  );
-                },
-              ),
-            ] else
-              RichText(
-                text: TextSpan(
-                  style: TextStyle(
-                    fontSize: _largeTeleprompterFont ? 17 : 14,
-                    fontWeight: FontWeight.w700,
-                    height: 1.35,
-                  ),
-                  children: [
-                    const TextSpan(
-                      text: '"',
-                      style: TextStyle(color: Color(0xFFFFD700)),
-                    ),
-                    TextSpan(
-                      text: spokenPart,
-                      style: const TextStyle(color: Color(0xFFFFD700)),
-                    ),
-                    if (remainingPart.isNotEmpty)
-                      TextSpan(
-                        text: spokenPart.isEmpty
-                            ? remainingPart
-                            : ' $remainingPart',
-                        style: const TextStyle(color: Colors.white),
+                      );
+                    }
+                    final Color wordColor = switch (token.state) {
+                      WordState.spoken =>
+                        const Color(0xFFFFD700).withValues(alpha: 0.85),
+                      WordState.skipped =>
+                        const Color(0xFFFFB347).withValues(alpha: 0.65),
+                      WordState.upcoming =>
+                        Colors.white.withValues(alpha: 0.78),
+                      WordState.active => const Color(0xFFFFD700),
+                    };
+                    return Text(
+                      token.displayText,
+                      key: wordKey,
+                      style: TextStyle(
+                        fontSize: fontSize,
+                        fontWeight: token.state == WordState.spoken
+                            ? FontWeight.w800
+                            : FontWeight.w700,
+                        color: wordColor,
                       ),
-                    const TextSpan(
-                      text: '"',
-                      style: TextStyle(color: Color(0xFFFFD700)),
-                    ),
-                  ],
+                    );
+                  }).toList(),
                 ),
               ),
-            const SizedBox(height: 4),
+            ),
+            if (_duetModeEnabled && scene.duetLeadB.trim().isNotEmpty) ...[
+              const SizedBox(height: 5),
+              Text(
+                '[LEAD B - CYAN]: "${scene.duetLeadB.trim()}"',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: _largeTeleprompterFont ? 14 : 12,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0CB6D4),
+                ),
+              ),
+            ],
+            const SizedBox(height: 5),
             Text(
               'Cue: ${scene.directorCue} · Target: ${scene.emotionalTarget}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 11,
+                fontSize: 10.5,
                 color: Color(0xFFCBD5E1),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildMiniEqualizerBars() {
+    final int tick = (DateTime.now().millisecondsSinceEpoch ~/ 140) % 4;
+    final heights = <double>[
+      8.0 + ((tick % 3) * 5.0),
+      18.0 - ((tick % 2) * 6.0),
+      10.0 + (((tick + 1) % 3) * 5.0),
+    ];
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: heights
+          .map(
+            (h) => AnimatedContainer(
+              duration: const Duration(milliseconds: 130),
+              width: 3.5,
+              height: h,
+              margin: const EdgeInsets.only(right: 2.5),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0CB6D4),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          )
+          .toList(),
     );
   }
 
