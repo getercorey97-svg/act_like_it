@@ -1,5 +1,5 @@
 {
-  "version": "2.5-podcast-mastered",
+  "version": "2.6-podcast-mastered",
   "audioSpec": "44.1kHz 128kbps mono -16 LUFS broadcast mastered",
   "universalCues": {
     "prep_generic": {
