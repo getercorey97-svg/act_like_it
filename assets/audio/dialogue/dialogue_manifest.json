@@ -1,0 +1,596 @@
+{
+  "version": "2.3-podcast-mastered",
+  "audioSpec": "44.1kHz 128kbps mono -16 LUFS broadcast mastered",
+  "universalCues": {
+    "prep_generic": {
+      "speaker": "The Auteur Director",
+      "voice": "Charon",
+      "text": "Quiet on set. Take all the time you need to read your lines. When you feel the character, hit Start Camera.",
+      "audioPath": "assets/audio/dialogue/universal_prep_generic.mp3",
+      "durationMs": 7105
+    },
+    "action_generic": {
+      "speaker": "Scene Co-Star",
+      "voice": "Sulafat",
+      "text": "Cameras are rolling. I'm locked in with you\u2014give me your best take. Your line.",
+      "audioPath": "assets/audio/dialogue/universal_action_generic.mp3",
+      "durationMs": 6817
+    },
+    "curveball_generic": {
+      "speaker": "Director Intercom",
+      "voice": "Charon",
+      "text": "Hold everything! Director's curveball\u2014flip the emotion right now and keep rolling!",
+      "audioPath": "assets/audio/dialogue/universal_curveball_generic.mp3",
+      "durationMs": 5172
+    },
+    "silence_nudge": {
+      "speaker": "Director Intercom",
+      "voice": "Charon",
+      "text": "Don't lose the camera\u2014stay in character and hit your next line!",
+      "audioPath": "assets/audio/dialogue/universal_silence_nudge.mp3",
+      "durationMs": 3552
+    },
+    "wrap_great": {
+      "speaker": "Emcee Sterling",
+      "voice": "Rasalgethi",
+      "text": "And cut! That felt like a premiere moment right there. Sending it to the Academy.",
+      "audioPath": "assets/audio/dialogue/universal_wrap_great.mp3",
+      "durationMs": 6452
+    },
+    "wrap_standard": {
+      "speaker": "The Auteur Director",
+      "voice": "Charon",
+      "text": "Cut! Print it. Let's see what the Academy judges caught on tape.",
+      "audioPath": "assets/audio/dialogue/universal_wrap_standard.mp3",
+      "durationMs": 5694
+    }
+  },
+  "scenes": {
+    "s1_e01": {
+      "title": "The Mirror Rehearsal",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e01_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The Mirror Rehearsal. Start dead-quiet with locked eye contact, let a razor-thin smirk build mid-line, then erupt on",
+          "audioPath": "assets/audio/dialogue/s1_e01_director_intro.mp3",
+          "durationMs": 10997
+        },
+        {
+          "beatId": "s1_e01_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive The Mirror Rehearsal. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e01_costar_cue_1.mp3",
+          "durationMs": 7601
+        }
+      ]
+    },
+    "s1_e02": {
+      "title": "S1 E02",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e02_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E02. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e02_director_intro.mp3",
+          "durationMs": 9665
+        },
+        {
+          "beatId": "s1_e02_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E02. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e02_costar_cue_1.mp3",
+          "durationMs": 7601
+        }
+      ]
+    },
+    "s1_e04": {
+      "title": "S1 E04",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e04_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E04. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e04_director_intro.mp3",
+          "durationMs": 8071
+        },
+        {
+          "beatId": "s1_e04_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E04. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e04_costar_cue_1.mp3",
+          "durationMs": 7523
+        }
+      ]
+    },
+    "s1_e03": {
+      "title": "S1 E03",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e03_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E03. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e03_director_intro.mp3",
+          "durationMs": 10031
+        },
+        {
+          "beatId": "s1_e03_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E03. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e03_costar_cue_1.mp3",
+          "durationMs": 6321
+        }
+      ]
+    },
+    "s1_e05": {
+      "title": "S1 E05",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e05_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E05. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e05_director_intro.mp3",
+          "durationMs": 11572
+        },
+        {
+          "beatId": "s1_e05_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E05. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e05_costar_cue_1.mp3",
+          "durationMs": 8202
+        }
+      ]
+    },
+    "s1_e08": {
+      "title": "S1 E08",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e08_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E08. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e08_director_intro.mp3",
+          "durationMs": 9168
+        },
+        {
+          "beatId": "s1_e08_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E08. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e08_costar_cue_1.mp3",
+          "durationMs": 6426
+        }
+      ]
+    },
+    "s1_e06": {
+      "title": "Viral Energy Drink Shoot",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e06_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: Viral Energy Drink Shoot. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e06_director_intro.mp3",
+          "durationMs": 8803
+        },
+        {
+          "beatId": "s1_e06_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive Viral Energy Drink Shoot. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e06_costar_cue_1.mp3",
+          "durationMs": 7836
+        }
+      ]
+    },
+    "s1_e07": {
+      "title": "S1 E07",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e07_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E07. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e07_director_intro.mp3",
+          "durationMs": 8515
+        },
+        {
+          "beatId": "s1_e07_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E07. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e07_costar_cue_1.mp3",
+          "durationMs": 7262
+        }
+      ]
+    },
+    "s1_e09": {
+      "title": "S1 E09",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e09_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E09. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e09_director_intro.mp3",
+          "durationMs": 8829
+        },
+        {
+          "beatId": "s1_e09_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E09. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e09_costar_cue_1.mp3",
+          "durationMs": 8228
+        }
+      ]
+    },
+    "s1_e11": {
+      "title": "S1 E11",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e11_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E11. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e11_director_intro.mp3",
+          "durationMs": 11363
+        },
+        {
+          "beatId": "s1_e11_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E11. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e11_costar_cue_1.mp3",
+          "durationMs": 7601
+        }
+      ]
+    },
+    "s1_e10": {
+      "title": "S1 E10",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e10_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E10. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e10_director_intro.mp3",
+          "durationMs": 9586
+        },
+        {
+          "beatId": "s1_e10_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E10. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e10_costar_cue_1.mp3",
+          "durationMs": 6844
+        }
+      ]
+    },
+    "s1_e12": {
+      "title": "S1 E12",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e12_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E12. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e12_director_intro.mp3",
+          "durationMs": 9456
+        },
+        {
+          "beatId": "s1_e12_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E12. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e12_costar_cue_1.mp3",
+          "durationMs": 7471
+        }
+      ]
+    },
+    "s1_e15": {
+      "title": "S1 E15",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e15_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E15. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e15_director_intro.mp3",
+          "durationMs": 9978
+        },
+        {
+          "beatId": "s1_e15_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E15. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e15_costar_cue_1.mp3",
+          "durationMs": 7209
+        }
+      ]
+    },
+    "s1_e13": {
+      "title": "Franchise Stunt Audition",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e13_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: Franchise Stunt Audition. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e13_director_intro.mp3",
+          "durationMs": 9926
+        },
+        {
+          "beatId": "s1_e13_costar_cue_1",
+          "role": "costar",
+          "speaker": "Blaze Mercer",
+          "voice": "Orus",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive Franchise Stunt Audition. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e13_costar_cue_1.mp3",
+          "durationMs": 7314
+        }
+      ]
+    },
+    "s1_e14": {
+      "title": "S1 E14",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e14_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E14. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e14_director_intro.mp3",
+          "durationMs": 10605
+        },
+        {
+          "beatId": "s1_e14_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E14. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e14_costar_cue_1.mp3",
+          "durationMs": 6269
+        }
+      ]
+    },
+    "s1_e16": {
+      "title": "S1 E16",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e16_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E16. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e16_director_intro.mp3",
+          "durationMs": 10814
+        },
+        {
+          "beatId": "s1_e16_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E16. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e16_costar_cue_1.mp3",
+          "durationMs": 6191
+        }
+      ]
+    },
+    "s1_e18": {
+      "title": "S1 E18",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e18_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E18. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e18_director_intro.mp3",
+          "durationMs": 9482
+        },
+        {
+          "beatId": "s1_e18_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E18. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e18_costar_cue_1.mp3",
+          "durationMs": 8463
+        }
+      ]
+    },
+    "s1_e17": {
+      "title": "S1 E17",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e17_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E17. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e17_director_intro.mp3",
+          "durationMs": 10553
+        },
+        {
+          "beatId": "s1_e17_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E17. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e17_costar_cue_1.mp3",
+          "durationMs": 7497
+        }
+      ]
+    },
+    "s1_e19": {
+      "title": "S1 E19",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e19_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E19. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e19_director_intro.mp3",
+          "durationMs": 9874
+        },
+        {
+          "beatId": "s1_e19_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E19. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e19_costar_cue_1.mp3",
+          "durationMs": 7627
+        }
+      ]
+    },
+    "s1_e22": {
+      "title": "S1 E22",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e22_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: S1 E22. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e22_director_intro.mp3",
+          "durationMs": 10396
+        },
+        {
+          "beatId": "s1_e22_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive S1 E22. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e22_costar_cue_1.mp3",
+          "durationMs": 8333
+        }
+      ]
+    },
+    "s1_e20": {
+      "title": "Tabloid Feud Diss Stream",
+      "mode": "story",
+      "beats": [
+        {
+          "beatId": "s1_e20_director_intro",
+          "role": "director",
+          "speaker": "The Auteur Director",
+          "voice": "Charon",
+          "triggerAt": "prep_intro",
+          "text": "Quiet on set. Scene: Tabloid Feud Diss Stream. Read your lines, lock into the character, and hit Start Camera when ready.",
+          "audioPath": "assets/audio/dialogue/s1_e20_director_intro.mp3",
+          "durationMs": 11415
+        },
+        {
+          "beatId": "s1_e20_costar_cue_1",
+          "role": "costar",
+          "speaker": "Scene Co-Star",
+          "voice": "Sulafat",
+          "triggerAt": "before_player_line_1",
+          "text": "Cameras are up. Let's see if you can actually survive Tabloid Feud Diss Stream. Don't choke\u2014your line.",
+          "audioPath": "assets/audio/dialogue/s1_e20_costar_cue_1.mp3",
+          "durationMs": 7314
+        }
+      ]
+    }
+  }
+}
