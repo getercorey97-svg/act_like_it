@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -10,6 +11,7 @@ import '../offline_manager.dart';
 import '../qa/qa_overlay.dart';
 import 'boondocks_character_rig.dart';
 import 'game_settings_modal.dart';
+import '../multiplayer/universal_step_ack_engine.dart';
 
 /// PART 3: Match Finalization & Award Ceremony Engine
 /// (`lib/ui/match_finalization_screen.dart`).
@@ -116,6 +118,38 @@ class _MatchFinalizationScreenState extends State<MatchFinalizationScreen>
 
   Future<void> _finalizeMatchSessionAndAwardXp() async {
     HapticFeedback.heavyImpact();
+    final cfg = GameSettingsModal.latestConfig;
+    final scene = widget.resolvedScene;
+    final GameModeAckContext ackMode = cfg.threeActBlockbusterTournament
+        ? GameModeAckContext.threeActTournament
+        : (cfg.lifeIsImprovMode || scene.id.startsWith('life_improv_')
+            ? GameModeAckContext.lifeIsImprovDare
+            : (widget.lobbySession.id.startsWith('cattle_call_')
+                ? GameModeAckContext.dailyCattleCall
+                : (cfg.voiceOnlyRadioDrama
+                    ? GameModeAckContext.voiceOnlyRadio
+                    : (scene.is18Plus
+                        ? GameModeAckContext.midnightSpeakeasy
+                        : GameModeAckContext.sceneVault))));
+    final String finaleHeadline = cfg.threeActBlockbusterTournament
+        ? '🏆 3-ACT TOURNAMENT COMPLETE — THAT\'S A WRAP!'
+        : (widget.lobbySession.id.startsWith('cattle_call_')
+            ? '🌍 DAILY CATTLE CALL COMPLETE!'
+            : (cfg.lifeIsImprovMode || scene.id.startsWith('life_improv_')
+                ? '🕵️ LIFE IS IMPROV COMPLETE — 1.50x XP!'
+                : '🏆 MATCH COMPLETE — THAT\'S A WRAP!'));
+    UniversalStepAckBus.instance.clearSession(preserveCurrentBanner: false);
+    UniversalStepAckBus.instance.emit(
+      mode: ackMode,
+      phase: MatchAckPhase.matchComplete,
+      playerNumber: math.max(1, widget.lobbySession.players.length),
+      playerHandle: widget.resolvedPerformerName,
+      headline: finaleHeadline,
+      subtitle:
+          '${widget.resolvedPerformerName.toUpperCase()} · ${widget.compositeScore.toStringAsFixed(1)}/100 (+$_earnedXp XP)',
+      isEndingAck: true,
+      score: widget.compositeScore,
+    );
     // 1. Clear active room session from SharedPreferences so the Main Dashboard
     // never shows a stuck "ACTIVE SET IN PROGRESS — TAP TO REJOIN" banner!
     await LobbyRealtimeManager.clearActiveRoomSession();

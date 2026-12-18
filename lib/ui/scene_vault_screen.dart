@@ -9,6 +9,7 @@ import 'premiere_red_carpet_painters.dart';
 import 'parody_scenes_catalog.dart';
 import 'game_app_bar.dart';
 import 'game_settings_modal.dart';
+import '../multiplayer/universal_step_ack_engine.dart';
 
 /// Descriptor for each oversized vintage Movie Ticket inside `SceneVaultScreen`.
 class VaultEraTicketSpec {
@@ -191,6 +192,16 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
       builder: (_) => GameSettingsModal(modeTitle: ticket.eraTitle),
     );
     if (settings == null || !mounted) return;
+    UniversalStepAckBus.instance.emit(
+      mode: GameModeAckContext.sceneVault,
+      phase: MatchAckPhase.scriptLocked,
+      playerNumber: 1,
+      playerHandle:
+          AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR',
+      headline: '✅ SCRIPT LOCKED',
+      subtitle: '"${selectedPrompt.title}" (${selectedPrompt.filmOrSeries})',
+      isEndingAck: true,
+    );
 
     await Navigator.of(context).push(
       StageSharedTransitionRoute(
@@ -993,6 +1004,16 @@ Return ONLY valid JSON with these exact keys:
     if (createdScene != null && mounted) {
       kWritersRoomCustomScenes.insert(0, createdScene);
       setState(() {});
+      UniversalStepAckBus.instance.emit(
+        mode: GameModeAckContext.sceneVault,
+        phase: MatchAckPhase.scriptLocked,
+        playerNumber: 1,
+        playerHandle:
+            AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR',
+        headline: '✅ AI WRITER\'S ROOM SCRIPT LOCKED!',
+        subtitle: '"${createdScene.title}" · Ready for Soundstage',
+        isEndingAck: true,
+      );
       await Navigator.of(context).push(
         StageSharedTransitionRoute(
           page: LobbyMatchmakingScreen(

@@ -11,6 +11,7 @@ import '../ui/transitions.dart';
 import '../webrtc_manager.dart';
 import 'cast_turn_stepper_rail.dart';
 import 'online_turn_sync_controller.dart';
+import 'step_acknowledgment_overlay.dart';
 import 'studio_lot_presence_service.dart';
 
 /// Reusable Stage 2 ("5-SECOND STAGE CALL") Full-Screen Overlay.
@@ -477,7 +478,12 @@ class _BackstageDressingRoomLoungeState
                   child: CastTurnStepperRail(controller: ctrl),
                 ),
 
-                const SizedBox(height: 10),
+                const LivePlayerStatusStrip(
+                  margin: EdgeInsets.fromLTRB(14, 6, 14, 2),
+                  compact: true,
+                ),
+
+                const SizedBox(height: 8),
 
                 // Main Content: Synchronized Awards Finale OR Interactive Backstage Lounge
                 Expanded(

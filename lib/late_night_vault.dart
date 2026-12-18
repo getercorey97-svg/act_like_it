@@ -13,6 +13,7 @@ import 'ui/parody_scenes_catalog.dart';
 
 import 'ui/living_25d_animation_engine.dart';
 import 'ui/soundstage_audio_controller.dart';
+import 'multiplayer/universal_step_ack_engine.dart';
 
 /// Categorizes the intensity tiers inside the hidden Late-Night After-Hours Vault.
 enum LateNightSpiceTier {
@@ -398,6 +399,16 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
       }
     });
     _wheelSpinController.forward(from: 0.0);
+    UniversalStepAckBus.instance.emit(
+      mode: GameModeAckContext.midnightSpeakeasy,
+      phase: MatchAckPhase.scriptLocked,
+      playerNumber: 1,
+      playerHandle:
+          AuthService.instance.currentProfile?.username ?? 'VIP STAR',
+      headline: '✅ DARE LOCKED! · 1.25x SPICE',
+      subtitle: '${_spunWheelScene!.title} · $subtext',
+      isEndingAck: true,
+    );
   }
 
   List<LifeIsImprovSecretDare> get _filteredImprovDossiers {
@@ -430,14 +441,24 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
       activeScene: scenePrompt,
       livekitRoomName: 'act_like_it_$roomCode',
     );
+    final String undercoverHandle =
+        AuthService.instance.currentProfile?.username ?? 'Undercover Star';
+    UniversalStepAckBus.instance.emit(
+      mode: GameModeAckContext.lifeIsImprovDare,
+      phase: MatchAckPhase.matchStart,
+      playerNumber: 1,
+      playerHandle: undercoverHandle,
+      headline: '🕵️ DOSSIER LOCKED · PLAYER 1 START',
+      subtitle: '${dare.title.toUpperCase()} · 1.50x UNDERCOVER XP',
+      isEndingAck: false,
+    );
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => LiveKitSoundstageScreen(
           lobbySession: session,
           localUserId:
               AuthService.instance.currentProfile?.userId ?? 'local-s26-actor',
-          localDisplayName:
-              AuthService.instance.currentProfile?.username ?? 'Undercover Star',
+          localDisplayName: undercoverHandle,
         ),
       ),
     );
@@ -1309,6 +1330,18 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
                               speakeasyDoubleOrNothingSubtext: true,
                               lifeIsImprovMode: false,
                             );
+                            UniversalStepAckBus.instance.emit(
+                              mode: GameModeAckContext.midnightSpeakeasy,
+                              phase: MatchAckPhase.scriptLocked,
+                              playerNumber: 1,
+                              playerHandle: AuthService
+                                      .instance.currentProfile?.username ??
+                                  'VIP STAR',
+                              headline: '✅ DARE ACCEPTED · 1.25x LOCKED!',
+                              subtitle:
+                                  '${_spunWheelScene?.title ?? 'Speakeasy Scene'} · Heading to Green Room',
+                              isEndingAck: true,
+                            );
                             await Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) => LobbyMatchmakingScreen(
@@ -1570,6 +1603,17 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
                       GameSettingsModal.latestConfig =
                           GameSettingsModal.latestConfig.copyWith(
                         lifeIsImprovMode: false,
+                      );
+                      UniversalStepAckBus.instance.emit(
+                        mode: GameModeAckContext.midnightSpeakeasy,
+                        phase: MatchAckPhase.scriptLocked,
+                        playerNumber: 1,
+                        playerHandle:
+                            AuthService.instance.currentProfile?.username ??
+                                'VIP STAR',
+                        headline: '✅ 18+ SCRIPT LOCKED',
+                        subtitle: '${prompt.title} · Heading to Soundstage',
+                        isEndingAck: true,
                       );
                       await Navigator.of(context).push(
                         MaterialPageRoute(

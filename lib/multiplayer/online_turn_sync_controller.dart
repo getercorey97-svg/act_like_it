@@ -9,6 +9,7 @@ import '../platform/cross_platform_runtime.dart';
 import '../ui/boondocks_character_rig.dart';
 import '../ui/lobby_models_and_realtime.dart';
 import '../ui/soundstage_audio_controller.dart';
+import 'universal_step_ack_engine.dart';
 
 /// Authoritative per-actor and room-wide step state for Online Cross-Internet Multiplayer.
 enum OnlineActorStep {
@@ -567,11 +568,20 @@ class OnlineTurnSyncController extends ChangeNotifier {
           event: 'next_round_sync',
           callback: (payload) => _applyTurnStatePayload(payload),
         )
+        .onBroadcast(
+          event: 'step_ack_event',
+          callback: (payload) {
+            if (_isDisposed) return;
+            UniversalStepAckBus.instance.receiveRemoteAck(payload);
+          },
+        )
         .onPresenceSync((_) => _reconcilePresence())
         .onPresenceLeave((_) => _reconcilePresence())
         .subscribe((status, [error]) async {
           if (status == RealtimeSubscribeStatus.subscribed && !_isDisposed) {
             _isConnected = true;
+            UniversalStepAckBus.instance.onlineBroadcastHook =
+                _broadcastStepAckEvent;
             await _trackPresenceState();
             _notifySafely();
           }
@@ -805,6 +815,26 @@ class OnlineTurnSyncController extends ChangeNotifier {
     await _persistLobbyAndPlayersToDb();
     await _trackPresenceState();
     _evaluateOnDeckAlert();
+    final OnlineCastMember? firstActor =
+        _castOrder.isNotEmpty ? _castOrder.first : null;
+    final String firstHandle = firstActor?.stageHandle ?? 'PLAYER 1';
+    UniversalStepAckBus.instance.emit(
+      mode: isDuetSimultaneous
+          ? GameModeAckContext.screenTestDuet
+          : GameModeAckContext.onlineMultiplayer,
+      phase: MatchAckPhase.matchStart,
+      playerNumber: 1,
+      playerHandle: firstHandle,
+      headline: isDuetSimultaneous
+          ? '🎬 DUET MATCH START — P1 & P2 ROLLING'
+          : '🎬 MATCH START — PLAYER 1 START',
+      subtitle:
+          '@${firstHandle.toUpperCase()} steps onto Soundstage · Round $_currentRound',
+      isEndingAck: false,
+      dedupKey:
+          'online_start_${_session.roomCode}_r${_currentRound}_p1',
+      broadcastToOnlineRoom: true,
+    );
     _notifySafely();
   }
 
@@ -867,6 +897,14 @@ class OnlineTurnSyncController extends ChangeNotifier {
   }) async {
     if (_isDisposed) return;
     String wrappedHandle = 'ACTOR';
+    int wrappedPlayerNumber = _activeTurnIndex + 1;
+
+    for (int i = 0; i < _castOrder.length; i++) {
+      if (_castOrder[i].profileId == actorProfileId) {
+        wrappedPlayerNumber = i + 1;
+        break;
+      }
+    }
 
     _castOrder = _castOrder.map((m) {
       if (m.profileId == actorProfileId) {
@@ -882,6 +920,25 @@ class OnlineTurnSyncController extends ChangeNotifier {
 
     _fireSynchronizedToast(
       '🎬 CUT! @${wrappedHandle.toUpperCase()} IS DONE',
+    );
+
+    final GameModeAckContext ackMode = isDuetSimultaneous
+        ? GameModeAckContext.screenTestDuet
+        : GameModeAckContext.onlineMultiplayer;
+
+    UniversalStepAckBus.instance.emit(
+      mode: ackMode,
+      phase: MatchAckPhase.playerTurnDone,
+      playerNumber: wrappedPlayerNumber,
+      playerHandle: wrappedHandle,
+      headline: '✅ PLAYER $wrappedPlayerNumber DONE!',
+      subtitle:
+          '@${wrappedHandle.toUpperCase()} wrapped — moving to Backstage',
+      isEndingAck: true,
+      score: roundScore,
+      dedupKey:
+          'online_done_${_session.roomCode}_r${_currentRound}_p$wrappedPlayerNumber',
+      broadcastToOnlineRoom: true,
     );
 
     final int? nextIdx = _findNextUnfinishedIndex();
@@ -902,6 +959,31 @@ class OnlineTurnSyncController extends ChangeNotifier {
       );
       await _persistLobbyAndPlayersToDb();
       await _trackPresenceState();
+      UniversalStepAckBus.instance.emit(
+        mode: ackMode,
+        phase: MatchAckPhase.allPlayersDone,
+        playerNumber: _castOrder.length,
+        playerHandle: wrappedHandle,
+        headline:
+            '✅ ALL PLAYERS DONE (${_castOrder.length}/${_castOrder.length})',
+        subtitle: 'All performances locked — opening Synchronized Awards Finale',
+        isEndingAck: true,
+        dedupKey:
+            'online_all_done_${_session.roomCode}_r$_currentRound',
+        broadcastToOnlineRoom: true,
+      );
+      UniversalStepAckBus.instance.emit(
+        mode: ackMode,
+        phase: MatchAckPhase.matchComplete,
+        playerNumber: _castOrder.length,
+        playerHandle: wrappedHandle,
+        headline: '🏆 MATCH COMPLETE — THAT\'S A WRAP!',
+        subtitle: 'Round $_currentRound Premiere Podium & Leaderboard live',
+        isEndingAck: true,
+        dedupKey:
+            'online_wrap_${_session.roomCode}_r$_currentRound',
+        broadcastToOnlineRoom: true,
+      );
       _notifySafely();
       return;
     }
@@ -940,6 +1022,20 @@ class OnlineTurnSyncController extends ChangeNotifier {
     await _trackPresenceState();
     _evaluateLocalStageCall();
     _evaluateOnDeckAlert();
+    final OnlineCastMember nextActor = _castOrder[nextIdx];
+    UniversalStepAckBus.instance.emit(
+      mode: ackMode,
+      phase: MatchAckPhase.nextPlayerStart,
+      playerNumber: nextIdx + 1,
+      playerHandle: nextActor.stageHandle,
+      headline: '🎬 PLAYER ${nextIdx + 1} START',
+      subtitle:
+          '@${nextActor.stageHandle.toUpperCase()} — YOUR TURN ON STAGE!',
+      isEndingAck: false,
+      dedupKey:
+          'online_next_${_session.roomCode}_r${_currentRound}_p${nextIdx + 1}',
+      broadcastToOnlineRoom: true,
+    );
     _notifySafely();
   }
 
@@ -1343,8 +1439,91 @@ class OnlineTurnSyncController extends ChangeNotifier {
     }
   }
 
+  Future<void> _broadcastStepAckEvent(MatchStepAckEvent event) async {
+    final ch = _channel;
+    if (ch == null || _isDisposed) return;
+    try {
+      await ch.sendBroadcastMessage(
+        event: 'step_ack_event',
+        payload: event.toJson(),
+      );
+    } catch (_) {}
+  }
+
+  void _syncUniversalObserverState() {
+    if (_isDisposed || _castOrder.isEmpty) return;
+    final int safeIndex =
+        _activeTurnIndex.clamp(0, _castOrder.length - 1).toInt();
+    final OnlineCastMember active = _castOrder[safeIndex];
+    int? localNumber;
+    bool localDone = false;
+    for (int i = 0; i < _castOrder.length; i++) {
+      if (_castOrder[i].profileId == localProfileId) {
+        localNumber = i + 1;
+        localDone = _castOrder[i].hasFinishedTurn;
+        break;
+      }
+    }
+
+    String actionLabel;
+    switch (_activeStageStep) {
+      case OnlineActorStep.stageCall5s:
+        actionLabel = 'STARTING';
+        break;
+      case OnlineActorStep.preRoll:
+        actionLabel = 'PRE-ROLL';
+        break;
+      case OnlineActorStep.performingLive:
+        actionLabel = 'ACTING';
+        break;
+      case OnlineActorStep.curveballActive:
+        actionLabel = 'CURVEBALL';
+        break;
+      case OnlineActorStep.aiJudging:
+      case OnlineActorStep.peerVoting:
+        actionLabel = 'JUDGING';
+        break;
+      case OnlineActorStep.verdictReveal:
+        actionLabel = 'SCORECARD';
+        break;
+      case OnlineActorStep.turnDone:
+        actionLabel = 'DONE';
+        break;
+      case OnlineActorStep.roundFinale:
+        actionLabel = 'ALL DONE';
+        break;
+      default:
+        actionLabel = 'STANDBY';
+        break;
+    }
+
+    UniversalStepAckBus.instance.updateObserverState(
+      LiveTurnObserverState(
+        isActive: true,
+        mode: isDuetSimultaneous
+            ? GameModeAckContext.screenTestDuet
+            : GameModeAckContext.onlineMultiplayer,
+        activePlayerNumber: safeIndex + 1,
+        activePlayerHandle: UniversalStepAckBus.formatHandle(
+          active.stageHandle,
+          fallbackPlayerNumber: safeIndex + 1,
+        ),
+        activeActionLabel: actionLabel,
+        secondsRemaining: _stageTimerSecondsLeft > 0
+            ? _stageTimerSecondsLeft
+            : null,
+        completedPlayersCount: finishedCount,
+        totalPlayersCount: _castOrder.length,
+        localViewerPlayerNumber: localNumber,
+        localViewerHasFinished: localDone,
+        actOrRoundLabel: 'ROUND $_currentRound',
+      ),
+    );
+  }
+
   void _notifySafely() {
     if (!_isDisposed) {
+      _syncUniversalObserverState();
       notifyListeners();
     }
   }
@@ -1352,6 +1531,10 @@ class OnlineTurnSyncController extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    if (UniversalStepAckBus.instance.onlineBroadcastHook ==
+        _broadcastStepAckEvent) {
+      UniversalStepAckBus.instance.onlineBroadcastHook = null;
+    }
     _toastTimer?.cancel();
     _stageCallTimer?.cancel();
     _disconnectGuardTimer?.cancel();

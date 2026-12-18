@@ -16,6 +16,7 @@ import 'story_economy_guard.dart';
 import 'story_finale_reward_screen.dart';
 import 'story_models.dart';
 import 'story_state_manager.dart';
+import '../multiplayer/universal_step_ack_engine.dart';
 
 /// Graphic-Novel Cutscene & Soundstage Bridge for each of the 35 Season 1 Episodes.
 ///
@@ -82,6 +83,21 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
     WidgetsBinding.instance.addObserver(this);
     _syncBackgroundAudioForCutscene();
     unawaited(StoryStateManager.instance.markEpisodeDiscovered(_ep.id));
+    final String actorHandle =
+        AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR';
+    UniversalStepAckBus.instance.emit(
+      mode: _ep.isBossDuet
+          ? GameModeAckContext.screenTestDuet
+          : GameModeAckContext.storyMode,
+      phase: MatchAckPhase.matchStart,
+      playerNumber: 1,
+      playerHandle: actorHandle,
+      headline: _ep.isBossDuet
+          ? '🎬 EPISODE ${_ep.episodeNumber} BOSS DUET · PLAYER 1 START'
+          : '🎬 EPISODE ${_ep.episodeNumber} · PLAYER 1 START',
+      subtitle: 'ACT ${_ep.actNumber} · ${_ep.title.toUpperCase()}',
+      isEndingAck: false,
+    );
     _startTypewriterForCurrentBeat();
   }
 
@@ -202,6 +218,19 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
       );
 
       if (!mounted) return;
+      UniversalStepAckBus.instance.emit(
+        mode: _ep.isBossDuet
+            ? GameModeAckContext.screenTestDuet
+            : GameModeAckContext.storyMode,
+        phase: MatchAckPhase.cutsceneDone,
+        playerNumber: 1,
+        playerHandle: actorName,
+        headline: '✅ CUTSCENE DONE · TO STAGE!',
+        subtitle: _ep.isBossDuet
+            ? 'EP ${_ep.episodeNumber} Boss Duet vs ${(_ep.bossCoStarName ?? 'RIVAL').toUpperCase()}'
+            : 'EP ${_ep.episodeNumber} · Rolling Solo Soundstage',
+        isEndingAck: true,
+      );
       final double? verdictScore = await Navigator.of(context).push<double?>(
         StageSharedTransitionRoute<double?>(
           page: LiveKitSoundstageScreen(
@@ -234,6 +263,41 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
   }
 
   Future<void> _handlePostTakeResolution(StoryTakeResolution res) async {
+    final String actorHandle =
+        AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR';
+    final bool isComeback = res.band == StoryTakeBand.needsDetourOrMulligan;
+    UniversalStepAckBus.instance.emit(
+      mode: _ep.isBossDuet
+          ? GameModeAckContext.screenTestDuet
+          : GameModeAckContext.storyMode,
+      phase: MatchAckPhase.playerTurnDone,
+      playerNumber: 1,
+      playerHandle: actorHandle,
+      headline: isComeback
+          ? '✅ COMEBACK BRANCH UNLOCKED'
+          : '✅ EPISODE ${_ep.episodeNumber} DONE!',
+      subtitle: isComeback
+          ? 'Score ${res.finalScore.toStringAsFixed(1)} · Choose Free B-Movie Detour or Director\'s Mulligan'
+          : 'ACT ${_ep.actNumber} · ${_ep.title.toUpperCase()} cleared',
+      isEndingAck: true,
+      score: res.finalScore,
+    );
+    final StoryEpisode? nextEp = res.nextEpisodeId != null
+        ? StoryCatalog.byId(res.nextEpisodeId!)
+        : null;
+    if (!isComeback && nextEp != null && nextEp.actNumber > _ep.actNumber) {
+      UniversalStepAckBus.instance.emit(
+        mode: GameModeAckContext.storyMode,
+        phase: MatchAckPhase.actComplete,
+        playerNumber: 1,
+        playerHandle: actorHandle,
+        headline: '✅ ACT ${_ep.actNumber} COMPLETE!',
+        subtitle: 'Advancing to Act ${nextEp.actNumber} of Hollywood Rise',
+        isEndingAck: true,
+        score: res.finalScore,
+      );
+    }
+
     // 1. Season 1 Finale Ending completed -> Golden Envelope + 24K Oscar Titan Reward Screen!
     if (res.triggersSeasonFinaleScreen) {
       await Navigator.of(context).pushReplacement(
@@ -575,6 +639,18 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
                                   if (actionCommitted) return;
                                   setSheetState(() => actionCommitted = true);
                                   HapticFeedback.heavyImpact();
+                                  UniversalStepAckBus.instance.emit(
+                                    mode: GameModeAckContext.storyMode,
+                                    phase: MatchAckPhase.choiceForkLocked,
+                                    playerNumber: 1,
+                                    playerHandle: AuthService.instance
+                                            .currentProfile?.displayName ??
+                                        'STAGESTAR',
+                                    headline: '✅ CAREER CHOICE LOCKED',
+                                    subtitle:
+                                        'Branch locked: ${fork.leftOption.title.toUpperCase()}',
+                                    isEndingAck: true,
+                                  );
                                   Navigator.of(sheetCtx).pop();
                                   final target = await StoryStateManager
                                       .instance
@@ -592,6 +668,18 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
                                   if (actionCommitted) return;
                                   setSheetState(() => actionCommitted = true);
                                   HapticFeedback.heavyImpact();
+                                  UniversalStepAckBus.instance.emit(
+                                    mode: GameModeAckContext.storyMode,
+                                    phase: MatchAckPhase.choiceForkLocked,
+                                    playerNumber: 1,
+                                    playerHandle: AuthService.instance
+                                            .currentProfile?.displayName ??
+                                        'STAGESTAR',
+                                    headline: '✅ CAREER CHOICE LOCKED',
+                                    subtitle:
+                                        'Branch locked: ${fork.rightOption.title.toUpperCase()}',
+                                    isEndingAck: true,
+                                  );
                                   Navigator.of(sheetCtx).pop();
                                   final target = await StoryStateManager
                                       .instance

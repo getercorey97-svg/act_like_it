@@ -11,6 +11,7 @@ import 'couch_quick_play_flow.dart';
 import 'quick_play_catalog_15.dart';
 import 'story_economy_guard.dart';
 import 'story_state_manager.dart';
+import '../multiplayer/universal_step_ack_engine.dart';
 
 /// Play mode inside the unified Quick Play card: Solo Instant Roll or Couch Pass & Play (2-8).
 enum QuickPlayPlayMode {
@@ -374,6 +375,15 @@ class QuickPlayController {
     );
 
     if (!context.mounted) return false;
+    UniversalStepAckBus.instance.emit(
+      mode: GameModeAckContext.quickPlaySolo,
+      phase: MatchAckPhase.matchStart,
+      playerNumber: 1,
+      playerHandle: actorName,
+      headline: '⚡ QUICK PLAY · PLAYER 1 START',
+      subtitle: '"${scene.title}" (${scene.filmOrSeries})',
+      isEndingAck: false,
+    );
     final destination = LiveKitSoundstageScreen(
       lobbySession: session,
       localUserId: actorId,

@@ -33,6 +33,7 @@ import 'story/living_media_card.dart';
 import 'story/story_asset_registry.dart';
 import 'multiplayer/studio_lot_directory_sheet.dart';
 import 'multiplayer/studio_lot_presence_service.dart';
+import 'multiplayer/universal_step_ack_engine.dart';
 
 export 'ui/brand_logo.dart';
 export 'ui/living_25d_animation_engine.dart';
@@ -227,6 +228,7 @@ class _LivingMarqueeDashboardScreenState
       unawaited(SystemHealthService.instance.refreshHealthChecks());
     });
 
+    UniversalStepAckBus.instance.clearSession(preserveCurrentBanner: true);
     _refreshDashboardState();
   }
 
@@ -1144,14 +1146,24 @@ class _MultiplayerSoundstageHubScreenState
       activeScene: prompt,
       livekitRoomName: 'act_like_it_$roomCode',
     );
+    final String actorHandle =
+        AuthService.instance.currentProfile?.displayName ?? 'Studio Actor';
+    UniversalStepAckBus.instance.emit(
+      mode: GameModeAckContext.dailyCattleCall,
+      phase: MatchAckPhase.matchStart,
+      playerNumber: 1,
+      playerHandle: actorHandle,
+      headline: '🌍 DAILY CATTLE CALL · PLAYER 1 START',
+      subtitle: '"${challenge.scene.title}" (${challenge.dateKeyUtc})',
+      isEndingAck: false,
+    );
     await BespokeTransitionEngine.navigate<void>(
       context: context,
       type: BespokeTransitionType.soundstageApertureEntry,
       destination: LiveKitSoundstageScreen(
         lobbySession: directSession,
         localUserId: 'local-s26-actor',
-        localDisplayName:
-            AuthService.instance.currentProfile?.displayName ?? 'Studio Actor',
+        localDisplayName: actorHandle,
       ),
     );
   }

@@ -14,6 +14,7 @@ import '../ui/intro_cinematic.dart';
 import '../ui/living_25d_animation_engine.dart';
 import '../ui/soundstage_audio_controller.dart';
 import '../webrtc_manager.dart';
+import '../multiplayer/universal_step_ack_engine.dart';
 
 /// Immutable model representing an audition take in "The Cutting Room Floor"
 /// vertical social feed.
@@ -532,12 +533,23 @@ class _CuttingRoomFeedScreenState extends State<CuttingRoomFeedScreen>
     }
 
     if (!mounted) return;
+    final String raterHandle =
+        AuthService.instance.currentProfile?.displayName ?? 'CASTING DIRECTOR';
     // Fixture #16: Casting Director Duty (Rate 5 Reels -> +2 Free AI Tokens once per 24h)
     final ratedCount = _userStarRatings.length.clamp(0, 5);
     if (ratedCount >= 5 && !_castingDutyRewardClaimedToday) {
       _castingDutyRewardClaimedToday = true;
       await AuthService.instance.addAiTokens(2);
       if (!mounted) return;
+      UniversalStepAckBus.instance.emit(
+        mode: GameModeAckContext.cuttingRoomDuty,
+        phase: MatchAckPhase.matchComplete,
+        playerNumber: 1,
+        playerHandle: raterHandle,
+        headline: '🏆 CASTING DUTY COMPLETE (+2 AI TOKENS)!',
+        subtitle: '5/5 Audition Reels rated · Reward credited',
+        isEndingAck: true,
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: Color(0xFF0B0E17),
@@ -553,6 +565,16 @@ class _CuttingRoomFeedScreenState extends State<CuttingRoomFeedScreen>
       );
       return;
     }
+
+    UniversalStepAckBus.instance.emit(
+      mode: GameModeAckContext.cuttingRoomDuty,
+      phase: MatchAckPhase.castingReelRated,
+      playerNumber: 1,
+      playerHandle: raterHandle,
+      headline: '✅ REEL $ratedCount/5 RATED',
+      subtitle: 'Stamped $clampedStars ★ for ${take.actorHandle}',
+      isEndingAck: true,
+    );
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

@@ -28,6 +28,7 @@ import 'multiplayer/online_turn_sync_controller.dart';
 import 'multiplayer/backstage_dressing_room_lounge.dart';
 import 'multiplayer/studio_lot_directory_sheet.dart';
 import 'multiplayer/studio_lot_presence_service.dart';
+import 'multiplayer/universal_step_ack_engine.dart';
 
 export 'ui/lobby_models_and_realtime.dart';
 export 'ui/premiere_doors_marquee.dart';
@@ -1975,6 +1976,44 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
                               );
                             }
                           } else {
+                            final cfg = GameSettingsModal.latestConfig;
+                            final int actNum =
+                                syncedSession.roundNumber.clamp(1, 3).toInt();
+                            final GameModeAckContext ackMode = cfg
+                                    .threeActBlockbusterTournament
+                                ? GameModeAckContext.threeActTournament
+                                : (cfg.voiceOnlyRadioDrama
+                                    ? GameModeAckContext.voiceOnlyRadio
+                                    : (isDuet
+                                        ? GameModeAckContext.screenTestDuet
+                                        : (syncedSession.activeScene?.is18Plus ==
+                                                true
+                                            ? GameModeAckContext
+                                                .midnightSpeakeasy
+                                            : (syncedSession.players.length > 1
+                                                ? GameModeAckContext
+                                                    .couchPassAndPlay
+                                                : GameModeAckContext
+                                                    .sceneVault))));
+                            final String startHeadline =
+                                cfg.threeActBlockbusterTournament
+                                    ? '🎬 ACT $actNum TOURNAMENT — PLAYER 1 START'
+                                    : (cfg.voiceOnlyRadioDrama
+                                        ? '🎙️ RADIO DRAMA — PLAYER 1 START'
+                                        : (isDuet
+                                            ? '🎬 SCREEN TEST DUET — PLAYER 1 START'
+                                            : '🎬 MATCH START — PLAYER 1 START'));
+                            UniversalStepAckBus.instance.emit(
+                              mode: ackMode,
+                              phase: MatchAckPhase.matchStart,
+                              playerNumber: 1,
+                              playerHandle: firstActor?.displayName ??
+                                  _lobbyManager.localDisplayName,
+                              headline: startHeadline,
+                              subtitle:
+                                  '${(firstActor?.displayName ?? _lobbyManager.localDisplayName).toUpperCase()} stepping onto Soundstage',
+                              isEndingAck: false,
+                            );
                             await Navigator.of(context).push(
                               StageSharedTransitionRoute(
                                 page: LiveKitSoundstageScreen(

@@ -43,25 +43,58 @@ class CastTurnStepperRail extends StatelessWidget {
     return const Color(0xFF94A3B8);
   }
 
-  String _stepPillText(OnlineCastMember member, bool isActive) {
+  String _stepPillText(
+    OnlineCastMember member,
+    bool isActive,
+    int playerNumber,
+  ) {
+    final String tag = 'P$playerNumber';
     if (member.hasFinishedTurn) {
       if (member.roundScore != null && member.roundScore! > 0) {
-        return 'DONE · ${member.roundScore!.toStringAsFixed(1)}';
+        return '$tag DONE · ${member.roundScore!.toStringAsFixed(1)}';
       }
-      return 'DONE';
+      return '$tag DONE';
     }
     if (isActive) {
       final step = controller.activeStageStep;
       final secs = controller.stageTimerSecondsLeft;
+      String activeLabel;
+      switch (step) {
+        case OnlineActorStep.stageCall5s:
+          activeLabel = 'STARTING';
+          break;
+        case OnlineActorStep.preRoll:
+          activeLabel = 'PRE-ROLL';
+          break;
+        case OnlineActorStep.performingLive:
+          activeLabel = 'ACTING';
+          break;
+        case OnlineActorStep.curveballActive:
+          activeLabel = 'CURVEBALL';
+          break;
+        case OnlineActorStep.aiJudging:
+        case OnlineActorStep.peerVoting:
+          activeLabel = 'JUDGING';
+          break;
+        case OnlineActorStep.verdictReveal:
+          activeLabel = 'SCORECARD';
+          break;
+        default:
+          activeLabel = step.shortLabel;
+          break;
+      }
       if ((step == OnlineActorStep.performingLive ||
               step == OnlineActorStep.preRoll ||
               step == OnlineActorStep.stageCall5s) &&
           secs > 0) {
-        return '${step.shortLabel} · ${secs}s';
+        return '$tag · $activeLabel · ${secs}s';
       }
-      return step.shortLabel;
+      return '$tag · $activeLabel';
     }
-    return member.step.shortLabel;
+    if (member.step == OnlineActorStep.onDeck) {
+      return '$tag · ON DECK';
+    }
+    return '$tag · ${member.step.shortLabel}';
   }
 
   @override
@@ -361,7 +394,11 @@ class CastTurnStepperRail extends StatelessWidget {
                                               const SizedBox(width: 3),
                                             ],
                                             Text(
-                                              _stepPillText(member, isActive),
+                                              _stepPillText(
+                                                member,
+                                                isActive,
+                                                index + 1,
+                                              ),
                                               style: TextStyle(
                                                 fontFamily: 'monospace',
                                                 fontSize: 9,

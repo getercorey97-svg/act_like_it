@@ -806,6 +806,127 @@ test('Soundstage Speech Recognition, Untimed Script Prep Gate, Podcast MP3 Co-St
   assert.ok(judgingDart.includes('clamp(8.0, 28.0)'));
 });
 
+test('Universal Step-by-Step Match Acknowledgment & Live Turn Status System across all 11+ game modes', () => {
+  const ackEngine = fs.readFileSync('lib/multiplayer/universal_step_ack_engine.dart', 'utf8');
+  const ackOverlay = fs.readFileSync('lib/multiplayer/step_acknowledgment_overlay.dart', 'utf8');
+  const mainDart = fs.readFileSync('lib/main.dart', 'utf8');
+  const turnSyncDart = fs.readFileSync('lib/multiplayer/online_turn_sync_controller.dart', 'utf8');
+  const backstageDart = fs.readFileSync('lib/multiplayer/backstage_dressing_room_lounge.dart', 'utf8');
+  const stepperRailDart = fs.readFileSync('lib/multiplayer/cast_turn_stepper_rail.dart', 'utf8');
+  const webrtcDart = fs.readFileSync('lib/webrtc_manager.dart', 'utf8');
+  const judgingDart = fs.readFileSync('lib/judging_engine.dart', 'utf8');
+  const finalizationDart = fs.readFileSync('lib/ui/match_finalization_screen.dart', 'utf8');
+  const quickPlayCtrlDart = fs.readFileSync('lib/story/quick_play_controller.dart', 'utf8');
+  const couchFlowDart = fs.readFileSync('lib/story/couch_quick_play_flow.dart', 'utf8');
+  const storyCutsceneDart = fs.readFileSync('lib/story/story_cutscene_screen.dart', 'utf8');
+  const storyFinaleDart = fs.readFileSync('lib/story/story_finale_reward_screen.dart', 'utf8');
+  const lobbyDart = fs.readFileSync('lib/lobby.dart', 'utf8');
+  const dashboardDart = fs.readFileSync('lib/dashboard_marquee.dart', 'utf8');
+  const speakeasyDart = fs.readFileSync('lib/late_night_vault.dart', 'utf8');
+  const sceneVaultDart = fs.readFileSync('lib/ui/scene_vault_screen.dart', 'utf8');
+  const cuttingRoomDart = fs.readFileSync('lib/social/cutting_room_feed.dart', 'utf8');
+
+  // 1. Core engine types & all 13 GameModeAckContext + 18 MatchAckPhase values
+  for (const ctx of [
+    'onlineMultiplayer',
+    'couchPassAndPlay',
+    'quickPlaySolo',
+    'storyMode',
+    'screenTestDuet',
+    'threeActTournament',
+    'stoneFacedMethod',
+    'voiceOnlyRadio',
+    'midnightSpeakeasy',
+    'lifeIsImprovDare',
+    'sceneVault',
+    'dailyCattleCall',
+    'cuttingRoomDuty',
+  ]) {
+    assert.ok(ackEngine.includes(ctx), `Missing GameModeAckContext.${ctx}`);
+  }
+  for (const phase of [
+    'matchStart',
+    'scriptLocked',
+    'cutsceneDone',
+    'preRollDone',
+    'actingStart',
+    'duetBeatHandOff',
+    'curveballDone',
+    'stoneFacedDone',
+    'actingDone',
+    'judgingDone',
+    'peerVotingDone',
+    'playerTurnDone',
+    'nextPlayerStart',
+    'allPlayersDone',
+    'actComplete',
+    'choiceForkLocked',
+    'castingReelRated',
+    'matchComplete',
+  ]) {
+    assert.ok(ackEngine.includes(phase), `Missing MatchAckPhase.${phase}`);
+  }
+  assert.ok(ackEngine.includes('class UniversalStepAckBus'));
+  assert.ok(ackEngine.includes('class LiveTurnObserverState'));
+  assert.ok(ackEngine.includes('toJson()'));
+  assert.ok(ackEngine.includes('factory MatchStepAckEvent.fromJson'));
+  assert.ok(ackEngine.includes('receiveRemoteAck'));
+  assert.ok(ackEngine.includes('isActivelyRecordingLiveTake'));
+
+  // 2. Overlay safety: IgnorePointer, recording-safe SFX guard, zero .withOpacity, zero 2.5D text
+  assert.ok(ackOverlay.includes('class StepAcknowledgmentSlateOverlay'));
+  assert.ok(ackOverlay.includes('class LivePlayerStatusStrip'));
+  assert.ok(ackOverlay.includes('class DuetTurnBeacon'));
+  assert.ok(ackOverlay.includes('IgnorePointer(\n      ignoring: true'));
+  assert.ok(ackOverlay.includes('UniversalStepAckBus.instance.isActivelyRecordingLiveTake'));
+  assert.ok(ackOverlay.includes('YOUR TURN: ✅ PLAYER'));
+  assert.equal(ackOverlay.includes('.withOpacity('), false);
+  assert.equal(ackOverlay.toLowerCase().includes('2.5d'), false);
+  assert.equal(ackEngine.toLowerCase().includes('2.5d'), false);
+
+  // 3. Global root mount + Online Realtime Broadcast sync + Backstage & Stepper Rail
+  assert.ok(mainDart.includes('const StepAcknowledgmentSlateOverlay()'));
+  assert.ok(turnSyncDart.includes("event: 'step_ack_event'"));
+  assert.ok(turnSyncDart.includes('UniversalStepAckBus.instance.receiveRemoteAck'));
+  assert.ok(turnSyncDart.includes('UniversalStepAckBus.instance.onlineBroadcastHook'));
+  assert.ok(turnSyncDart.includes('MatchAckPhase.playerTurnDone'));
+  assert.ok(turnSyncDart.includes('MatchAckPhase.allPlayersDone'));
+  assert.ok(backstageDart.includes('const LivePlayerStatusStrip('));
+  assert.ok(stepperRailDart.includes('final String tag = \'P$playerNumber\';'));
+  assert.ok(stepperRailDart.includes('ON DECK'));
+
+  // 4. Soundstage & Judging & Finalization (recording guard, Duet beacon, Stone-Faced, Radio, Peer Vote)
+  assert.ok(webrtcDart.includes('UniversalStepAckBus.instance.setActivelyRecordingLiveTake(true)'));
+  assert.ok(webrtcDart.includes('UniversalStepAckBus.instance.setActivelyRecordingLiveTake(false)'));
+  assert.ok(webrtcDart.includes('DuetTurnBeacon('));
+  assert.ok(webrtcDart.includes('MatchAckPhase.stoneFacedDone'));
+  assert.ok(webrtcDart.includes('MatchAckPhase.duetBeatHandOff'));
+  assert.ok(webrtcDart.includes('MatchAckPhase.actingDone'));
+  assert.ok(judgingDart.includes('MatchAckPhase.judgingDone'));
+  assert.ok(judgingDart.includes('MatchAckPhase.peerVotingDone'));
+  assert.ok(judgingDart.includes('MatchAckPhase.actComplete'));
+  assert.ok(judgingDart.includes('const LivePlayerStatusStrip('));
+  assert.ok(finalizationDart.includes('MatchAckPhase.matchComplete'));
+
+  // 5. All remaining game modes wired
+  assert.ok(quickPlayCtrlDart.includes('GameModeAckContext.quickPlaySolo'));
+  assert.ok(couchFlowDart.includes('GameModeAckContext.couchPassAndPlay'));
+  assert.ok(couchFlowDart.includes('const LivePlayerStatusStrip('));
+  assert.ok(storyCutsceneDart.includes('MatchAckPhase.cutsceneDone'));
+  assert.ok(storyCutsceneDart.includes('MatchAckPhase.choiceForkLocked'));
+  assert.ok(storyCutsceneDart.includes('res.nextEpisodeId'));
+  assert.ok(storyFinaleDart.includes('SEASON 1 COMPLETE — 24K STUDIO DEAL UNLOCKED!'));
+  assert.ok(lobbyDart.includes('GameModeAckContext.threeActTournament'));
+  assert.ok(dashboardDart.includes('UniversalStepAckBus.instance.clearSession'));
+  assert.ok(dashboardDart.includes('GameModeAckContext.dailyCattleCall'));
+  assert.ok(speakeasyDart.includes('GameModeAckContext.midnightSpeakeasy'));
+  assert.ok(speakeasyDart.includes('GameModeAckContext.lifeIsImprovDare'));
+  assert.ok(sceneVaultDart.includes('GameModeAckContext.sceneVault'));
+  assert.ok(cuttingRoomDart.includes('MatchAckPhase.castingReelRated'));
+  assert.ok(cuttingRoomDart.includes('GameModeAckContext.cuttingRoomDuty'));
+});
+
+
 
 
 

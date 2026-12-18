@@ -33,6 +33,8 @@ import 'ui/tutorial_overlay.dart';
 import 'auth/auth_service.dart';
 import 'services/ai_failover_router.dart';
 import 'story/living_media_card.dart';
+import 'multiplayer/universal_step_ack_engine.dart';
+import 'multiplayer/step_acknowledgment_overlay.dart';
 import 'multiplayer/online_turn_sync_controller.dart';
 import 'multiplayer/backstage_dressing_room_lounge.dart';
 import 'story/quick_play_catalog_15.dart';
@@ -2331,6 +2333,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   bool _hasAdvancedFromJudging = false;
   bool _showVerdictEnvelopeStinger = true;
   bool _onlineVerdictPublished = false;
+  bool _judgingDoneAckEmitted = false;
   int _onlineWrapCountdownSec = 4;
   Timer? _onlineWrapHandoffTimer;
 
@@ -2700,8 +2703,102 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     }
   }
 
+  GameModeAckContext _resolveJudgingAckMode() {
+    final cfg = GameSettingsModal.latestConfig;
+    if (widget.storyEpisodeId != null) {
+      return GameModeAckContext.storyMode;
+    }
+    if (cfg.lifeIsImprovMode || _scene.id.startsWith('life_improv_')) {
+      return GameModeAckContext.lifeIsImprovDare;
+    }
+    if (widget.isVoiceOnlyRadioDrama || cfg.voiceOnlyRadioDrama) {
+      return GameModeAckContext.voiceOnlyRadio;
+    }
+    if (cfg.threeActBlockbusterTournament) {
+      return GameModeAckContext.threeActTournament;
+    }
+    if (widget.lobbySession.id.startsWith('cattle_call_')) {
+      return GameModeAckContext.dailyCattleCall;
+    }
+    if (widget.lobbySession.id.startsWith('couch_qp_') ||
+        widget.lobbySession.roomCode.startsWith('COUCH')) {
+      return GameModeAckContext.couchPassAndPlay;
+    }
+    if (widget.isQuickPlayMode) {
+      return GameModeAckContext.quickPlaySolo;
+    }
+    if (_scene.is18Plus) {
+      return GameModeAckContext.midnightSpeakeasy;
+    }
+    if (cfg.screenTestDuetMode) {
+      return GameModeAckContext.screenTestDuet;
+    }
+    if (widget.turnSyncController != null) {
+      return GameModeAckContext.onlineMultiplayer;
+    }
+    return GameModeAckContext.sceneVault;
+  }
+
+  int get _judgingPlayerNumber {
+    if (widget.turnSyncController != null) {
+      return widget.turnSyncController!.activeTurnIndex + 1;
+    }
+    final int idx =
+        widget.currentPlayerIndex ?? widget.lobbySession.currentPlayerIndex;
+    return math.max(1, idx + 1);
+  }
+
   void _onEngineUpdated() {
     if (!mounted) return;
+    if (!_engine.isEvaluatingAi && !_judgingDoneAckEmitted) {
+      _judgingDoneAckEmitted = true;
+      final GameModeAckContext mode = _resolveJudgingAckMode();
+      final int pNum = _judgingPlayerNumber;
+      final double lockedScore = _engine.compositeTriModalScore;
+      UniversalStepAckBus.instance.emit(
+        mode: mode,
+        phase: MatchAckPhase.judgingDone,
+        playerNumber: pNum,
+        playerHandle: widget.performerDisplayName,
+        headline: '✅ JUDGING DONE · SCORE LOCKED',
+        subtitle:
+            'PLAYER $pNum (${UniversalStepAckBus.formatHandle(widget.performerDisplayName, fallbackPlayerNumber: pNum)}) · ${lockedScore.toStringAsFixed(1)}/100',
+        isEndingAck: true,
+        score: lockedScore,
+        broadcastToOnlineRoom: widget.turnSyncController != null,
+      );
+      if (widget.turnSyncController == null) {
+        final int total = widget.totalLocalPlayers ??
+            math.max(
+              1,
+              math.max(
+                widget.lobbySession.totalLocalPlayers,
+                widget.lobbySession.players.length,
+              ),
+            );
+        UniversalStepAckBus.instance.updateObserverState(
+          LiveTurnObserverState(
+            isActive: true,
+            mode: mode,
+            activePlayerNumber: pNum,
+            activePlayerHandle: UniversalStepAckBus.formatHandle(
+              widget.performerDisplayName,
+              fallbackPlayerNumber: pNum,
+            ),
+            activeActionLabel: 'DONE',
+            secondsRemaining: null,
+            completedPlayersCount: pNum.clamp(1, total).toInt(),
+            totalPlayersCount: total,
+            localViewerPlayerNumber: pNum,
+            localViewerHasFinished: true,
+            actOrRoundLabel: GameSettingsModal
+                    .latestConfig.threeActBlockbusterTournament
+                ? 'ACT ${widget.lobbySession.roundNumber.clamp(1, 3).toInt()}'
+                : 'ROUND ${widget.lobbySession.roundNumber}',
+          ),
+        );
+      }
+    }
     if (widget.turnSyncController != null &&
         !_engine.isEvaluatingAi &&
         !_onlineVerdictPublished) {
@@ -3708,6 +3805,20 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           voteScore: _peerSliderValue,
                         );
                         _broadcastPeerVoteToRoom(_peerSliderValue);
+                        UniversalStepAckBus.instance.emit(
+                          mode: _resolveJudgingAckMode(),
+                          phase: MatchAckPhase.peerVotingDone,
+                          playerNumber: _judgingPlayerNumber,
+                          playerHandle: widget.performerDisplayName,
+                          headline:
+                              '✅ PEER VOTING DONE · ${_peerSliderValue.round()}/100',
+                          subtitle:
+                              'Cast peer score locked for PLAYER $_judgingPlayerNumber',
+                          isEndingAck: true,
+                          score: _peerSliderValue,
+                          broadcastToOnlineRoom:
+                              widget.turnSyncController != null,
+                        );
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
@@ -4179,6 +4290,17 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           HapticFeedback.heavyImpact();
                           _verdictStingPlayer?.stop();
                           _engine.loopController?.pause();
+                          UniversalStepAckBus.instance.emit(
+                            mode: GameModeAckContext.quickPlaySolo,
+                            phase: MatchAckPhase.matchComplete,
+                            playerNumber: 1,
+                            playerHandle: widget.performerDisplayName,
+                            headline: '🏆 QUICK PLAY COMPLETE — NEXT SCENE!',
+                            subtitle:
+                                'Locked ${_engine.compositeTriModalScore.toStringAsFixed(1)}/100 · Loading fresh script',
+                            isEndingAck: true,
+                            score: _engine.compositeTriModalScore,
+                          );
                           final launched =
                               await QuickPlayController.launchInstantQuickPlay(
                             context: context,
@@ -4223,6 +4345,17 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           HapticFeedback.mediumImpact();
                           _verdictStingPlayer?.stop();
                           _engine.loopController?.pause();
+                          UniversalStepAckBus.instance.emit(
+                            mode: GameModeAckContext.quickPlaySolo,
+                            phase: MatchAckPhase.matchComplete,
+                            playerNumber: 1,
+                            playerHandle: widget.performerDisplayName,
+                            headline: '🏆 QUICK PLAY COMPLETE — THAT\'S A WRAP!',
+                            subtitle:
+                                'Score locked (${_engine.compositeTriModalScore.toStringAsFixed(1)}/100)',
+                            isEndingAck: true,
+                            score: _engine.compositeTriModalScore,
+                          );
                           Navigator.of(context).popUntil((r) => r.isFirst);
                         },
                         icon: const Icon(Icons.home_rounded, size: 18),
@@ -4363,7 +4496,42 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                       );
                     } catch (_) {}
 
+                    final GameModeAckContext ackMode = _resolveJudgingAckMode();
+                    final int wrappedPlayerNum = effectivePlayerIndex + 1;
                     if (hasRemainingLocalPlayers) {
+                      UniversalStepAckBus.instance.emit(
+                        mode: ackMode,
+                        phase: MatchAckPhase.playerTurnDone,
+                        playerNumber: wrappedPlayerNum,
+                        playerHandle: widget.performerDisplayName,
+                        headline:
+                            '✅ PLAYER $wrappedPlayerNum DONE! PASS TO PLAYER ${nextPlayerIndex + 1}',
+                        subtitle:
+                            'Next up: ${nextPlayerName.toUpperCase()} · $wrappedPlayerNum/$effectiveTotalPlayers done',
+                        isEndingAck: true,
+                        score: _engine.compositeTriModalScore,
+                      );
+                      UniversalStepAckBus.instance.updateObserverState(
+                        LiveTurnObserverState(
+                          isActive: true,
+                          mode: ackMode,
+                          activePlayerNumber: nextPlayerIndex + 1,
+                          activePlayerHandle: UniversalStepAckBus.formatHandle(
+                            nextPlayerName,
+                            fallbackPlayerNumber: nextPlayerIndex + 1,
+                          ),
+                          activeActionLabel: 'STARTING',
+                          secondsRemaining: null,
+                          completedPlayersCount: wrappedPlayerNum,
+                          totalPlayersCount: effectiveTotalPlayers,
+                          localViewerPlayerNumber: wrappedPlayerNum,
+                          localViewerHasFinished: true,
+                          actOrRoundLabel: GameSettingsModal
+                                  .latestConfig.threeActBlockbusterTournament
+                              ? 'ACT ${widget.lobbySession.roundNumber.clamp(1, 3).toInt()}'
+                              : 'ROUND ${widget.lobbySession.roundNumber}',
+                        ),
+                      );
                       Navigator.of(context).pushReplacement(
                         MaterialPageRoute(
                           builder: (_) => MatchHoldingRoomScreen(
@@ -4381,6 +4549,34 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                         ),
                       );
                       return;
+                    }
+
+                    UniversalStepAckBus.instance.emit(
+                      mode: ackMode,
+                      phase: MatchAckPhase.allPlayersDone,
+                      playerNumber: effectiveTotalPlayers,
+                      playerHandle: widget.performerDisplayName,
+                      headline:
+                          '✅ ALL PLAYERS DONE ($effectiveTotalPlayers/$effectiveTotalPlayers)',
+                      subtitle: 'Final scores locked — rolling Awards Ceremony',
+                      isEndingAck: true,
+                      score: _engine.compositeTriModalScore,
+                    );
+                    if (GameSettingsModal
+                        .latestConfig.threeActBlockbusterTournament) {
+                      final int actNum =
+                          widget.lobbySession.roundNumber.clamp(1, 3).toInt();
+                      UniversalStepAckBus.instance.emit(
+                        mode: GameModeAckContext.threeActTournament,
+                        phase: MatchAckPhase.actComplete,
+                        playerNumber: effectiveTotalPlayers,
+                        playerHandle: widget.performerDisplayName,
+                        headline: '✅ ACT $actNum COMPLETE!',
+                        subtitle:
+                            '3-Act Blockbuster Tournament standings updated',
+                        isEndingAck: true,
+                        score: _engine.compositeTriModalScore,
+                      );
                     }
 
                     Navigator.of(context).pushReplacement(
@@ -5401,6 +5597,10 @@ class MatchHoldingRoomScreen extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const LivePlayerStatusStrip(
+                  margin: EdgeInsets.only(bottom: 14),
+                  compact: true,
+                ),
                 Center(
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -5498,6 +5698,18 @@ class MatchHoldingRoomScreen extends StatelessWidget {
                 GestureDetector(
                   onTap: () {
                     HapticFeedback.heavyImpact();
+                    UniversalStepAckBus.instance.emit(
+                      mode: _isPassAndPlayOrAiNext
+                          ? GameModeAckContext.couchPassAndPlay
+                          : GameModeAckContext.onlineMultiplayer,
+                      phase: MatchAckPhase.nextPlayerStart,
+                      playerNumber: nextPlayerIndex + 1,
+                      playerHandle: nextPlayerName,
+                      headline: '🎬 PLAYER ${nextPlayerIndex + 1} START',
+                      subtitle:
+                          '${nextPlayerName.toUpperCase()} — YOUR TURN ON STAGE!',
+                      isEndingAck: false,
+                    );
                     Navigator.of(context).pushReplacement(
                       MaterialPageRoute(
                         builder: (_) => LiveKitSoundstageScreen(

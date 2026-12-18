@@ -12,6 +12,7 @@ import 'story_asset_registry.dart';
 import 'story_catalog_35.dart';
 import 'story_models.dart';
 import 'story_state_manager.dart';
+import '../multiplayer/universal_step_ack_engine.dart';
 
 class _VaultRewardOption {
   final String packKey;
@@ -114,6 +115,17 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
               'era_scifi_villain_vault';
     }
     _syncFinaleAudio();
+    UniversalStepAckBus.instance.emit(
+      mode: GameModeAckContext.storyMode,
+      phase: MatchAckPhase.matchComplete,
+      playerNumber: 1,
+      playerHandle:
+          AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR',
+      headline: '🏆 SEASON 1 COMPLETE — 24K STUDIO DEAL UNLOCKED!',
+      subtitle: 'Finale score ${widget.finaleScore.toStringAsFixed(1)}/100',
+      isEndingAck: true,
+      score: widget.finaleScore,
+    );
   }
 
   String _formatBoxOffice(int dollars) {

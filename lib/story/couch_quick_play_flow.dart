@@ -14,6 +14,8 @@ import '../webrtc_manager.dart';
 import 'living_media_card.dart';
 import 'quick_play_catalog_15.dart';
 import 'quick_play_controller.dart';
+import '../multiplayer/universal_step_ack_engine.dart';
+import '../multiplayer/step_acknowledgment_overlay.dart';
 
 /// Represents a local actor seated in a Couch Pass & Play Quick Play session (2-8 players).
 class CouchActorEntry {
@@ -805,6 +807,37 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
     _actors = List<CouchActorEntry>.from(widget.config.actors);
     unawaited(_enableWakelock());
     SoundstageAudioController.instance.enterZone(SoundstageZone.lobbyHype);
+    if (_actors.isNotEmpty) {
+      final first = _actors.first;
+      UniversalStepAckBus.instance.emit(
+        mode: GameModeAckContext.couchPassAndPlay,
+        phase: MatchAckPhase.matchStart,
+        playerNumber: 1,
+        playerHandle: first.displayName,
+        headline: '🛋️ COUCH MATCH START — PLAYER 1 START',
+        subtitle:
+            'Pass phone to ${first.displayName.toUpperCase()} · Round 1 of ${widget.config.totalRounds}',
+        isEndingAck: false,
+      );
+      UniversalStepAckBus.instance.updateObserverState(
+        LiveTurnObserverState(
+          isActive: true,
+          mode: GameModeAckContext.couchPassAndPlay,
+          activePlayerNumber: 1,
+          activePlayerHandle: UniversalStepAckBus.formatHandle(
+            first.displayName,
+            fallbackPlayerNumber: 1,
+          ),
+          activeActionLabel: 'STARTING',
+          secondsRemaining: null,
+          completedPlayersCount: 0,
+          totalPlayersCount: _actors.length,
+          localViewerPlayerNumber: 1,
+          localViewerHasFinished: false,
+          actOrRoundLabel: 'ROUND 1/${widget.config.totalRounds}',
+        ),
+      );
+    }
   }
 
   Future<void> _enableWakelock() async {
@@ -883,6 +916,17 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
       );
 
       if (!mounted) return;
+      final int activePlayerNum = _currentPlayerIdx + 1;
+      UniversalStepAckBus.instance.emit(
+        mode: GameModeAckContext.couchPassAndPlay,
+        phase: MatchAckPhase.nextPlayerStart,
+        playerNumber: activePlayerNum,
+        playerHandle: activeActor.displayName,
+        headline: '🎬 PLAYER $activePlayerNum START',
+        subtitle:
+            '${activeActor.displayName.toUpperCase()} · "${scene.title}" (Round $_currentRound/${widget.config.totalRounds})',
+        isEndingAck: false,
+      );
       final double? returnedScore =
           await BespokeTransitionEngine.navigate<double?>(
         context: context,
@@ -901,6 +945,7 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
         final safeScore = returnedScore.isFinite
             ? returnedScore.clamp(0.0, 100.0).toDouble()
             : 0.0;
+        final int wrappedPlayerNum = _currentPlayerIdx + 1;
         bool advancedToNextActor = false;
         setState(() {
           _actors[_currentPlayerIdx] =
@@ -924,10 +969,81 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
           }
         });
 
+        UniversalStepAckBus.instance.emit(
+          mode: GameModeAckContext.couchPassAndPlay,
+          phase: MatchAckPhase.playerTurnDone,
+          playerNumber: wrappedPlayerNum,
+          playerHandle: activeActor.displayName,
+          headline: _isMatchFinished
+              ? '✅ PLAYER $wrappedPlayerNum DONE!'
+              : '✅ PLAYER $wrappedPlayerNum DONE! PASS TO PLAYER ${_currentPlayerIdx + 1}',
+          subtitle:
+              '${activeActor.displayName.toUpperCase()} locked ${safeScore.toStringAsFixed(1)}/100',
+          isEndingAck: true,
+          score: safeScore,
+        );
+
         if (_isMatchFinished) {
+          UniversalStepAckBus.instance.emit(
+            mode: GameModeAckContext.couchPassAndPlay,
+            phase: MatchAckPhase.allPlayersDone,
+            playerNumber: _actors.length,
+            playerHandle: activeActor.displayName,
+            headline:
+                '✅ ALL PLAYERS DONE (${_actors.length}/${_actors.length})',
+            subtitle: 'All Couch Pass & Play rounds tallied!',
+            isEndingAck: true,
+          );
+          UniversalStepAckBus.instance.emit(
+            mode: GameModeAckContext.couchPassAndPlay,
+            phase: MatchAckPhase.matchComplete,
+            playerNumber: _actors.length,
+            playerHandle: activeActor.displayName,
+            headline: '🏆 COUCH SHOWDOWN COMPLETE — THAT\'S A WRAP!',
+            subtitle: 'Opening Premiere Winner Podium',
+            isEndingAck: true,
+          );
+          UniversalStepAckBus.instance.updateObserverState(
+            LiveTurnObserverState(
+              isActive: true,
+              mode: GameModeAckContext.couchPassAndPlay,
+              activePlayerNumber: _actors.length,
+              activePlayerHandle: UniversalStepAckBus.formatHandle(
+                activeActor.displayName,
+                fallbackPlayerNumber: _actors.length,
+              ),
+              activeActionLabel: 'ALL DONE',
+              secondsRemaining: null,
+              completedPlayersCount: _actors.length,
+              totalPlayersCount: _actors.length,
+              localViewerPlayerNumber: wrappedPlayerNum,
+              localViewerHasFinished: true,
+              actOrRoundLabel: 'FINAL PODIUM',
+            ),
+          );
           HapticFeedback.heavyImpact();
           unawaited(SoundstageAudioController.instance.playPremiereStinger());
         } else {
+          final nextUp = _actors[_currentPlayerIdx];
+          UniversalStepAckBus.instance.updateObserverState(
+            LiveTurnObserverState(
+              isActive: true,
+              mode: GameModeAckContext.couchPassAndPlay,
+              activePlayerNumber: _currentPlayerIdx + 1,
+              activePlayerHandle: UniversalStepAckBus.formatHandle(
+                nextUp.displayName,
+                fallbackPlayerNumber: _currentPlayerIdx + 1,
+              ),
+              activeActionLabel: 'STARTING',
+              secondsRemaining: null,
+              completedPlayersCount: _currentPlayerIdx,
+              totalPlayersCount: _actors.length,
+              localViewerPlayerNumber: wrappedPlayerNum,
+              localViewerHasFinished: true,
+              actOrRoundLabel:
+                  'ROUND $_currentRound/${widget.config.totalRounds}',
+            ),
+          );
           if (advancedToNextActor) {
             unawaited(
               SoundstageAudioController.instance.playTransitionBrassHit(),
@@ -1052,6 +1168,10 @@ class _CouchPassPlayMatchRunnerState extends State<CouchPassPlayMatchRunner> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const LivePlayerStatusStrip(
+            margin: EdgeInsets.only(bottom: 12),
+            compact: true,
+          ),
           if (_lastCompletedBanner != null) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

@@ -35,6 +35,8 @@ import 'multiplayer/online_turn_sync_controller.dart';
 import 'multiplayer/cast_turn_stepper_rail.dart';
 import 'multiplayer/backstage_dressing_room_lounge.dart';
 import 'multiplayer/studio_lot_presence_service.dart';
+import 'multiplayer/universal_step_ack_engine.dart';
+import 'multiplayer/step_acknowledgment_overlay.dart';
 
 enum SfuParticipantRole {
   activePerformer,
@@ -1559,10 +1561,113 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _enterScriptPrepPhase();
   }
 
+  GameModeAckContext _resolveAckMode() {
+    final cfg = GameSettingsModal.latestConfig;
+    final scene = widget.lobbySession.activeScene;
+    if (widget.storyEpisodeId != null) {
+      return _duetModeEnabled
+          ? GameModeAckContext.screenTestDuet
+          : GameModeAckContext.storyMode;
+    }
+    if (cfg.lifeIsImprovMode ||
+        (scene?.id.startsWith('life_improv_') ?? false)) {
+      return GameModeAckContext.lifeIsImprovDare;
+    }
+    if (cfg.voiceOnlyRadioDrama) {
+      return GameModeAckContext.voiceOnlyRadio;
+    }
+    if (cfg.threeActBlockbusterTournament) {
+      return GameModeAckContext.threeActTournament;
+    }
+    if (widget.lobbySession.id.startsWith('cattle_call_')) {
+      return GameModeAckContext.dailyCattleCall;
+    }
+    if (widget.lobbySession.id.startsWith('couch_qp_') ||
+        widget.lobbySession.roomCode.startsWith('COUCH')) {
+      return GameModeAckContext.couchPassAndPlay;
+    }
+    if (widget.isQuickPlayMode) {
+      return GameModeAckContext.quickPlaySolo;
+    }
+    if (scene?.is18Plus == true) {
+      return GameModeAckContext.midnightSpeakeasy;
+    }
+    if (_duetModeEnabled || cfg.screenTestDuetMode) {
+      return GameModeAckContext.screenTestDuet;
+    }
+    if (widget.turnSyncController != null) {
+      return GameModeAckContext.onlineMultiplayer;
+    }
+    if (widget.lobbySession.players.length > 1) {
+      return GameModeAckContext.couchPassAndPlay;
+    }
+    return GameModeAckContext.sceneVault;
+  }
+
+  int get _currentAckPlayerNumber {
+    if (widget.turnSyncController != null) {
+      return widget.turnSyncController!.activeTurnIndex + 1;
+    }
+    return math.max(1, widget.lobbySession.currentPlayerIndex + 1);
+  }
+
+  int get _totalAckPlayersCount {
+    if (widget.turnSyncController != null &&
+        widget.turnSyncController!.castOrder.isNotEmpty) {
+      return widget.turnSyncController!.castOrder.length;
+    }
+    return math.max(1, widget.lobbySession.players.length);
+  }
+
+  String? _resolveActOrRoundLabel() {
+    if (widget.storyEpisodeId != null) {
+      final StoryEpisode? ep = StoryCatalog.byId(widget.storyEpisodeId!);
+      if (ep != null) {
+        return 'EP ${ep.episodeNumber} · ACT ${ep.actNumber}';
+      }
+    }
+    if (GameSettingsModal.latestConfig.threeActBlockbusterTournament) {
+      final int act =
+          widget.lobbySession.roundNumber.clamp(1, 3).toInt();
+      return act == 1
+          ? 'ACT I · SOLO'
+          : (act == 2 ? 'ACT II · DUETS' : 'ACT III · FINALE');
+    }
+    return 'ROUND ${widget.lobbySession.roundNumber}';
+  }
+
+  void _syncLocalObserverState(String actionLabel, {int? secondsRemaining}) {
+    if (widget.turnSyncController != null) {
+      return;
+    }
+    final int playerNum = _currentAckPlayerNumber;
+    final int total = _totalAckPlayersCount;
+    final int completed = math.max(0, playerNum - 1).clamp(0, total).toInt();
+    UniversalStepAckBus.instance.updateObserverState(
+      LiveTurnObserverState(
+        isActive: true,
+        mode: _resolveAckMode(),
+        activePlayerNumber: playerNum,
+        activePlayerHandle: UniversalStepAckBus.formatHandle(
+          _currentPerformerDisplayName,
+          fallbackPlayerNumber: playerNum,
+        ),
+        activeActionLabel: actionLabel,
+        secondsRemaining: secondsRemaining,
+        completedPlayersCount: completed,
+        totalPlayersCount: total,
+        localViewerPlayerNumber: playerNum,
+        localViewerHasFinished: false,
+        actOrRoundLabel: _resolveActOrRoundLabel(),
+      ),
+    );
+  }
+
   /// Enters the untimed Script Prep & Rehearsal Gate (camera recording OFF,
   /// countdown PAUSED). Unlimited time in Single-Player Story Mode, Quick Play,
   /// and Couch Pass & Play; optional 60s host-safe cap only in online rooms.
   void _enterScriptPrepPhase() {
+    UniversalStepAckBus.instance.setActivelyRecordingLiveTake(false);
     _preRollTimer?.cancel();
     _preRollTimer = null;
     _rulesBriefingTimer?.cancel();
@@ -1571,6 +1676,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _onlinePrepCapTimer = null;
     unawaited(_voiceAligner.stopListening());
     unawaited(_dialogueDirector.stopAll());
+    _syncLocalObserverState('PRE-ROLL');
 
     final scene = widget.lobbySession.activeScene;
     _teleprompterWordKeys.clear();
@@ -1865,7 +1971,35 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       _actorFinishedLinesHoldActive = false;
       _postSpeechSilenceMs = 0;
     });
+    final GameModeAckContext ackMode = _resolveAckMode();
+    final int pNum = _currentAckPlayerNumber;
+    final bool isRadio = GameSettingsModal.latestConfig.voiceOnlyRadioDrama;
+    final bool isLifeImprov = GameSettingsModal.latestConfig.lifeIsImprovMode ||
+        (scene?.id.startsWith('life_improv_') ?? false);
+    UniversalStepAckBus.instance.emit(
+      mode: ackMode,
+      phase: MatchAckPhase.preRollDone,
+      playerNumber: pNum,
+      playerHandle: _currentPerformerDisplayName,
+      headline: isRadio
+          ? '🎙️ PLAYER $pNum ON AIR — STUDIO MIC LIVE!'
+          : (isLifeImprov
+              ? '🕵️ PLAYER $pNum UNDERCOVER LIVE!'
+              : '✅ PREP DONE — PLAYER $pNum ROLLING!'),
+      subtitle:
+          '${UniversalStepAckBus.formatHandle(_currentPerformerDisplayName, fallbackPlayerNumber: pNum)} · Camera & voice capture active',
+      isEndingAck: true,
+      durationMs: 1650,
+      broadcastToOnlineRoom:
+          _isLocalDevicePerformer && widget.turnSyncController != null,
+    );
+    // Lock audio SFX silence immediately for the entire live microphone take.
+    UniversalStepAckBus.instance.setActivelyRecordingLiveTake(true);
     StudioLotPresenceService.instance.setActivelyRecordingLiveTake(true);
+    _syncLocalObserverState(
+      isRadio ? 'ON AIR' : (isLifeImprov ? 'UNDERCOVER LIVE' : 'ACTING'),
+      secondsRemaining: 30,
+    );
     if (_isLocalDevicePerformer && widget.turnSyncController != null) {
       unawaited(
         widget.turnSyncController!.publishActiveStepProgress(
@@ -2057,6 +2191,18 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       );
     }
     _triggerPersonaCutIn('⚡ CURVEBALL ACTIVE · +150 METHOD STREAK');
+    UniversalStepAckBus.instance.emit(
+      mode: _resolveAckMode(),
+      phase: MatchAckPhase.curveballDone,
+      playerNumber: _currentAckPlayerNumber,
+      playerHandle: _currentPerformerDisplayName,
+      headline: '⚡ CURVEBALL LIVE — PLAYER $_currentAckPlayerNumber ADAPT!',
+      subtitle: _activeImprovTwistPrompt,
+      isEndingAck: false,
+      durationMs: 1700,
+      broadcastToOnlineRoom:
+          _isLocalDevicePerformer && widget.turnSyncController != null,
+    );
   }
 
   void _triggerCoStarLeadBDelivery() {
@@ -2066,6 +2212,18 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       _coStarSpeakingNow = true;
     });
     SoundstageAudioController.instance.playSelectSweep();
+    UniversalStepAckBus.instance.emit(
+      mode: GameModeAckContext.screenTestDuet,
+      phase: MatchAckPhase.duetBeatHandOff,
+      playerNumber: _currentAckPlayerNumber,
+      playerHandle: _currentPerformerDisplayName,
+      headline: '✅ LEAD A DONE — LEAD B / CO-STAR SPEAKING!',
+      subtitle: 'Split-screen duet cue handoff active',
+      isEndingAck: true,
+      durationMs: 1650,
+      broadcastToOnlineRoom:
+          _isLocalDevicePerformer && widget.turnSyncController != null,
+    );
     Future<void>.delayed(const Duration(seconds: 5), () {
       if (mounted) {
         setState(() {
@@ -2124,7 +2282,40 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       } catch (_) {}
     }
 
+    UniversalStepAckBus.instance.setActivelyRecordingLiveTake(false);
     StudioLotPresenceService.instance.setActivelyRecordingLiveTake(false);
+    final GameModeAckContext ackMode = _resolveAckMode();
+    final int pNum = _currentAckPlayerNumber;
+    if (GameSettingsModal.latestConfig.stoneFacedNoLaughHazard) {
+      UniversalStepAckBus.instance.emit(
+        mode: GameModeAckContext.stoneFacedMethod,
+        phase: MatchAckPhase.stoneFacedDone,
+        playerNumber: pNum,
+        playerHandle: _currentPerformerDisplayName,
+        headline: hadCharacterBroken
+            ? '😬 LAUGH DETECTED · STONE-FACED BROKEN!'
+            : '🗿 STONE-FACED SURVIVED · ZERO LAUGHS!',
+        subtitle: hadCharacterBroken
+            ? 'Character break logged (-10 pts) — sending take to AI Judges'
+            : 'Perfect straight-face discipline locked (+10 pts bonus)',
+        isEndingAck: true,
+        broadcastToOnlineRoom:
+            _isLocalDevicePerformer && widget.turnSyncController != null,
+      );
+    }
+    UniversalStepAckBus.instance.emit(
+      mode: ackMode,
+      phase: MatchAckPhase.actingDone,
+      playerNumber: pNum,
+      playerHandle: _currentPerformerDisplayName,
+      headline: '✅ PLAYER $pNum ACTING DONE — SENT TO AI JUDGES!',
+      subtitle:
+          '${UniversalStepAckBus.formatHandle(_currentPerformerDisplayName, fallbackPlayerNumber: pNum)} · Compiling 3-Judge Academy Scorecard',
+      isEndingAck: true,
+      broadcastToOnlineRoom:
+          _isLocalDevicePerformer && widget.turnSyncController != null,
+    );
+    _syncLocalObserverState('JUDGING', secondsRemaining: 0);
     if (_isLocalDevicePerformer && widget.turnSyncController != null) {
       unawaited(
         widget.turnSyncController!.publishActiveStepProgress(
@@ -2243,19 +2434,33 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             '15s HAPTIC ESCALATION: ${dare.escalationAt15s}';
       });
     }
-    if (_isLocalDevicePerformer &&
-        _stageManager.isRecordingTake &&
-        widget.turnSyncController != null) {
+    if (_isLocalDevicePerformer && _stageManager.isRecordingTake) {
       final secsLeft = (30 - elapsed).clamp(0, 30).toInt();
       if (secsLeft % 2 == 0) {
-        unawaited(
-          widget.turnSyncController!.publishActiveStepProgress(
-            step: _improvTwistTriggered
-                ? OnlineActorStep.curveballActive
-                : OnlineActorStep.performingLive,
+        if (widget.turnSyncController != null) {
+          unawaited(
+            widget.turnSyncController!.publishActiveStepProgress(
+              step: _improvTwistTriggered
+                  ? OnlineActorStep.curveballActive
+                  : OnlineActorStep.performingLive,
+              secondsRemaining: secsLeft,
+            ),
+          );
+        } else {
+          final bool isRadio =
+              GameSettingsModal.latestConfig.voiceOnlyRadioDrama;
+          final bool isLife = GameSettingsModal.latestConfig.lifeIsImprovMode ||
+              (widget.lobbySession.activeScene?.id.startsWith('life_improv_') ??
+                  false);
+          _syncLocalObserverState(
+            _improvTwistTriggered
+                ? 'CURVEBALL'
+                : (isRadio
+                    ? 'ON AIR'
+                    : (isLife ? 'UNDERCOVER LIVE' : 'ACTING')),
             secondsRemaining: secsLeft,
-          ),
-        );
+          );
+        }
       }
     }
     // Auto-Cut at 30s on the active performer's device and transition to Judging
@@ -2290,6 +2495,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   @override
   void dispose() {
+    UniversalStepAckBus.instance.setActivelyRecordingLiveTake(false);
     StudioLotPresenceService.instance.setActivelyRecordingLiveTake(false);
     WidgetsBinding.instance.removeObserver(this);
     _rulesBriefingTimer?.cancel();
@@ -3601,6 +3807,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                       ),
                       const SizedBox(height: 8),
                     ],
+                    if (widget.turnSyncController == null &&
+                        (_totalAckPlayersCount > 1 ||
+                            GameSettingsModal
+                                .latestConfig.threeActBlockbusterTournament)) ...<Widget>[
+                      const LivePlayerStatusStrip(
+                        margin: EdgeInsets.only(bottom: 6),
+                        compact: true,
+                      ),
+                    ],
                     _buildPanoramicFloatingTabBar(),
                     const SizedBox(height: 10),
                     Expanded(
@@ -3962,6 +4177,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const LivePlayerStatusStrip(
+              margin: EdgeInsets.only(bottom: 10),
+              compact: true,
+            ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -5339,24 +5558,48 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       ),
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final bool isWideSplit = constraints.maxWidth >= 640;
-        if (isWideSplit) {
-          return Row(
-            children: <Widget>[
-              leadAPanel,
-              leadBPanel,
-            ],
-          );
-        }
-        return Column(
-          children: <Widget>[
-            leadAPanel,
-            leadBPanel,
-          ],
-        );
-      },
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final bool isWideSplit = constraints.maxWidth >= 640;
+            if (isWideSplit) {
+              return Row(
+                children: <Widget>[
+                  leadAPanel,
+                  leadBPanel,
+                ],
+              );
+            }
+            return Column(
+              children: <Widget>[
+                leadAPanel,
+                leadBPanel,
+              ],
+            );
+          },
+        ),
+        Positioned(
+          top: 8,
+          left: 0,
+          right: 0,
+          child: Center(
+            child: DuetTurnBeacon(
+              isLeadBActive: _coStarSpeakingNow || isAnsweringOpenCoStar,
+              leadALabel: isAnsweringOpenCoStar
+                  ? 'LEAD A (${widget.openCoStarLeadAHandle ?? 'CHALLENGER'})'
+                  : 'PLAYER $_currentAckPlayerNumber (LEAD A)',
+              leadBLabel: isAnsweringOpenCoStar
+                  ? 'PLAYER $_currentAckPlayerNumber (LEAD B)'
+                  : (remotes.isNotEmpty
+                      ? 'PLAYER 2 ($coStarName)'
+                      : 'AI CO-STAR (LEAD B)'),
+              isRolling: _stageManager.isRecordingTake,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

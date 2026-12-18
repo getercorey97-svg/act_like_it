@@ -16,6 +16,7 @@ import 'auth/nda_tester_gate.dart';
 import 'services/system_health_service.dart';
 import 'platform/cross_platform_runtime.dart';
 import 'multiplayer/challenge_overlay_banner.dart';
+import 'multiplayer/step_acknowledgment_overlay.dart';
 
 /// Captures startup, plugin, and widget build exceptions in Release APKs so the
 /// app never fails silently with a blank white screen on Android devices.
@@ -872,12 +873,18 @@ class ActLikeItApp extends StatelessWidget {
         );
       },
       builder: (BuildContext context, Widget? child) {
-        return GlobalChallengeBannerOverlay(
-          navigatorKey: navigatorKey,
-          child: QaBugReporterOverlay(
-            navigatorKey: navigatorKey,
-            child: child ?? const SizedBox.shrink(),
-          ),
+        return Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            GlobalChallengeBannerOverlay(
+              navigatorKey: navigatorKey,
+              child: QaBugReporterOverlay(
+                navigatorKey: navigatorKey,
+                child: child ?? const SizedBox.shrink(),
+              ),
+            ),
+            const StepAcknowledgmentSlateOverlay(),
+          ],
         );
       },
       theme: ThemeData(
