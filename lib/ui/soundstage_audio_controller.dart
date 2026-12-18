@@ -100,6 +100,7 @@ class SoundstageAudioController extends ChangeNotifier
   final AudioPlayer _sfxPlayer = AudioPlayer();
   final AudioPlayer _camClickPlayerA = AudioPlayer();
   final AudioPlayer _camClickPlayerB = AudioPlayer();
+  final Set<AudioPlayer> _auxiliaryPlayers = <AudioPlayer>{};
 
   bool _initialized = false;
   bool _webAudioUnlocked = !kIsWeb;
@@ -127,6 +128,16 @@ class SoundstageAudioController extends ChangeNotifier
 
   /// Optional visual flash callback synced to ambient paparazzi shutter bursts.
   VoidCallback? onPaparazziFlashVisual;
+
+  /// Registers external dialogue/cutscene players so [stopAllMusicAndSfx]
+  /// silences every channel atomically before live camera or calibration.
+  void registerAuxiliaryPlayer(AudioPlayer player) {
+    _auxiliaryPlayers.add(player);
+  }
+
+  void unregisterAuxiliaryPlayer(AudioPlayer player) {
+    _auxiliaryPlayers.remove(player);
+  }
 
   bool get masterEnabled => _masterEnabled;
   bool get masterAudioEnabled => _masterEnabled;
@@ -249,7 +260,7 @@ class SoundstageAudioController extends ChangeNotifier
   }
 
   double get _effectivePaparazziVolume {
-    if (!_masterEnabled || !_paparazziEnabled) return 0.0;
+    if (!_masterEnabled || !_paparazziEnabled || !_sfxEnabled) return 0.0;
     return (_masterVolume * _sfxVolume * 0.52).clamp(0.0, 1.0).toDouble();
   }
 
@@ -294,6 +305,26 @@ class SoundstageAudioController extends ChangeNotifier
           (prefs.getDouble(_prefsMusicVolKey) ?? 0.42).clamp(0.0, 1.0).toDouble();
       _sfxVolume =
           (prefs.getDouble(_prefsSfxVolKey) ?? 0.75).clamp(0.0, 1.0).toDouble();
+    } catch (_) {}
+
+    try {
+      await AudioPlayer.global.setAudioContext(
+        AudioContext(
+          android: const AudioContextAndroid(
+            isSpeakerphoneOn: false,
+            stayAwake: false,
+            contentType: AndroidContentType.music,
+            usageType: AndroidUsageType.game,
+            audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+          ),
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.playback,
+            options: const <AVAudioSessionOptions>{
+              AVAudioSessionOptions.mixWithOthers,
+            },
+          ),
+        ),
+      );
     } catch (_) {}
 
     try {
@@ -454,17 +485,52 @@ class SoundstageAudioController extends ChangeNotifier
     } catch (_) {}
   }
 
-  /// Immediately silences looping music and paparazzi shutter bursts for live mic capture,
-  /// calibrations, room setup, or full-audio Story Mode cutscenes.
+  Future<void> _stopAndMuteAllNonMusicPlayers() async {
+    _stopPaparazziLoop();
+    for (final player in <AudioPlayer>[
+      _stingerPlayer,
+      _sfxPlayer,
+      _camClickPlayerA,
+      _camClickPlayerB,
+      ..._auxiliaryPlayers,
+    ]) {
+      try {
+        await player.setVolume(0.0);
+        await player.stop();
+      } catch (_) {}
+    }
+  }
+
+  /// Hard-mute gate: stops & zeroes volume on EVERY music, stinger, SFX,
+  /// paparazzi shutter, and registered auxiliary dialogue player atomically.
+  /// Must be awaited before 3-2-1 clapperboards, live mic captures, and
+  /// Voice/Face calibrations to guarantee zero audio bleed.
+  Future<void> stopAllMusicAndSfx({
+    bool markSilentLiveStage = false,
+  }) async {
+    _activeZone = markSilentLiveStage
+        ? SoundstageZone.liveSoundstage
+        : SoundstageZone.greenRoomLobby;
+    _transitionToken++;
+    _musicPlaying = false;
+    _isCrossfading = false;
+    _isDialogueDucked = false;
+    _stopPaparazziLoop();
+    try {
+      await _musicPlayer.setVolume(0.0);
+      await _musicPlayer.stop();
+    } catch (_) {}
+    await _stopAndMuteAllNonMusicPlayers();
+    notifyListeners();
+  }
+
+  /// Immediately silences looping music, paparazzi shutters, stingers, and
+  /// auxiliary audio for live mic capture, calibrations, room setup, or
+  /// full-audio Story Mode cutscenes.
   Future<void> silenceMusicForSetupOrGameRoom({
     bool isLiveSoundstage = false,
   }) async {
-    _activeZone = isLiveSoundstage
-        ? SoundstageZone.liveSoundstage
-        : SoundstageZone.greenRoomLobby;
-    await _stopMusicImmediately();
-    _stopPaparazziLoop();
-    notifyListeners();
+    await stopAllMusicAndSfx(markSilentLiveStage: isLiveSoundstage);
   }
 
   Future<void> pauseAllForBackgroundOrVideo() async {
@@ -472,11 +538,10 @@ class SoundstageAudioController extends ChangeNotifier
     _musicPlaying = false;
     _stopPaparazziLoop();
     try {
+      await _musicPlayer.setVolume(0.0);
       await _musicPlayer.pause();
     } catch (_) {}
-    try {
-      await _stingerPlayer.stop();
-    } catch (_) {}
+    await _stopAndMuteAllNonMusicPlayers();
     notifyListeners();
   }
 
@@ -637,7 +702,7 @@ class SoundstageAudioController extends ChangeNotifier
   }) async {
     await initialize();
     notifyUserGestureUnlocked();
-    if (!_masterEnabled || !_paparazziEnabled) return;
+    if (!_masterEnabled || !_paparazziEnabled || !_sfxEnabled) return;
     if (isSilentZone(_activeZone)) return;
 
     try {
@@ -646,7 +711,10 @@ class SoundstageAudioController extends ChangeNotifier
 
     final int shots = singleShot ? 1 : (2 + _rng.nextInt(3));
     for (int i = 0; i < shots; i++) {
-      if (!_masterEnabled || !_paparazziEnabled || isSilentZone(_activeZone)) {
+      if (!_masterEnabled ||
+          !_paparazziEnabled ||
+          !_sfxEnabled ||
+          isSilentZone(_activeZone)) {
         break;
       }
       final player =
@@ -675,6 +743,7 @@ class SoundstageAudioController extends ChangeNotifier
   void _syncPaparazziLoop() {
     final bool shouldRun = _masterEnabled &&
         _paparazziEnabled &&
+        _sfxEnabled &&
         !_isBackgrounded &&
         (_activeZone == SoundstageZone.redCarpetDashboard ||
             _activeZone == SoundstageZone.premiereEntrance);
@@ -734,11 +803,7 @@ class SoundstageAudioController extends ChangeNotifier
     } catch (_) {}
     if (!enabled) {
       await _stopMusicImmediately();
-      _stopPaparazziLoop();
-      try {
-        await _stingerPlayer.stop();
-        await _sfxPlayer.stop();
-      } catch (_) {}
+      await _stopAndMuteAllNonMusicPlayers();
     } else {
       await enterZone(_activeZone, forceRestart: true);
     }
@@ -760,21 +825,34 @@ class SoundstageAudioController extends ChangeNotifier
 
   Future<void> setPaparazziEnabled(bool enabled) async {
     _paparazziEnabled = enabled;
-    notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_prefsPaparazziKey, enabled);
-    } catch (_) {}
-    _syncPaparazziLoop();
-  }
-
-  Future<void> setSfxEnabled(bool enabled) async {
     _sfxEnabled = enabled;
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsPaparazziKey, enabled);
       await prefs.setBool(_prefsSfxKey, enabled);
     } catch (_) {}
+    if (!enabled) {
+      await _stopAndMuteAllNonMusicPlayers();
+    } else {
+      _syncPaparazziLoop();
+    }
+  }
+
+  Future<void> setSfxEnabled(bool enabled) async {
+    _sfxEnabled = enabled;
+    _paparazziEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsSfxKey, enabled);
+      await prefs.setBool(_prefsPaparazziKey, enabled);
+    } catch (_) {}
+    if (!enabled) {
+      await _stopAndMuteAllNonMusicPlayers();
+    } else {
+      _syncPaparazziLoop();
+    }
   }
 
   Future<void> setClickSfxEnabled(bool enabled) async {
@@ -784,6 +862,12 @@ class SoundstageAudioController extends ChangeNotifier
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefsClickSfxKey, enabled);
     } catch (_) {}
+    if (!enabled) {
+      try {
+        await _sfxPlayer.setVolume(0.0);
+        await _sfxPlayer.stop();
+      } catch (_) {}
+    }
   }
 
   Future<void> setMasterVolume(double value) async {
@@ -942,21 +1026,26 @@ class SoundstageAudioConsoleBar extends StatelessWidget {
                       },
                     ),
                     _toggleChip(
-                      label: 'PAPARAZZI ${audio.paparazziEnabled ? "ON" : "OFF"}',
-                      active: audio.masterEnabled && audio.paparazziEnabled,
+                      label:
+                          'PAPARAZZI ${(audio.paparazziEnabled && audio.sfxEnabled) ? "ON" : "OFF"}',
+                      active: audio.masterEnabled &&
+                          audio.paparazziEnabled &&
+                          audio.sfxEnabled,
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        unawaited(
-                          audio.setPaparazziEnabled(!audio.paparazziEnabled),
-                        );
+                        final bool next =
+                            !(audio.paparazziEnabled && audio.sfxEnabled);
+                        unawaited(audio.setPaparazziEnabled(next));
                       },
                     ),
                     _toggleChip(
-                      label: 'CLICK SFX ${audio.sfxEnabled ? "ON" : "OFF"}',
-                      active: audio.masterEnabled && audio.sfxEnabled,
+                      label: 'CLICK SFX ${audio.clickSfxEnabled ? "ON" : "OFF"}',
+                      active: audio.masterEnabled && audio.clickSfxEnabled,
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        unawaited(audio.setSfxEnabled(!audio.sfxEnabled));
+                        unawaited(
+                          audio.setClickSfxEnabled(!audio.clickSfxEnabled),
+                        );
                       },
                     ),
                   ],

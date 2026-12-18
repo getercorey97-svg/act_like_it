@@ -177,6 +177,9 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
 
   String get statusLabel {
     final pct = healthPercent;
+    if (AiFailoverRouter.instance.activeProviderName == 'LOCAL') {
+      return 'LOCAL FALLBACK';
+    }
     if (pct >= 100) return 'LIVE 100%';
     if (pct >= 75) return 'LIVE $pct%';
     return 'CHECK $pct%';
@@ -184,6 +187,12 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
 
   String get statusSummary {
     final pct = healthPercent;
+    final router = AiFailoverRouter.instance;
+    if (router.activeProviderName == 'LOCAL') {
+      return router.hasCloudFailoverConfigured
+          ? 'AI: LOCAL FALLBACK · Cloud tiers in cooldown or offline.'
+          : 'LOCAL FALLBACK ONLY — CLOUD FAILOVER UNCONFIGURED';
+    }
     if (pct >= 100) {
       return 'All core services online & synchronized.';
     }

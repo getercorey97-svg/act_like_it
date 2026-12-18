@@ -69,6 +69,7 @@ class _NeutralFaceCalibrationSheetState
   bool _isInitializingCamera = false;
   bool _isScanning = false;
   bool _isComplete = false;
+  bool _permissionPermanentlyDenied = false;
   String? _errorMessage;
   NeutralFaceBaseline? _completedBaseline;
 
@@ -77,8 +78,10 @@ class _NeutralFaceCalibrationSheetState
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_enableCalibrationWakelock());
-    SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
-      isLiveSoundstage: true,
+    unawaited(
+      SoundstageAudioController.instance.stopAllMusicAndSfx(
+        markSilentLiveStage: true,
+      ),
     );
     unawaited(_initializeFrontMirror());
   }
@@ -116,16 +119,23 @@ class _NeutralFaceCalibrationSheetState
 
     try {
       if (!kIsWeb) {
-        final camStatus = await Permission.camera.request();
+        PermissionStatus camStatus = await Permission.camera.status;
+        if (!camStatus.isGranted) {
+          camStatus = await Permission.camera.request();
+        }
         if (!camStatus.isGranted) {
           if (!mounted) return;
           setState(() {
             _isInitializingCamera = false;
-            _errorMessage =
-                'Camera access is required to calibrate your 5-second neutral baseline.';
+            _permissionPermanentlyDenied =
+                camStatus.isPermanentlyDenied || camStatus.isRestricted;
+            _errorMessage = _permissionPermanentlyDenied
+                ? 'Camera permission is disabled in Android/iOS Settings. Open App Settings to enable the front camera.'
+                : 'Camera access is required to calibrate your 5-second neutral baseline.';
           });
           return;
         }
+        _permissionPermanentlyDenied = false;
       }
 
       final cameras = await hw_cam.availableCameras();
@@ -134,7 +144,7 @@ class _NeutralFaceCalibrationSheetState
         setState(() {
           _isInitializingCamera = false;
           _errorMessage = kIsWeb
-              ? 'No browser webcam detected — tap below to activate the Web Studio Baseline.'
+              ? 'No browser webcam detected. Connect a webcam and retry to capture your real neutral face baseline.'
               : 'No front camera detected on this device.';
         });
         return;
@@ -182,7 +192,7 @@ class _NeutralFaceCalibrationSheetState
       setState(() {
         _isInitializingCamera = false;
         _errorMessage =
-            'Could not open the Dressing Room mirror right now. You can retry or activate the studio standard baseline.';
+            'Could not open the Dressing Room mirror right now. Tap Retry Mirror to attempt hardware capture again.';
       });
     }
   }
@@ -224,12 +234,11 @@ class _NeutralFaceCalibrationSheetState
           );
         });
       } catch (_) {
-        // If image stream fails on an exotic device, allow fallback activation
         if (!mounted) return;
         setState(() {
           _isScanning = false;
           _errorMessage =
-              'Live frame stream unavailable on this sensor. Tap below to activate the studio baseline.';
+              'Live camera frame stream unavailable on this sensor. Tap Retry Mirror to try again — calibration will not be faked.';
         });
         return;
       }
@@ -238,26 +247,17 @@ class _NeutralFaceCalibrationSheetState
     _tickTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
       if (!mounted || !_isScanning || _isComplete) return;
       _scanElapsedMs += 100;
-      if (kIsWeb) {
-        final status = _telemetryEngine.calibrationStatusNotifier.value;
-        // When MediaPipe Face Landmarker WASM is ready, require real face lock;
-        // if offline/loading CDN, fall back smoothly so web users are never stuck.
-        final bool webFaceReady =
-            !_telemetryEngine.isMediaPipeReady || status.faceLocked;
-        if (webFaceReady) {
-          _accumulatedLockedMs =
-              (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs).toInt();
-        }
-      } else {
-        final status = _telemetryEngine.calibrationStatusNotifier.value;
-        if (status.faceLocked) {
-          _accumulatedLockedMs =
-              (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs).toInt();
-        }
+      final status = _telemetryEngine.calibrationStatusNotifier.value;
+      // P1.5: Strictly advance calibration progress ONLY while a verified
+      // neutral, properly framed face is actively locked by ML Kit / MediaPipe.
+      if (status.faceLocked && _telemetryEngine.calibrationSampleCount > 0) {
+        _accumulatedLockedMs =
+            (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs).toInt();
       }
       setState(() {});
 
-      if (_accumulatedLockedMs >= _kRequiredLockedMs) {
+      if (_accumulatedLockedMs >= _kRequiredLockedMs &&
+          _telemetryEngine.calibrationSampleCount >= 8) {
         unawaited(_finalizeCalibration());
       }
     });
@@ -271,6 +271,18 @@ class _NeutralFaceCalibrationSheetState
 
     final baseline = _telemetryEngine.computeTrimmedMeanBaseline();
     await _stopStreamSafely();
+
+    if (!baseline.isVerifiedHardwareCalibrated) {
+      if (!mounted) return;
+      setState(() {
+        _isComplete = false;
+        _completedBaseline = null;
+        _errorMessage =
+            'Could not verify enough neutral face frames. Keep your jaw and brows relaxed, face the lens, and tap Retry Mirror.';
+      });
+      return;
+    }
+
     await NeutralFaceBaselineStore.saveForProfile(widget.profileKey, baseline);
 
     HapticFeedback.mediumImpact();
@@ -280,22 +292,6 @@ class _NeutralFaceCalibrationSheetState
       );
     } catch (_) {}
 
-    if (!mounted) return;
-    setState(() {
-      _completedBaseline = baseline;
-      _isComplete = true;
-    });
-  }
-
-  Future<void> _activateStandardBaseline() async {
-    HapticFeedback.mediumImpact();
-    final baseline = NeutralFaceBaseline.standardDefault(markAsWebReady: true);
-    await NeutralFaceBaselineStore.saveForProfile(widget.profileKey, baseline);
-    try {
-      unawaited(
-        SoundstageAudioController.instance.playSfx(SoundstageSfx.clapperSnap),
-      );
-    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _completedBaseline = baseline;
@@ -477,7 +473,7 @@ class _NeutralFaceCalibrationSheetState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Icon(
-            Icons.verified_user_rounded,
+            Icons.videocam_off_rounded,
             color: Color(0xFF0CB6D4),
             size: 46,
           ),
@@ -486,12 +482,12 @@ class _NeutralFaceCalibrationSheetState
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                'WEB STUDIO BASELINE READY',
+                'WEBCAM REQUIRED FOR FACE CALIBRATION',
                 style: TextStyle(
                   fontFamily: 'monospace',
-                  fontSize: 14,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w900,
-                  letterSpacing: 1.1,
+                  letterSpacing: 1.0,
                   color: Color(0xFF0CB6D4),
                 ),
               ),
@@ -499,7 +495,7 @@ class _NeutralFaceCalibrationSheetState
           ),
           const SizedBox(height: 8),
           const Text(
-            'On-device ML Kit facial scanning runs natively on Android & iOS. Activate the calibrated Web Studio Baseline now so your profile syncs across devices.',
+            'Real neutral-face calibration requires an active webcam or mobile front camera. We never save a fake default baseline.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12.5,
@@ -514,12 +510,12 @@ class _NeutralFaceCalibrationSheetState
               foregroundColor: const Color(0xFF07090E),
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            onPressed: _activateStandardBaseline,
-            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+            onPressed: _initializeFrontMirror,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
             label: const FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                'ACTIVATE STANDARD BASELINE',
+                'RETRY WEBCAM ACCESS',
                 style: TextStyle(
                   fontFamily: 'monospace',
                   fontWeight: FontWeight.w900,
@@ -624,22 +620,28 @@ class _NeutralFaceCalibrationSheetState
         ),
         const SizedBox(height: 18),
 
-        // Live framing guidance pill
+        // Live framing & neutral-expression guidance pill
         ValueListenableBuilder<CalibrationFrameStatus>(
           valueListenable: _telemetryEngine.calibrationStatusNotifier,
           builder: (context, status, _) {
+            final bool isRelaxCue =
+                !status.faceLocked && status.guidanceText.contains('RELAX');
             final pillColor = status.faceLocked
                 ? const Color(0xFFFFD700)
-                : const Color(0xFF0CB6D4);
+                : (isRelaxCue
+                    ? const Color(0xFFF59E0B)
+                    : const Color(0xFF0CB6D4));
             final displayLabel = status.faceLocked
                 ? 'HOLD A RELAXED, NEUTRAL EXPRESSION · ${remainingSec.toStringAsFixed(1)}s'
                 : status.guidanceText;
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: const Color(0xFF0E1320),
+                color: isRelaxCue
+                    ? const Color(0x2AF59E0B)
+                    : const Color(0xFF0E1320),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: pillColor, width: 1.4),
+                border: Border.all(color: pillColor, width: 1.5),
               ),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
@@ -649,7 +651,9 @@ class _NeutralFaceCalibrationSheetState
                     Icon(
                       status.faceLocked
                           ? Icons.lock_clock_rounded
-                          : Icons.center_focus_strong_rounded,
+                          : (isRelaxCue
+                              ? Icons.warning_amber_rounded
+                              : Icons.center_focus_strong_rounded),
                       color: pillColor,
                       size: 16,
                     ),
@@ -726,27 +730,31 @@ class _NeutralFaceCalibrationSheetState
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFD700),
-                    foregroundColor: const Color(0xFF07090E),
-                  ),
-                  onPressed: _activateStandardBaseline,
-                  icon: const Icon(Icons.check_rounded, size: 16),
-                  label: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text('USE STUDIO DEFAULT'),
+              if (_permissionPermanentlyDenied && !kIsWeb) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFD700),
+                      foregroundColor: const Color(0xFF07090E),
+                    ),
+                    onPressed: () {
+                      unawaited(openAppSettings());
+                    },
+                    icon: const Icon(Icons.settings_rounded, size: 16),
+                    label: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('OPEN APP SETTINGS'),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ] else ...[
           const SizedBox(height: 14),
           const Text(
-            'Tip: Relax your jaw, keep eyes level with the lens, and hold still for 5 seconds. The ring pauses automatically if you look away.',
+            'Tip: Relax your jaw, keep eyes level with the lens, and hold a calm neutral face for 5 seconds. Smiling, opening your mouth, or raising your brows pauses sample counting automatically.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11.5,

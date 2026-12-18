@@ -11,6 +11,7 @@ import '../auth/nda_tester_gate.dart';
 import '../late_night_vault.dart';
 import '../lobby.dart';
 import '../main.dart';
+import '../offline_manager.dart';
 import '../qa/qa_overlay.dart';
 import '../qa/qa_web_portal.dart';
 import '../services/ai_failover_router.dart';
@@ -2043,6 +2044,27 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
             ),
           const SizedBox(height: 8),
         ],
+        if (OfflineManager.instance.lastMatchHistorySyncError != null) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0x26E11342),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE11342)),
+            ),
+            child: Text(
+              'MATCH HISTORY SYNC DIAGNOSTIC: ${OfflineManager.instance.lastMatchHistorySyncError}',
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFFFECDD3),
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
         Text(
           '📊 AI JUDGING, CALIBRATION & QA BUG TELEMETRY (${_telemetryLogs.length})',
           style: const TextStyle(
@@ -2062,36 +2084,72 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
             ),
           ),
         for (final item in _telemetryLogs.take(30))
-          Container(
-            margin: const EdgeInsets.only(bottom: 6),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0E131F),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFF283548)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '[${item['bug_type'] ?? 'TELEMETRY'}] @${item['tester_handle'] ?? 'Actor'} · ${item['active_route'] ?? ''}',
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFFF5DEB3),
-                  ),
+          Builder(
+            builder: (context) {
+              // P2.3: Strip any leading '@' before prepending '@' so we never render @@Founder88 or @@stoic
+              final rawHandle =
+                  (item['tester_handle'] ?? 'Actor').toString().trim();
+              final cleanHandle = rawHandle.replaceFirst(RegExp(r'^@+'), '');
+              final displayHandle =
+                  cleanHandle.isEmpty ? '@Actor' : '@$cleanHandle';
+              final noteText = (item['tester_note'] ?? '').toString().trim();
+              final summaryText = (item['summary'] ?? item['message'] ?? '')
+                  .toString()
+                  .trim();
+              final detailsText = (item['details'] ??
+                      item['device_info'] ??
+                      item['metadata'] ??
+                      '')
+                  .toString()
+                  .trim();
+              final createdAt = (item['created_at'] ?? '').toString().trim();
+              final List<String> bodyParts = <String>[
+                if (noteText.isNotEmpty) noteText,
+                if (summaryText.isNotEmpty && summaryText != noteText)
+                  summaryText,
+                if (detailsText.isNotEmpty &&
+                    detailsText != noteText &&
+                    detailsText != summaryText)
+                  detailsText,
+              ];
+              final String bodyText = bodyParts.isNotEmpty
+                  ? bodyParts.join('\n')
+                  : 'No additional payload captured${createdAt.isNotEmpty ? ' · $createdAt' : ''}.';
+              return Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0E131F),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFF283548)),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  '${item['tester_note'] ?? ''}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFFCBD5E1),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '[${item['bug_type'] ?? 'TELEMETRY'}] $displayHandle · ${item['active_route'] ?? ''}',
+                      softWrap: true,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFFF5DEB3),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      bodyText,
+                      softWrap: true,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        height: 1.35,
+                        color: Color(0xFFCBD5E1),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
         const SizedBox(height: 24),
       ],
@@ -2226,6 +2284,28 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                 Expanded(child: _buildProviderReadinessPill(openRouterStatus)),
             ],
           ),
+          if (activeProvider == 'LOCAL' && !router.hasCloudFailoverConfigured) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: const Color(0x26FF2A55),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFF2A55)),
+              ),
+              child: const Text(
+                'LOCAL FALLBACK ONLY — CLOUD FAILOVER UNCONFIGURED (GROQ & OPENROUTER KEYS NOT SET)',
+                softWrap: true,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFFFECDD3),
+                  height: 1.3,
+                ),
+              ),
+            ),
+          ],
           if (activeCooldowns.isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
@@ -2542,7 +2622,9 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                       controller: labelCtrl,
                       style: const TextStyle(color: Colors.white, fontSize: 13),
                       decoration: const InputDecoration(
-                        labelText: 'Display Label (e.g., VIP Tester #1)',
+                        labelText: 'Display Label',
+                        helperText: 'Example: VIP Tester #1',
+                        helperMaxLines: 2,
                         filled: true,
                         fillColor: Color(0xFF07090E),
                         border: OutlineInputBorder(),
@@ -2553,7 +2635,9 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                       controller: userCtrl,
                       style: const TextStyle(color: Colors.white, fontSize: 13),
                       decoration: const InputDecoration(
-                        labelText: 'New Username (leave blank to keep)',
+                        labelText: 'New Username',
+                        helperText: 'Leave blank to keep current username.',
+                        helperMaxLines: 2,
                         filled: true,
                         fillColor: Color(0xFF07090E),
                         border: OutlineInputBorder(),
@@ -2565,7 +2649,9 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                       obscureText: true,
                       style: const TextStyle(color: Colors.white, fontSize: 13),
                       decoration: const InputDecoration(
-                        labelText: 'New Password (bcrypt hashed; blank keeps)',
+                        labelText: 'New Password',
+                        helperText: 'bcrypt hashed on save; leave blank to keep.',
+                        helperMaxLines: 2,
                         filled: true,
                         fillColor: Color(0xFF07090E),
                         border: OutlineInputBorder(),
@@ -3087,14 +3173,16 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
           else
             for (final log in _paywallIntentLogs.take(6))
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 5),
                 child: Text(
                   '• ${log['product_id']} · ${log['surface']} (${log['platform']})',
-                  maxLines: 1,
+                  softWrap: true,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontFamily: 'monospace',
-                    fontSize: 9.5,
+                    fontSize: 10,
+                    height: 1.3,
                     color: Color(0xFFCBD5E1),
                   ),
                 ),

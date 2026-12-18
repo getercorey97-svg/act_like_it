@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -204,11 +203,7 @@ class AiTelemetricsReport {
     double? vocalProsodyScore,
     double? somaticTensionScore,
     double? curveballAdaptationScore,
-    this.millisecondProofTimestamps = const <String>[
-      '[00:04.180]',
-      '[00:15.420]',
-      '[00:24.890]',
-    ],
+    this.millisecondProofTimestamps = const <String>[],
     this.scoringTier = '70-89_AVERAGE_ATTEMPT',
     required this.directorCritique,
     this.facialMicroExpressions = const <FacialMicroExpressionTelemetry>[],
@@ -350,18 +345,8 @@ class AiTelemetricsReport {
         }
       }
     }
-    if (parsedTimestamps.length < 3) {
-      const defaults = <String>[
-        '[00:04.180]',
-        '[00:15.420]',
-        '[00:24.890]',
-      ];
-      for (final d in defaults) {
-        if (parsedTimestamps.length < 3 && !parsedTimestamps.contains(d)) {
-          parsedTimestamps.add(d);
-        }
-      }
-    }
+    // Never fabricate hardcoded placeholder timestamps.
+    // Only preserve timestamps actually emitted by the model or derived from real telemetry.
 
     final rawFacialEvents = json['facial_micro_expressions'];
     final parsedFacialEvents = <FacialMicroExpressionTelemetry>[];
@@ -805,12 +790,14 @@ class TriModalJudgingEngine extends ChangeNotifier {
   );
 
   AiTelemetricsReport? _aiReport;
+  double? _lockedCompositeScore;
   VideoPlayerController? _loopController;
   String? _supabaseLoopUrl;
   bool _isEvaluatingAi = false;
   bool _isUploadingLoop = false;
   bool _isDisposed = false;
   String? _errorMessage;
+  String? _lastMatchHistorySyncError;
 
   // 100% Real Factual Peer Votes (Zero dummy/hardcoded initial votes)
   final List<double> _peerVotes = <double>[];
@@ -881,8 +868,10 @@ class TriModalJudgingEngine extends ChangeNotifier {
   VideoPlayerController? get loopController => _loopController;
   String? get supabaseLoopUrl => _supabaseLoopUrl;
   bool get isEvaluatingAi => _isEvaluatingAi;
+  bool get hasFinalizedVerdict => !_isEvaluatingAi && _aiReport != null;
   bool get isUploadingLoop => _isUploadingLoop;
   String? get errorMessage => _errorMessage;
+  String? get lastMatchHistorySyncError => _lastMatchHistorySyncError;
 
   void setImprovTwistCompleted(
     bool completed, {
@@ -900,19 +889,17 @@ class TriModalJudgingEngine extends ChangeNotifier {
   }
 
   /// Top 3 millisecond telemetry receipt stamps for verdict & Premiere Reel export.
+  /// P1.1 & P1.4: Returns empty while analyzing and NEVER fabricates hardcoded
+  /// placeholder timestamps.
   List<String> get millisecondReceiptStamps {
     final r = _aiReport;
-    if (r == null) {
-      return const <String>[
-        '[00:04.180] 🔥 VOCAL PEAK (-14.2 dBFS)',
-        '[00:15.420] 🎭 CURVEBALL EMOTIONAL PIVOT',
-        '[00:24.890] 🎬 CLIMAX OCULAR LOCK',
-      ];
+    if (_isEvaluatingAi || r == null) {
+      return const <String>[];
     }
-    if (r.receiptStamps.length >= 3) {
+    if (r.receiptStamps.isNotEmpty) {
       return r.receiptStamps.take(3).toList();
     }
-    final stamps = <String>[...r.receiptStamps];
+    final stamps = <String>[];
     if (r.vocalProsodyShifts.isNotEmpty) {
       final v = r.vocalProsodyShifts.first;
       final ts = AiTelemetricsReport.formatMillisecondTimestamp(v.timestampMs);
@@ -930,9 +917,6 @@ class TriModalJudgingEngine extends ChangeNotifier {
     for (final proof in r.millisecondProofTimestamps) {
       if (stamps.length >= 3) break;
       stamps.add('$proof 🎬 Verified multimodal delivery beat');
-    }
-    while (stamps.length < 3) {
-      stamps.add('[00:15.420] 🎬 Verified soundstage delivery beat');
     }
     return stamps.take(3).toList();
   }
@@ -1026,22 +1010,26 @@ class TriModalJudgingEngine extends ChangeNotifier {
     }
   }
 
-  double get aiScore =>
-      ((_aiReport?.overallAiScore ?? 86.0) + calibrationStrictnessDelta)
-          .clamp(0.0, 100.0)
-          .toDouble();
+  /// P1.1 / P1.2 / P1.3: Returns 0.0 while evaluating (never fake 86.0) and
+  /// NEVER adds `calibrationStrictnessDelta` dynamically so locked scores are
+  /// 100% deterministic and immutable when calibration feedback is tapped.
+  double get aiScore {
+    if (!hasFinalizedVerdict) return 0.0;
+    return (_aiReport!.overallAiScore).clamp(0.0, 100.0).toDouble();
+  }
 
   double get peerScore {
-    if (_peerVotes.isEmpty) return 0.0;
+    final cfg = GameSettingsModal.latestConfig;
+    if (!cfg.peerJudgingEnabled || _peerVotes.isEmpty) return 0.0;
     final sum = _peerVotes.fold<double>(0.0, (acc, v) => acc + v);
     return (sum / _peerVotes.length).clamp(0.0, 100.0).toDouble();
   }
 
   double get socialScore {
+    final cfg = GameSettingsModal.latestConfig;
+    if (!cfg.socialJudgingEnabled) return 0.0;
     final weightedEngagement =
         (_externalShares * 6) + (_externalReactions * 3) + _loopCompletions;
-    // Baseline studio crowd reaction (78.0) + viral share boost so unshared rounds
-    // are never penalized by 0 * 0.15 weight.
     final raw = 76.0 + 8.5 * math.log(1 + weightedEngagement);
     return raw.clamp(0.0, 100.0).toDouble();
   }
@@ -1095,29 +1083,48 @@ class TriModalJudgingEngine extends ChangeNotifier {
     );
   }
 
-  double get compositeTriModalScore {
+  /// Pure deterministic composite arithmetic (P1.2):
+  /// Disabled pillars contribute strictly `0.0`, active weights sum to `1.0`,
+  /// and there is ZERO hidden phantom offset.
+  double _computeDeterministicComposite() {
+    if (_aiReport == null) return 0.0;
     final w = normalizedWeights;
     final cfg = GameSettingsModal.latestConfig;
-    double score =
-        (aiScore * w.aiW) + (peerScore * w.peerW) + (socialScore * w.socialW) + _improvBonus;
+    final double rawAi = (_aiReport!.overallAiScore).clamp(0.0, 100.0).toDouble();
+    final double rawPeer = peerScore;
+    final double rawSocial = socialScore;
+
+    double score = (rawAi * w.aiW) +
+        (rawPeer * w.peerW) +
+        (rawSocial * w.socialW) +
+        _improvBonus;
+
     // Fixture #4: Stone-Faced 1.20x Method Bonus or -15pt Character Broken penalty
     if (cfg.stoneFacedNoLaughHazard) {
       if (_characterBrokenPenalty) {
         score -= 15.0;
-      } else {
+      } else if (rawAi >= 50.0) {
         score *= 1.20;
       }
     }
-    // Fixture #7: Standing Ovation Crowd Combo (1.15x)
-    if (_standingOvationCrowdCombo) {
+    // Fixture #7: Standing Ovation Crowd Combo (1.15x) — only when take met stage bar
+    if (_standingOvationCrowdCombo && rawAi >= 60.0) {
       score *= 1.15;
     }
     // Fixture #15: Speakeasy Double-or-Nothing Subtext Dare (1.25x)
-    if (_speakeasySubtextMultiplierActive ||
-        cfg.speakeasyDoubleOrNothingSubtext) {
+    if ((_speakeasySubtextMultiplierActive ||
+            cfg.speakeasyDoubleOrNothingSubtext) &&
+        rawAi >= 50.0) {
       score *= 1.25;
     }
     return score.clamp(0.0, 100.0).toDouble();
+  }
+
+  /// P1.1 & P1.3: Returns `0.0` while evaluating and returns the immutable
+  /// locked composite score once finalized.
+  double get compositeTriModalScore {
+    if (!hasFinalizedVerdict) return 0.0;
+    return _lockedCompositeScore ?? _computeDeterministicComposite();
   }
 
   ({String title, String subtitle, Color accent}) get showstopperArchetype {
@@ -1175,6 +1182,8 @@ class TriModalJudgingEngine extends ChangeNotifier {
       );
     }
     _isEvaluatingAi = true;
+    _aiReport = null;
+    _lockedCompositeScore = null;
     _errorMessage = null;
     _safeNotifyListeners();
     final startedAt = DateTime.now();
@@ -1324,7 +1333,7 @@ STRICT SCORING DISTRIBUTION MATRIX (MANDATORY):
 - Score below 50 ("0-49_LOW_ENERGY_OR_MISSED_CUE") for low energy, dead air/silence (mean audio below -38 dBFS or activeSpeechRatio < 0.15), short/aborted takes (< 3 seconds), camera-away takes (`facePresenceRatio < 0.25`), or completely missed Director Cues.
 
 MILLISECOND TELEMETRY PROOF REQUIREMENT:
-You MUST cite at least 2 real timestamped moments in `directorNote` / `director_critique` (e.g., "[00:04.180]", "[00:15.420]") referencing real telemetry epochs or `peakMicroEvents`, return 3 exact millisecond receipts in `receiptStamps` and `millisecond_proof_timestamps`, 1 concrete `improvementTip` for the next take, plus detailed `facial_micro_expressions` and `vocal_prosody_shifts` arrays with `timestamp_ms`.
+You MUST cite real timestamped moments in `directorNote` / `director_critique` (formatted as "[MM:SS.mmm]") grounded strictly in real telemetry epochs or `peakMicroEvents` within the captured take duration, return real millisecond receipts in `receiptStamps` and `millisecond_proof_timestamps`, 1 concrete `improvementTip` for the next take, plus detailed `facial_micro_expressions` and `vocal_prosody_shifts` arrays with exact `timestamp_ms`. NEVER fabricate timestamps when no real frames or audio exist.
 ''';
 
       final quickPlaySceneMeta = QuickPlayCatalog.byId(scene.id);
@@ -1373,16 +1382,14 @@ Return strict JSON matching this exact schema (preserving required top-level cam
   "facialExpressiveness": <number 0-100>,
   "vocalDynamism": <number 0-100>,
   "overallAIScore": <number 0-100>,
-  "directorNote": "<ruthless, specific 2-sentence Hollywood casting director critique citing >=2 real timestamped moments like [00:04.180] and [00:15.420]>",
+  "directorNote": "<ruthless, specific 2-sentence Hollywood casting director critique citing real [MM:SS.mmm] moments grounded in the telemetry timeline above>",
   "virtualPanel": [
     {"role": "The Casting Director", "weightPercent": 40, "score": <number 0-100>, "note": "<1 sharp sentence on script & timing>"},
     {"role": "The Method Acting Coach", "weightPercent": 35, "score": <number 0-100>, "note": "<1 sharp sentence on emotional/baseline shift>"},
     {"role": "The Box Office Executive", "weightPercent": 25, "score": <number 0-100>, "note": "<1 sharp sentence on star presence & camera magnetism>"}
   ],
   "receiptStamps": [
-    "[00:04.180] <short concrete receipt observation>",
-    "[00:15.420] <short concrete receipt observation>",
-    "[00:24.890] <short concrete receipt observation>"
+    "[MM:SS.mmm] <short concrete receipt observation grounded in captured telemetry>"
   ],
   "improvementTip": "<1 concrete, actionable coaching adjustment for the very next take>",
   "microExpressionHighlights": [
@@ -1400,15 +1407,13 @@ Return strict JSON matching this exact schema (preserving required top-level cam
   "vocal_cadence_score": <number 0-100>,
   "director_cue_fidelity": <number 0-100>,
   "millisecond_proof_timestamps": [
-    "[00:04.180]",
-    "[00:15.420]",
-    "[00:24.890]"
+    "[MM:SS.mmm]"
   ],
   "scoring_tier": "<90-100_OSCAR_LEVEL | 70-89_AVERAGE_ATTEMPT | 50-69_FLAT_DELIVERY | 0-49_LOW_ENERGY_OR_MISSED_CUE>",
-  "director_critique": "<same ruthless 2-sentence Hollywood casting director critique citing >=2 real timestamped moments>",
+  "director_critique": "<same ruthless 2-sentence Hollywood casting director critique citing real [MM:SS.mmm] moments>",
   "facial_micro_expressions": [
     {
-      "timestamp_ms": <exact int millisecond timestamp e.g. 4180>,
+      "timestamp_ms": <exact int millisecond timestamp within captured duration>,
       "micro_expression": "<specific facial micro-expression or ocular shift detected>",
       "intensity": <number 0.0-1.0>,
       "impact_on_score": "<how this frame helped or hurt the score>"
@@ -1416,9 +1421,9 @@ Return strict JSON matching this exact schema (preserving required top-level cam
   ],
   "vocal_prosody_shifts": [
     {
-      "timestamp_ms": <exact int millisecond timestamp e.g. 15420>,
-      "prosody_shift": "<specific vocal cadence, pitch, or 15s curveball pivot>",
-      "decibel_level_db": <number dBFS e.g. -14.2>,
+      "timestamp_ms": <exact int millisecond timestamp within captured duration>,
+      "prosody_shift": "<specific vocal cadence, pitch, or curveball pivot>",
+      "decibel_level_db": <number dBFS>,
       "impact_on_score": "<how this vocal beat helped or hurt the score>"
     }
   ]
@@ -1565,26 +1570,41 @@ Return strict JSON matching this exact schema (preserving required top-level cam
               (smileVariance < 0.0004 &&
                   browVariance < 0.0004 &&
                   mouthActivity < 4.0));
-      final bool isSilentSpeechSyncFail = voiceTeleprompterReport != null &&
+      // P0.3: When Android camera audio lock bypassed live STT, never treat
+      // starved live STT as a silent take — vocal delivery lives in the MP4.
+      final bool androidMicLockBypassed =
+          voiceTeleprompterReport?.androidMicLockBypassed == true;
+      final bool isSilentSpeechSyncFail = !androidMicLockBypassed &&
+          voiceTeleprompterReport != null &&
           voiceTeleprompterReport.speechRecognitionAvailable &&
           (voiceTeleprompterReport.spokenWordCount == 0 ||
               (voiceTeleprompterReport.totalScriptWords > 5 &&
                   voiceTeleprompterReport.wordSyncAccuracyPct < 15.0));
-      final bool isAntiCheeseSilenceFail =
-          (hasAudioProsody && activeSpeechRatio < 0.15) ||
-              isSilentSpeechSyncFail;
+      final bool isAntiCheeseSilenceFail = !androidMicLockBypassed &&
+          ((hasAudioProsody && activeSpeechRatio < 0.15) ||
+              isSilentSpeechSyncFail);
 
-      final bool isLowEnergyOrSilence =
-          samples.length < 2 || avgDecibels < -38.0 || isAntiCheeseSilenceFail;
+      final bool belowStudioDbFloor = avgDecibels < -38.0;
+      final bool isLowEnergyOrSilence = (!androidMicLockBypassed &&
+              (samples.length < 2 || belowStudioDbFloor)) ||
+          isAntiCheeseSilenceFail;
 
-      final midTimestampMs =
-          ((samples.length.clamp(2, 30).toInt() * 1000) * 0.42).round();
-      final climaxTimestampMs =
-          ((samples.length.clamp(2, 30).toInt() * 1000) * 0.78).round();
+      // P1.4: Silent / anti-cheese failed takes never receive a contradictory
+      // +5.0 improv bonus.
+      if (isAntiCheeseSilenceFail) {
+        _improvBonus = 0.0;
+      }
+
+      final int estimatedDurationMs =
+          math.max(3000, samples.length.clamp(3, 30).toInt() * 1000);
+      final int earlyTimestampMs = (estimatedDurationMs * 0.20).round();
+      final int midTimestampMs = (estimatedDurationMs * 0.50).round();
+      final int climaxTimestampMs = (estimatedDurationMs * 0.82).round();
 
       String firstProofStamp =
-          AiTelemetricsReport.formatMillisecondTimestamp(4180);
-      String secondProofStamp = '[00:15.420]';
+          AiTelemetricsReport.formatMillisecondTimestamp(earlyTimestampMs);
+      String secondProofStamp =
+          AiTelemetricsReport.formatMillisecondTimestamp(midTimestampMs);
       String thirdProofStamp =
           AiTelemetricsReport.formatMillisecondTimestamp(climaxTimestampMs);
       if (rawPeaks.isNotEmpty && rawPeaks.first is Map) {
@@ -1657,8 +1677,9 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         final String syncDetail = voiceTeleprompterReport != null
             ? '${voiceTeleprompterReport.spokenWordCount}/${voiceTeleprompterReport.totalScriptWords} words (${voiceTeleprompterReport.wordSyncAccuracyPct.round()}% sync, ${voiceTeleprompterReport.deadAirSeconds.toStringAsFixed(1)}s dead air)'
             : '${(activeSpeechRatio * 100.0).toStringAsFixed(0)}% active speech';
-        calibratedCritique =
-            'Quiet on set wasn\'t meant for YOU, star! Silent take detected ($syncDetail · ${avgDecibels.toStringAsFixed(1)} dBFS). Between $firstProofStamp and $secondProofStamp your mic stayed ghost-quiet instead of delivering "${scene.directorCue}" — speak your lines out loud on the next take!';
+        calibratedCritique = belowStudioDbFloor
+            ? 'Quiet on set wasn\'t meant for YOU, star! Low vocal level detected ($syncDetail · ${avgDecibels.toStringAsFixed(1)} dBFS, below the -38.0 dBFS studio floor). Deliver "${scene.directorCue}" clearly into the mic on the next take!'
+            : 'Script delivery did not register cleanly ($syncDetail · avg ${avgDecibels.toStringAsFixed(1)} dBFS). Articulate each cue in "${scene.title}" clearly on the next take!';
       } else {
         final durationFactor = (samples.length.clamp(2, 20).toInt() / 20.0) * 10.0;
         final projectionFactor =
@@ -1753,8 +1774,8 @@ Return strict JSON matching this exact schema (preserving required top-level cam
                 timestampMs: ts,
                 microExpression: 'On-device FACS peak: $tag',
                 intensity: inten,
-                impactOnScore: isAntiFakeFail
-                    ? '-14.0 pts · Insufficient framing lock'
+                impactOnScore: (isAntiFakeFail || isLowEnergyOrSilence)
+                    ? '0.0 pts · Visual shift unbacked by spoken vocal delivery'
                     : '+7.5 pts · Verified on-device ML Kit facial shift',
               ),
             );
@@ -1764,7 +1785,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
       if (facialEvents.isEmpty) {
         facialEvents.addAll(<FacialMicroExpressionTelemetry>[
           FacialMicroExpressionTelemetry(
-            timestampMs: 680,
+            timestampMs: earlyTimestampMs,
             microExpression: (isLowEnergyOrSilence || isAntiFakeFail)
                 ? 'Static neutral gaze — minimal brow/orbicularis activation'
                 : 'Asymmetric brow contraction & upper-lid tension lock',
@@ -1789,10 +1810,15 @@ Return strict JSON matching this exact schema (preserving required top-level cam
       final String vocalReceiptLabel = peakVocalLabels.isNotEmpty
           ? peakVocalLabels.first.toString()
           : secondProofStamp;
+      final String vocalReceiptText = isLowEnergyOrSilence
+          ? (belowStudioDbFloor
+              ? 'Vocal energy below -38.0 dBFS studio floor (${avgDecibels.toStringAsFixed(1)} dBFS)'
+              : 'Mic level ${avgDecibels.toStringAsFixed(1)} dBFS — spoken script cue not recognized')
+          : '${vocalBurstCount > 0 ? "$vocalBurstCount vocal surges" : "Dynamic delivery"} (+${dynamicRangeDb.toStringAsFixed(1)} dB range)';
       final List<String> fallbackReceipts = <String>[
         '$firstProofStamp — ${isAntiFakeFail ? "Face dropped out of frame (${(facePresence * 100.0).toStringAsFixed(0)}% presence)" : "Opening gaze & brow lock (${eyeLineLock.toStringAsFixed(0)}% eyeline)"}',
-        '$vocalReceiptLabel — ${isLowEnergyOrSilence ? "Vocal energy below studio floor (${avgDecibels.toStringAsFixed(1)} dBFS)" : "${vocalBurstCount > 0 ? "$vocalBurstCount vocal surges" : "Dynamic delivery"} (+${dynamicRangeDb.toStringAsFixed(1)} dB range)"}',
-        '$thirdProofStamp — ${detectedLaughBreak ? "Stone-Faced break detected (+smile delta burst)" : (curveballLatencyMs != null ? "Curveball pivot captured in ${curveballLatencyMs}ms" : "Climax button at ${peakDecibels.toStringAsFixed(1)} dBFS")}',
+        '$vocalReceiptLabel — $vocalReceiptText',
+        '$thirdProofStamp — ${detectedLaughBreak ? "Stone-Faced break detected (+smile delta burst)" : (curveballLatencyMs != null ? "Curveball pivot captured in ${curveballLatencyMs}ms" : (isLowEnergyOrSilence ? "Take ended without verified vocal climax (${peakDecibels.toStringAsFixed(1)} dBFS peak)" : "Climax button at ${peakDecibels.toStringAsFixed(1)} dBFS"))}',
       ];
       final String fallbackTip = isAntiFakeFail
           ? 'Center your eyes in the key light and keep your face locked in frame for the entire 30s take.'
@@ -1830,19 +1856,23 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         facialMicroExpressions: facialEvents,
         vocalProsodyShifts: <VocalProsodyShiftTelemetry>[
           VocalProsodyShiftTelemetry(
-            timestampMs: 1180,
+            timestampMs: earlyTimestampMs,
             prosodyShift: isLowEnergyOrSilence
-                ? 'Sub-threshold mumble / flat consonant attack'
+                ? (belowStudioDbFloor
+                    ? 'Sub-threshold mumble / below -38.0 dBFS studio floor'
+                    : 'Ambient mic input (${avgDecibels.toStringAsFixed(1)} dBFS) without clear spoken lines')
                 : 'Crisp diaphragm attack & deliberate cadence pacing',
             decibelLevelDb: avgDecibels,
             impactOnScore: isLowEnergyOrSilence
-                ? '-16.0 pts · Below -38 dBFS casting floor'
+                ? (belowStudioDbFloor
+                    ? '-16.0 pts · Below -38.0 dBFS casting floor'
+                    : '-16.0 pts · Unrecognized spoken script lines')
                 : '+7.0 pts · Clean studio mic presence',
           ),
           VocalProsodyShiftTelemetry(
             timestampMs: climaxTimestampMs,
             prosodyShift: isLowEnergyOrSilence
-                ? 'Trailing volume drop on final clause'
+                ? 'Trailing volume drop / missing climax button'
                 : 'Peak emotional inflection (${peakDecibels.toStringAsFixed(1)} dBFS climax)',
             decibelLevelDb: peakDecibels,
             impactOnScore: isLowEnergyOrSilence
@@ -1856,6 +1886,9 @@ Return strict JSON matching this exact schema (preserving required top-level cam
       final elapsed = DateTime.now().difference(startedAt);
       if (elapsed < const Duration(seconds: 2)) {
         await Future<void>.delayed(const Duration(seconds: 2) - elapsed);
+      }
+      if (_aiReport != null) {
+        _lockedCompositeScore = _computeDeterministicComposite();
       }
       _isEvaluatingAi = false;
       _safeNotifyListeners();
@@ -1965,12 +1998,20 @@ Return strict JSON matching this exact schema (preserving required top-level cam
       _peerVotes[_peerVotes.length - 1] =
           sliderScore.clamp(0.0, 100.0).toDouble();
     }
+    if (hasFinalizedVerdict &&
+        GameSettingsModal.latestConfig.peerJudgingEnabled) {
+      _lockedCompositeScore = _computeDeterministicComposite();
+    }
     _safeNotifyListeners();
   }
 
   void applyRemotePeerVote(double voteScore) {
     if (_isDisposed) return;
     _peerVotes.add(voteScore.clamp(0.0, 100.0).toDouble());
+    if (hasFinalizedVerdict &&
+        GameSettingsModal.latestConfig.peerJudgingEnabled) {
+      _lockedCompositeScore = _computeDeterministicComposite();
+    }
     _safeNotifyListeners();
   }
 
@@ -2002,6 +2043,9 @@ Return strict JSON matching this exact schema (preserving required top-level cam
   }) async {
     if (_isDisposed) return;
     _peerVotes.add(voteScore.clamp(0.0, 100.0).toDouble());
+    if (hasFinalizedVerdict && GameSettingsModal.latestConfig.peerJudgingEnabled) {
+      _lockedCompositeScore = _computeDeterministicComposite();
+    }
     _safeNotifyListeners();
 
     final client = supabaseOrNull;
@@ -2023,6 +2067,29 @@ Return strict JSON matching this exact schema (preserving required top-level cam
     }
   }
 
+  /// True only for active 6-character joinable online multiplayer rooms.
+  static bool isJoinableMultiplayerRoomCode(String roomCode) {
+    final clean = roomCode.trim().toUpperCase();
+    if (clean.length != 6) return false;
+    const nonJoinable = <String>{
+      'SOLOQP',
+      'STAGE1',
+      'STORY1',
+      'COUCH1',
+      'VAULT1',
+      'SPEAK1',
+      'CATTLE',
+    };
+    if (nonJoinable.contains(clean) ||
+        clean.startsWith('SOLO') ||
+        clean.startsWith('STORY') ||
+        clean.startsWith('COUCH') ||
+        clean.startsWith('LOCAL')) {
+      return false;
+    }
+    return RegExp(r'^[A-Z0-9]{6}$').hasMatch(clean);
+  }
+
   static String buildViralShareCaption({
     required double score,
     required String characterName,
@@ -2030,8 +2097,11 @@ Return strict JSON matching this exact schema (preserving required top-level cam
     required String roomCode,
   }) {
     final formattedScore = score.toStringAsFixed(1);
-    final cleanRoom = roomCode.trim().isEmpty ? 'STAGE1' : roomCode.trim();
-    return "🎬 I just scored $formattedScore/100 as $characterName in '$sceneTitle' on ACT LIKE IT™! Think you can beat my take? Join my soundstage: https://act-like-it.vercel.app/?room=$cleanRoom #ActLikeIt #MethodActing";
+    final cleanRoom = roomCode.trim().toUpperCase();
+    final String shareLink = isJoinableMultiplayerRoomCode(cleanRoom)
+        ? 'Join my soundstage: https://act-like-it.vercel.app/?room=$cleanRoom'
+        : 'Play free at https://act-like-it.vercel.app';
+    return "🎬 I just scored $formattedScore/100 as $characterName in '$sceneTitle' on ACT LIKE IT™! Think you can beat my take? $shareLink #ActLikeIt #MethodActing";
   }
 
   Future<void> sharePerformanceClipExternally({
@@ -2075,17 +2145,33 @@ Return strict JSON matching this exact schema (preserving required top-level cam
     _externalShares += 1;
     _externalReactions += 4;
     _loopCompletions += 6;
+    if (hasFinalizedVerdict &&
+        GameSettingsModal.latestConfig.socialJudgingEnabled) {
+      _lockedCompositeScore = _computeDeterministicComposite();
+    }
     _safeNotifyListeners();
   }
 
-  Future<void> exportAndSharePremiereReel({
+  /// P2.2: Exports & shares the actual recorded `.mp4` Premiere Reel when
+  /// available (`shareScorecardImageOnly: false`), or the PNG Score Card when
+  /// explicitly requested (`shareScorecardImageOnly: true`).
+  Future<({bool sharedVideo, bool sharedImage, String statusMessage})>
+      exportAndSharePremiereReel({
     required ScenePrompt scene,
     required String actorDisplayName,
     required int roundNumber,
     String roomCode = 'STAGE1',
+    String? recordedVideoPath,
     Uint8List? scorecardPngBytes,
+    bool shareScorecardImageOnly = false,
   }) async {
-    if (_isDisposed) return;
+    if (_isDisposed) {
+      return (
+        sharedVideo: false,
+        sharedImage: false,
+        statusMessage: 'Stage disposed.',
+      );
+    }
     final archetype = showstopperArchetype;
     final criticQuote = FeedbackEngine.getFeedbackForScore(
       compositeTriModalScore,
@@ -2102,6 +2188,9 @@ Return strict JSON matching this exact schema (preserving required top-level cam
     );
 
     final receipts = millisecondReceiptStamps.join('\n');
+    final cfg = GameSettingsModal.latestConfig;
+    final peerLine =
+        cfg.peerJudgingEnabled ? '${peerScore.toStringAsFixed(0)}/100' : 'OFF';
     final payload = '''
 $viralCaption
 
@@ -2110,35 +2199,62 @@ $viralCaption
 Actor: $actorDisplayName · 🏆 ${archetype.title}
 Scene: "${scene.title}" — ${scene.characterName} (${scene.filmOrSeries}, ${scene.releaseYear})
 📊 TRI-MODAL VERDICT: ${compositeTriModalScore.toStringAsFixed(1)} / 100${_improvBonus > 0 ? ' (+5.0 IMPROV BONUS)' : ''}
-• Facial Expression: ${(_aiReport?.facialExpressionScore ?? 86).toStringAsFixed(0)}/100
-• Vocal Cadence: ${(_aiReport?.vocalCadenceScore ?? 85).toStringAsFixed(0)}/100
-• Cue Fidelity: ${(_aiReport?.directorCueFidelity ?? 86).toStringAsFixed(0)}/100
-• Peer Score: ${peerScore.toStringAsFixed(0)}/100
-
-⏱️ MILLISECOND AI RECEIPTS:
-$receipts
-
+• Facial Expression: ${(_aiReport?.facialExpressionScore ?? 0).toStringAsFixed(0)}/100
+• Vocal Cadence: ${(_aiReport?.vocalCadenceScore ?? 0).toStringAsFixed(0)}/100
+• Cue Fidelity: ${(_aiReport?.directorCueFidelity ?? 0).toStringAsFixed(0)}/100
+• Peer Score: $peerLine
+${receipts.isNotEmpty ? '\n⏱️ MILLISECOND AI RECEIPTS:\n$receipts\n' : ''}
 🗣️ Critic's Verdict: "$criticQuote"
 ''';
 
+    bool sharedVideo = false;
+    bool sharedImage = false;
+    String statusMessage = 'Shared Premiere Reel caption.';
+
     try {
-      if (scorecardPngBytes != null && scorecardPngBytes.isNotEmpty) {
-        await SharePlus.instance.share(
-          ShareParams(
-            files: <XFile>[
-              XFile.fromData(
-                scorecardPngBytes,
-                mimeType: 'image/png',
-                name: 'act_like_it_premiere_scorecard.png',
-              ),
-            ],
-            text: payload.trim(),
-          ),
-        );
-      } else {
-        await SharePlus.instance.share(
-          ShareParams(text: payload.trim()),
-        );
+      if (!shareScorecardImageOnly &&
+          !kIsWeb &&
+          recordedVideoPath != null &&
+          recordedVideoPath.trim().isNotEmpty) {
+        final mp4File = File(recordedVideoPath.trim());
+        if (mp4File.existsSync() && mp4File.lengthSync() > 0) {
+          await SharePlus.instance.share(
+            ShareParams(
+              files: <XFile>[
+                XFile(mp4File.path, mimeType: 'video/mp4'),
+              ],
+              text: viralCaption,
+            ),
+          );
+          sharedVideo = true;
+          statusMessage = 'Shared Premiere Reel (.mp4) video clip!';
+        }
+      }
+
+      if (!sharedVideo) {
+        if (scorecardPngBytes != null && scorecardPngBytes.isNotEmpty) {
+          await SharePlus.instance.share(
+            ShareParams(
+              files: <XFile>[
+                XFile.fromData(
+                  scorecardPngBytes,
+                  mimeType: 'image/png',
+                  name: 'act_like_it_premiere_scorecard.png',
+                ),
+              ],
+              text: payload.trim(),
+            ),
+          );
+          sharedImage = true;
+          statusMessage = shareScorecardImageOnly
+              ? 'Shared Hollywood Score Card (PNG)!'
+              : 'Recorded MP4 unavailable on this device — shared Score Card (PNG).';
+        } else {
+          await SharePlus.instance.share(
+            ShareParams(text: payload.trim()),
+          );
+          statusMessage = 'Shared Premiere Verdict text.';
+        }
       }
     } catch (_) {
       try {
@@ -2149,14 +2265,21 @@ $receipts
     _externalShares += 1;
     _externalReactions += 5;
     _loopCompletions += 6;
+    if (hasFinalizedVerdict && cfg.socialJudgingEnabled) {
+      _lockedCompositeScore = _computeDeterministicComposite();
+    }
     _safeNotifyListeners();
+    return (
+      sharedVideo: sharedVideo,
+      sharedImage: sharedImage,
+      statusMessage: statusMessage,
+    );
   }
 
   /// Auto-saves the completed round's Tri-Modal scores (`ai_score`, `peer_score`,
   /// `social_score`, `final_score`) and `is_win` status into the Supabase
-  /// `public.match_history` table (and queues via `OfflineManager` if offline).
-  /// Uses a deterministic per-round ID so re-saving after Peer/Social updates
-  /// never creates duplicate rows.
+  /// `public.match_history` table (and queues via `OfflineManager` ONLY when
+  /// genuinely offline, while capturing exact `PostgrestException` diagnostics).
   Future<MatchHistoryRecord> saveRoundResultToMatchHistory({
     required String playerId,
     required ScenePrompt scene,
@@ -2170,57 +2293,33 @@ $receipts
         'mh_${scene.id}_${DateTime.now().millisecondsSinceEpoch}';
 
     bool insertedIntoSupabase = _hasSyncedRoundToSupabase;
-    final client = supabaseOrNull;
+    _lastMatchHistorySyncError = null;
 
-    if (!isOfflineLocalParty &&
-        !insertedIntoSupabase &&
-        client != null &&
-        OfflineManager.instance.isOnline) {
-      try {
-        var authUser = client.auth.currentUser;
-        if (authUser == null) {
-          try {
-            final anonRes = await client.auth.signInAnonymously();
-            authUser = anonRes.user;
-          } catch (_) {}
-        }
+    final candidateRecord = MatchHistoryRecord(
+      id: _roundHistoryId!,
+      playerId: playerId,
+      sceneId: scene.id,
+      sceneTitle: scene.title,
+      filmOrSeries: scene.filmOrSeries,
+      aiScore: aiScore,
+      peerScore: peerScore,
+      socialScore: socialScore,
+      finalScore: finalComposite,
+      isWin: isWin,
+      syncedToSupabase: insertedIntoSupabase,
+      createdAt: DateTime.now().toUtc(),
+    );
 
-        final resolvedPlayerId = authUser?.id ?? playerId;
-        if (_uuidRegex.hasMatch(resolvedPlayerId)) {
-          // Ensure public.profiles row exists to satisfy match_history_player_id_fkey
-          if (authUser != null) {
-            try {
-              await client.from('profiles').upsert(
-                {
-                  'id': authUser.id,
-                  'username':
-                      'actor_${authUser.id.substring(0, 8)}_${DateTime.now().millisecondsSinceEpoch % 10000}',
-                  'display_name': 'Stage Actor',
-                },
-                onConflict: 'id',
-                ignoreDuplicates: true,
-              );
-            } catch (_) {}
-          }
-
-          final validSceneUuid = _uuidRegex.hasMatch(scene.id);
-
-          await client.from('match_history').insert({
-            'player_id': resolvedPlayerId,
-            if (validSceneUuid) 'scene_id': scene.id,
-            'ai_score': double.parse(aiScore.toStringAsFixed(2)),
-            'peer_score': double.parse(peerScore.toStringAsFixed(2)),
-            'social_score': double.parse(socialScore.toStringAsFixed(2)),
-            'final_score': double.parse(finalComposite.toStringAsFixed(2)),
-            'is_win': isWin,
-            'created_at': DateTime.now().toUtc().toIso8601String(),
-          });
-          insertedIntoSupabase = true;
-          _hasSyncedRoundToSupabase = true;
-        }
-      } catch (_) {
-        // Fallback to OfflineManager Store & Forward queue if network or RLS rejects
+    if (!isOfflineLocalParty && !insertedIntoSupabase) {
+      final res = await OfflineManager.instance
+          .insertMatchHistoryRowToSupabase(candidateRecord);
+      if (res.synced) {
+        insertedIntoSupabase = true;
+        _hasSyncedRoundToSupabase = true;
+        _lastMatchHistorySyncError = null;
+      } else {
         insertedIntoSupabase = false;
+        _lastMatchHistorySyncError = res.errorMessage;
       }
     }
 
@@ -2238,6 +2337,7 @@ $receipts
 
     if (record.syncedToSupabase) {
       _hasSyncedRoundToSupabase = true;
+      _lastMatchHistorySyncError = null;
     }
 
     _hasSavedMatchHistory = true;
@@ -2318,8 +2418,9 @@ class TriModalJudgingScreen extends StatefulWidget {
 class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     with WidgetsBindingObserver {
   late final TriModalJudgingEngine _engine;
-  AudioPlayer? _verdictStingPlayer;
   RealtimeChannel? _judgingRealtimeChannel;
+  final ScrollController _verdictScrollController = ScrollController();
+  final FocusNode _calibrationCommentFocusNode = FocusNode();
   double _peerSliderValue = 90.0;
   int _selectedPassAndPlayRating1To10 = 9;
   // Zero dummy peer ratings: only real cast votes submitted during judging are stored
@@ -2342,6 +2443,30 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
       TextEditingController();
   String? _selectedCalibrationRating;
   bool _calibrationFeedbackSubmitted = false;
+
+  void _pauseReplayVideo() {
+    final ctrl = _engine.loopController;
+    if (ctrl != null && ctrl.value.isInitialized && ctrl.value.isPlaying) {
+      unawaited(ctrl.pause());
+      if (mounted && _isPlaying) {
+        setState(() => _isPlaying = false);
+      }
+    }
+  }
+
+  void _onVerdictScroll() {
+    if (!_verdictScrollController.hasClients) return;
+    // P0.1: Auto-pause looping take replay when user scrolls past the player
+    if (_verdictScrollController.offset > 360.0) {
+      _pauseReplayVideo();
+    }
+  }
+
+  void _onCalibrationFocusChanged() {
+    if (_calibrationCommentFocusNode.hasFocus) {
+      _pauseReplayVideo();
+    }
+  }
 
   ScenePrompt get _scene =>
       widget.lobbySession.activeScene ??
@@ -2418,6 +2543,8 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _verdictScrollController.addListener(_onVerdictScroll);
+    _calibrationCommentFocusNode.addListener(_onCalibrationFocusChanged);
     _engine = TriModalJudgingEngine();
     final cfg = GameSettingsModal.latestConfig;
     final isLifeImprov =
@@ -2627,8 +2754,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                     )
                   : widget.lobbySession;
               _hasAdvancedFromJudging = true;
-              _verdictStingPlayer?.stop();
-              _engine.loopController?.pause();
+              _pauseReplayVideo();
               if (finalizeMatch) {
                 Navigator.of(context).pushReplacement(
                   MaterialPageRoute(
@@ -2698,8 +2824,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
-      _verdictStingPlayer?.stop();
-      _engine.loopController?.pause();
+      _pauseReplayVideo();
     }
   }
 
@@ -2842,8 +2967,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     _hasAdvancedFromJudging = true;
     _onlineWrapHandoffTimer?.cancel();
     HapticFeedback.heavyImpact();
-    _verdictStingPlayer?.stop();
-    _engine.loopController?.pause();
+    _pauseReplayVideo();
 
     await turnSync.completeActorTurn(
       actorProfileId: widget.performerUserId,
@@ -2868,9 +2992,11 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   void dispose() {
     _onlineWrapHandoffTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    _verdictScrollController.removeListener(_onVerdictScroll);
+    _verdictScrollController.dispose();
+    _calibrationCommentFocusNode.removeListener(_onCalibrationFocusChanged);
+    _calibrationCommentFocusNode.dispose();
     _aiCalibrationCommentController.dispose();
-    _verdictStingPlayer?.stop();
-    _verdictStingPlayer?.dispose();
     try {
       final ch = _judgingRealtimeChannel;
       if (ch != null) {
@@ -2897,8 +3023,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     }
     _hasAdvancedFromJudging = true;
     HapticFeedback.heavyImpact();
-    _verdictStingPlayer?.stop();
-    _engine.loopController?.pause();
+    _pauseReplayVideo();
     Navigator.of(context).pop<double?>(_engine.compositeTriModalScore);
   }
 
@@ -2924,7 +3049,8 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
       appBar: GameAppBar(
         title: 'Tri-Modal Judging',
         activeRoomCode: widget.lobbySession.roomCode,
-        latestCompositeScore: _engine.compositeTriModalScore,
+        latestCompositeScore:
+            _engine.hasFinalizedVerdict ? _engine.compositeTriModalScore : null,
         onBackOverride:
             requiresScoreReturn ? _handleStoryVerdictBack : null,
         extraActions: [
@@ -2934,7 +3060,9 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  'Composite: ${_engine.compositeTriModalScore.toStringAsFixed(1)}',
+                  _engine.hasFinalizedVerdict
+                      ? 'Composite: ${_engine.compositeTriModalScore.toStringAsFixed(1)}'
+                      : 'ANALYZING...',
                   style: const TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 13,
@@ -2962,9 +3090,10 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         ),
         child: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.all(20),
+            controller: _verdictScrollController,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
             children: [
-              if (_engine.isEvaluatingAi) ...[
+              if (!_engine.hasFinalizedVerdict) ...[
                 Container(
                   margin: const EdgeInsets.only(bottom: 14),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -2975,19 +3104,26 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.movie_creation_rounded, color: Color(0xFFFFD700), size: 24),
+                      SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: Color(0xFFFFD700),
+                        ),
+                      ),
                       SizedBox(width: 12),
                       Expanded(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            'GEMINI AI ANALYZING TELEMETRICS...',
+                            'ANALYZING TAKE · LOCKING AI DIRECTOR VERDICT...',
                             style: TextStyle(
                               fontFamily: 'monospace',
-                              fontSize: 12,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w900,
-                              letterSpacing: 1.0,
+                              letterSpacing: 0.9,
                               color: Color(0xFFFFD700),
                             ),
                           ),
@@ -3009,13 +3145,15 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
               _buildAnimeFreezeFrameClimaxBanner(),
               const SizedBox(height: 14),
               _buildStaggeredThreePillarCounters(),
-              const SizedBox(height: 14),
-              _buildShowstopperArchetypeBadgeCard(),
-              const SizedBox(height: 12),
-              DynamicFeedbackBanner(
-                compositeScore: _engine.compositeTriModalScore,
-                seed: widget.lobbySession.roundNumber,
-              ),
+              if (_engine.hasFinalizedVerdict) ...[
+                const SizedBox(height: 14),
+                _buildShowstopperArchetypeBadgeCard(),
+                const SizedBox(height: 12),
+                DynamicFeedbackBanner(
+                  compositeScore: _engine.compositeTriModalScore,
+                  seed: widget.lobbySession.roundNumber,
+                ),
+              ],
               const SizedBox(height: 16),
             Container(
               height: 240,
@@ -3206,19 +3344,41 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                     ),
                   ),
                   const SizedBox(height: 6),
-                  for (final receipt in _engine.millisecondReceiptStamps)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        receipt,
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFFF5DEB3),
+                  if (!_engine.hasFinalizedVerdict)
+                    const Text(
+                      'Extracting real millisecond facial & vocal telemetry receipts...',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    )
+                  else if (_engine.millisecondReceiptStamps.isEmpty)
+                    const Text(
+                      'No verified millisecond telemetry events captured on this take.',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    )
+                  else
+                    for (final receipt in _engine.millisecondReceiptStamps)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          receipt,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFF5DEB3),
+                            height: 1.35,
+                          ),
                         ),
                       ),
-                    ),
                 ],
               ),
             ),
@@ -3378,36 +3538,69 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                       style: TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
                     )
                   else if (report != null) ...[
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Facial Kinesiology: ${report.facialKinesiologyScore.toStringAsFixed(0)} · '
-                        'Ocular Fidelity: ${report.ocularFidelityScore.toStringAsFixed(0)} · '
-                        'Vocal Prosody: ${report.vocalProsodyScore.toStringAsFixed(0)} · '
-                        'Somatic Tension: ${report.somaticTensionScore.toStringAsFixed(0)} · '
-                        'Curveball Adaptation: ${report.curveballAdaptationScore.toStringAsFixed(0)}',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFFF59E0B),
+                    // P3.3: Readable multi-line wrapping telemetry summary (>=11.5sp, zero microscopic FittedBox squish)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        Text(
+                          'Facial: ${report.facialKinesiologyScore.toStringAsFixed(0)}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFF59E0B),
+                          ),
                         ),
-                      ),
+                        Text(
+                          '· Ocular: ${report.ocularFidelityScore.toStringAsFixed(0)}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFF59E0B),
+                          ),
+                        ),
+                        Text(
+                          '· Vocal: ${report.vocalProsodyScore.toStringAsFixed(0)}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFF59E0B),
+                          ),
+                        ),
+                        Text(
+                          '· Somatic: ${report.somaticTensionScore.toStringAsFixed(0)}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFF59E0B),
+                          ),
+                        ),
+                        Text(
+                          '· Curveball: ${report.curveballAdaptationScore.toStringAsFixed(0)}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFF59E0B),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Composite AiScore: ${report.compositeAiScore.toStringAsFixed(1)}/100 · '
-                        'Tier: ${report.formattedScoringTierBadge} · '
-                        'Proof: ${report.millisecondProofTimestamps.join(" ")}',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          color: Color(0xFF00E5FF),
-                        ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'AI Score: ${report.compositeAiScore.toStringAsFixed(1)}/100 · '
+                      'Tier: ${report.formattedScoringTierBadge}'
+                      '${report.millisecondProofTimestamps.isNotEmpty ? ' · Proof: ${report.millisecondProofTimestamps.join(" ")}' : ''}',
+                      softWrap: true,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11.5,
+                        height: 1.35,
+                        color: Color(0xFF00E5FF),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -3672,6 +3865,8 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           const SizedBox(height: 8),
                           TextField(
                             controller: _aiCalibrationCommentController,
+                            focusNode: _calibrationCommentFocusNode,
+                            onTap: _pauseReplayVideo,
                             style: const TextStyle(
                               fontSize: 12,
                               color: Colors.white,
@@ -4023,6 +4218,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       onPressed: () async {
+                        _pauseReplayVideo();
                         final pngBytes = await _captureScorecardPngBytes();
                         await _engine.sharePerformanceClipExternally(
                           scene: _scene,
@@ -4135,7 +4331,9 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                   const SizedBox(height: 8),
                   Text(
                     _engine.hasSavedMatchHistory
-                        ? 'Auto-saved to match_history & Cutting Room Floor (Final: ${_engine.compositeTriModalScore.toStringAsFixed(1)}/100 · Academy Win: ${_engine.compositeTriModalScore >= 85.0 ? "YES" : "NO"}).'
+                        ? (_engine.lastMatchHistorySyncError == null
+                            ? 'Auto-saved to match_history & Cutting Room Floor (Final: ${_engine.compositeTriModalScore.toStringAsFixed(1)}/100 · Academy Win: ${_engine.compositeTriModalScore >= 85.0 ? "YES" : "NO"}).'
+                            : 'Saved locally (${_engine.compositeTriModalScore.toStringAsFixed(1)}/100). Cloud sync diagnostic: ${_engine.lastMatchHistorySyncError}')
                         : 'Saving final Tri-Modal result to match_history...',
                     style: const TextStyle(
                       fontSize: 12,
@@ -4154,12 +4352,15 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           isOfflineLocalParty: widget.isOfflineLocalParty,
                         );
                         if (!mounted) return;
+                        final syncErr = _engine.lastMatchHistorySyncError;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
                               saved.syncedToSupabase
                                   ? 'Synced Round Result (${saved.finalScore.toStringAsFixed(1)}/100) to Supabase match_history!'
-                                  : 'Queued Round Result (${saved.finalScore.toStringAsFixed(1)}/100) in Offline Match History Sync!',
+                                  : (!OfflineManager.instance.isOnline
+                                      ? 'Offline — queued Round Result (${saved.finalScore.toStringAsFixed(1)}/100) for reconnect sync.'
+                                      : 'Cloud sync failed: ${syncErr ?? "Check Supabase Auth / RLS diagnostics in Founder Command."}'),
                             ),
                           ),
                         );
@@ -4288,8 +4489,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           if (_hasAdvancedFromJudging) return;
                           _hasAdvancedFromJudging = true;
                           HapticFeedback.heavyImpact();
-                          _verdictStingPlayer?.stop();
-                          _engine.loopController?.pause();
+                          _pauseReplayVideo();
                           UniversalStepAckBus.instance.emit(
                             mode: GameModeAckContext.quickPlaySolo,
                             phase: MatchAckPhase.matchComplete,
@@ -4343,8 +4543,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                         ),
                         onPressed: () {
                           HapticFeedback.mediumImpact();
-                          _verdictStingPlayer?.stop();
-                          _engine.loopController?.pause();
+                          _pauseReplayVideo();
                           UniversalStepAckBus.instance.emit(
                             mode: GameModeAckContext.quickPlaySolo,
                             phase: MatchAckPhase.matchComplete,
@@ -4431,8 +4630,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                     if (_hasAdvancedFromJudging) return;
                     _hasAdvancedFromJudging = true;
                     HapticFeedback.heavyImpact();
-                    _verdictStingPlayer?.stop();
-                    _engine.loopController?.pause();
+                    _pauseReplayVideo();
 
                     final updatedPlayers = widget.lobbySession.players.map((p) {
                       if (p.userId == widget.performerUserId) {
@@ -4675,16 +4873,95 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   }
 
   Widget _buildAnimeFreezeFrameClimaxBanner() {
-    final composite = _engine.compositeTriModalScore;
     final actorArchetype = resolveAvatarArchetype(
       AuthService.instance.currentUserAvatar,
     );
+    // P1.1: While AI evaluation is still running, show a deterministic
+    // analyzing skeleton — NEVER fake "STANDING OVATION" or 86/91/100 flicker.
+    if (!_engine.hasFinalizedVerdict) {
+      return Container(
+        height: 146,
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A0D15),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: const Color(0xFFFFD700),
+            width: 2.2,
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: BoondocksAvatarPortrait(
+                archetype: actorArchetype,
+                size: 86,
+                isSelected: true,
+                animationPhase: 0.0,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF141824),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: const Color(0xFF0CB6D4),
+                        width: 1.3,
+                      ),
+                    ),
+                    child: const Text(
+                      'AI DIRECTOR REVIEWING TAKE',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.0,
+                        color: Color(0xFF0CB6D4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'ANALYZING TAKE...',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const LinearProgressIndicator(
+                    minHeight: 4,
+                    color: Color(0xFFFFD700),
+                    backgroundColor: Color(0xFF1E293B),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final composite = _engine.compositeTriModalScore;
     final isStandingOvation = composite >= 85.0;
 
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0.0, end: composite),
-      duration: const Duration(milliseconds: 1150),
-      curve: Curves.easeOutBack,
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
       builder: (context, animatedComposite, _) {
         return Container(
           height: 146,
@@ -4841,11 +5118,13 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     final aiPct = _engine.actualAiWeight.round();
     final peerPct = _engine.actualPeerWeight.round();
     final socialPct = _engine.actualSocialWeight.round();
+    final finalized = _engine.hasFinalizedVerdict;
 
     final pillars = <({
       String title,
       String weight,
       double score,
+      bool enabled,
       Color accent,
       int durationMs,
     })>[
@@ -4853,6 +5132,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         title: 'AI TELEMETRICS',
         weight: cfg.aiTelemetricsEnabled ? '$aiPct% WEIGHT' : 'OFF (0%)',
         score: _engine.aiScore,
+        enabled: cfg.aiTelemetricsEnabled,
         accent: const Color(0xFFE11D48),
         durationMs: 750,
       ),
@@ -4860,15 +5140,17 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         title: 'PEER LOOP',
         weight: cfg.peerJudgingEnabled ? '$peerPct% WEIGHT' : 'OFF (0%)',
         score: _engine.peerScore,
+        enabled: cfg.peerJudgingEnabled,
         accent: const Color(0xFF10B981),
-        durationMs: 1050,
+        durationMs: 950,
       ),
       (
         title: 'SOCIAL VIRAL',
         weight: cfg.socialJudgingEnabled ? '$socialPct% WEIGHT' : 'OFF (0%)',
         score: _engine.socialScore,
+        enabled: cfg.socialJudgingEnabled,
         accent: const Color(0xFFF59E0B),
-        durationMs: 1350,
+        durationMs: 1150,
       ),
     ];
 
@@ -4878,10 +5160,18 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
           if (i > 0) const SizedBox(width: 8),
           Expanded(
             child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 0.0, end: pillars[i].score),
+              tween: Tween<double>(
+                begin: 0.0,
+                end: (finalized && pillars[i].enabled) ? pillars[i].score : 0.0,
+              ),
               duration: Duration(milliseconds: pillars[i].durationMs),
               curve: Curves.easeOutCubic,
               builder: (context, animatedScore, _) {
+                final String scoreDisplay = !pillars[i].enabled
+                    ? '—'
+                    : (!finalized
+                        ? '...'
+                        : animatedScore.clamp(0.0, 100.0).toStringAsFixed(1));
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -4901,7 +5191,9 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                         blurRadius: 0,
                       ),
                       BoxShadow(
-                        color: pillars[i].accent.withValues(alpha: 0.22),
+                        color: pillars[i].accent.withValues(
+                          alpha: pillars[i].enabled ? 0.22 : 0.06,
+                        ),
                         blurRadius: 10,
                       ),
                     ],
@@ -4919,7 +5211,9 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                             fontFamily: 'monospace',
                             fontSize: 9,
                             fontWeight: FontWeight.w900,
-                            color: pillars[i].accent,
+                            color: pillars[i].enabled
+                                ? pillars[i].accent
+                                : const Color(0xFF64748B),
                           ),
                         ),
                       ),
@@ -4928,13 +5222,15 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          animatedScore.clamp(0.0, 100.0).toStringAsFixed(1),
+                          scoreDisplay,
                           maxLines: 1,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
-                            color: Colors.white,
+                            color: pillars[i].enabled
+                                ? Colors.white
+                                : const Color(0xFF64748B),
                           ),
                         ),
                       ),
@@ -5338,21 +5634,67 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                 foregroundColor: const Color(0xFF050508),
               ),
               onPressed: () async {
+                _pauseReplayVideo();
                 final pngBytes = await _captureScorecardPngBytes();
-                await _engine.exportAndSharePremiereReel(
+                final res = await _engine.exportAndSharePremiereReel(
                   scene: _scene,
                   actorDisplayName: widget.performerDisplayName,
                   roundNumber: widget.lobbySession.roundNumber,
                   roomCode: widget.lobbySession.roomCode,
+                  recordedVideoPath: widget.localRecordedVideoPath,
                   scorecardPngBytes: pngBytes,
+                  shareScorecardImageOnly: false,
+                );
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(res.statusMessage)),
                 );
               },
               icon: const Icon(Icons.movie_filter_rounded, size: 18),
               label: const FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  'EXPORT & SHARE PREMIERE REEL',
+                  'EXPORT & SHARE PREMIERE REEL (.MP4)',
                   style: TextStyle(fontWeight: FontWeight.w900),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFF5DEB3),
+                side: const BorderSide(color: Color(0xFF0CB6D4)),
+              ),
+              onPressed: () async {
+                _pauseReplayVideo();
+                final pngBytes = await _captureScorecardPngBytes();
+                final res = await _engine.exportAndSharePremiereReel(
+                  scene: _scene,
+                  actorDisplayName: widget.performerDisplayName,
+                  roundNumber: widget.lobbySession.roundNumber,
+                  roomCode: widget.lobbySession.roomCode,
+                  recordedVideoPath: null,
+                  scorecardPngBytes: pngBytes,
+                  shareScorecardImageOnly: true,
+                );
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(res.statusMessage)),
+                );
+              },
+              icon: const Icon(Icons.image_outlined, size: 18),
+              label: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'SHARE SCORE CARD (PNG)',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
             ),

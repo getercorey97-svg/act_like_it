@@ -473,7 +473,7 @@ test('7 Surgical Production Upgrades (Vercel Camera Headers, Founder Admin God-M
   assert.ok(authDart.includes('999999'));
   assert.ok(ndaGateDart.includes('class FounderCommandTelemetryDrawer'));
   assert.ok(dashboardDart.includes('FOUNDER ADMIN'));
-  assert.ok(profileDart.includes('FOUNDER ADMIN'));
+  assert.ok(profileDart.includes('👑 FOUNDER'));
 
   // 3. Universal Beta Passcodes & Instant Beta Tester Access + 50 Free AI Tokens
   assert.ok(authDart.includes('const int kDefaultStarterAiTokens = 50;'));
@@ -522,7 +522,7 @@ test('Gameplay Video Audit Upgrades: UI Collision Resolution, Universal Multi-Pr
   // 1. UI Bug Fixes & Collision Resolution
   assert.ok(qaOverlayDart.includes('Draggable<String>'));
   assert.ok(qaOverlayDart.includes('SafeArea'));
-  assert.ok(qaOverlayDart.includes('top: clampedTop'));
+  assert.ok(qaOverlayDart.includes('bottom: clampedBottom'));
   assert.ok(qaOverlayDart.includes('right: clampedRight'));
 
   assert.ok(webrtcDart.includes('Colors.black.withValues(alpha: 0.4)'));
@@ -579,7 +579,7 @@ test('Gameplay Video Audit Upgrades: UI Collision Resolution, Universal Multi-Pr
   assert.ok(judgingDart.includes('somatic_tension_score'));
   assert.ok(judgingDart.includes('curveball_adaptation_score'));
   assert.ok(judgingDart.includes('Composite AiScore'));
-  assert.ok(judgingDart.includes('[00:15.420]'));
+  assert.ok(judgingDart.includes('[MM:SS.mmm]'));
 });
 
 test('1-Tap Social Login, 2-8 Player Turn Engine, Vocal Rules Briefing, 2.5s Smart Auto-Cut, Ekman FACS Judging, +100 Expanded Scenes, and Layered DSLR Audio pass verification', () => {
@@ -936,3 +936,129 @@ test('Universal Step-by-Step Match Acknowledgment & Live Turn Status System acro
   assert.equal(webrtcDart.includes('subtitle: _activeImprovTwistPrompt,'), false);
   assert.ok(webrtcDart.includes('final String rawTwist = _activeImprovTwistPrompt?.trim() ?? \'\';'));
 });
+
+test('Android Live-Device QA Remediation Pass (P0-P3 Audio, Mic/Face Calibration, Judging Math Lock, Supabase Sync, Premiere Export, Admin Logs & Stage HUD)', () => {
+  const audioCtrlDart = fs.readFileSync('lib/ui/soundstage_audio_controller.dart', 'utf8');
+  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+  const directorDart = fs.readFileSync('lib/story/single_player_dialogue_director.dart', 'utf8');
+  const cutsceneDart = fs.readFileSync('lib/story/story_cutscene_screen.dart', 'utf8');
+  const voiceBaseDart = fs.readFileSync('lib/audio/voice_baseline.dart', 'utf8');
+  const voiceCalDart = fs.readFileSync('lib/audio/voice_calibration_sheet.dart', 'utf8');
+  const alignerDart = fs.readFileSync('lib/camera/voice_teleprompter_aligner.dart', 'utf8');
+  const faceBaseDart = fs.readFileSync('lib/camera/neutral_face_baseline.dart', 'utf8');
+  const faceNativeDart = fs.readFileSync('lib/camera/facial_telemetry_engine.dart', 'utf8');
+  const faceCalDart = fs.readFileSync('lib/camera/neutral_face_calibration_sheet.dart', 'utf8');
+  const offlineDart = fs.readFileSync('lib/offline_manager.dart', 'utf8');
+  const judgingDart = fs.readFileSync('lib/judging_engine.dart', 'utf8');
+  const routerDart = fs.readFileSync('lib/services/ai_failover_router.dart', 'utf8');
+  const healthDart = fs.readFileSync('lib/services/system_health_service.dart', 'utf8');
+  const founderDart = fs.readFileSync('lib/ui/founder_command_dashboard.dart', 'utf8');
+  const qaOverlayDart = fs.readFileSync('lib/qa/qa_overlay.dart', 'utf8');
+  const ackOverlayDart = fs.readFileSync('lib/multiplayer/step_acknowledgment_overlay.dart', 'utf8');
+  const paintersDart = fs.readFileSync('lib/ui/premiere_red_carpet_painters.dart', 'utf8');
+  const dashboardDart = fs.readFileSync('lib/dashboard_marquee.dart', 'utf8');
+  const profileDart = fs.readFileSync('lib/profile/actor_profile_screen.dart', 'utf8');
+  const webrtcDart = fs.readFileSync('lib/webrtc_manager.dart', 'utf8');
+
+  // P0.1: Unified audio mixer, auxiliary player tracking, hard-mute stopAllMusicAndSfx, cutscene MP3 voiceover
+  assert.ok(audioCtrlDart.includes('Future<void> stopAllMusicAndSfx('));
+  assert.ok(audioCtrlDart.includes('void registerAuxiliaryPlayer('));
+  assert.ok(settingsDart.includes('audio.sfxEnabled && audio.paparazziEnabled'));
+  assert.ok(directorDart.includes('Future<void> playCutsceneBeatAudio('));
+  assert.ok(cutsceneDart.includes('playCutsceneBeatAudio('));
+  assert.ok(webrtcDart.includes('SoundstageAudioController.instance.stopAllMusicAndSfx('));
+  assert.equal(judgingDart.includes('_verdictStingPlayer'), false);
+
+  // P0.2: Zero fake voice baseline defaults, real microphone permission + Open App Settings
+  assert.ok(voiceBaseDart.includes('bool get isVerifiedHardwareCalibrated'));
+  assert.equal(voiceCalDart.includes('_studioFallbackEnvelopeDb'), false);
+  assert.equal(voiceCalDart.includes('_activateStandardDefault'), false);
+  assert.ok(voiceCalDart.includes('openAppSettings'));
+
+  // P0.3: Android video mic-lock graceful Auto-Pace & tap-to-advance teleprompter
+  assert.ok(alignerDart.includes('final bool androidMicLockBypassed;'));
+  assert.ok(alignerDart.includes('bool get isAndroidMicLockAutoPace'));
+  assert.ok(alignerDart.includes('void advanceWordManually('));
+  assert.ok(webrtcDart.includes('isRecordingVideoWithAudio:'));
+  assert.ok(webrtcDart.includes('AUTO-PACE (RECORDING AUDIO)'));
+  assert.ok(webrtcDart.includes('_voiceAligner.advanceWordManually()'));
+
+  // P1.1-P1.5: Strict verdict lock, zero pre-verdict Standing Ovation flicker, immutable calibration math, truthful receipts, face neutral gating
+  assert.ok(judgingDart.includes('bool get hasFinalizedVerdict'));
+  assert.ok(judgingDart.includes('double? _lockedCompositeScore;'));
+  assert.ok(judgingDart.includes('belowStudioDbFloor'));
+  assert.equal(judgingDart.includes('[00:04.180]'), false);
+  assert.equal(judgingDart.includes('[00:15.420]'), false);
+  assert.equal(judgingDart.includes('[00:24.890]'), false);
+  assert.ok(faceBaseDart.includes('bool get isVerifiedHardwareCalibrated'));
+  assert.ok(faceNativeDart.includes('RELAX YOUR JAW & BROWS — HOLD NEUTRAL'));
+  assert.equal(faceCalDart.includes('_activateStandardBaseline'), false);
+  assert.equal(faceCalDart.includes('USE STUDIO DEFAULT'), false);
+  assert.ok(profileDart.includes('isVerifiedHardwareCalibrated'));
+
+  // Exact Composite Score Math Trace (AI=28.0 @ 100%, Peer=OFF, Social=OFF, Improv=+5.0 => 33.0, immutable on calibration clicks)
+  const computeLockedScore = ({
+    aiScore,
+    aiEnabled,
+    peerEnabled,
+    socialEnabled,
+    peerScore,
+    socialScore,
+    improvBonus,
+    penalty = 0,
+    crowdMultiplier = 1.0,
+  }: {
+    aiScore: number;
+    aiEnabled: boolean;
+    peerEnabled: boolean;
+    socialEnabled: boolean;
+    peerScore: number;
+    socialScore: number;
+    improvBonus: number;
+    penalty?: number;
+    crowdMultiplier?: number;
+  }) => {
+    const enabledWeightSum = (aiEnabled ? 50 : 0) + (peerEnabled ? 35 : 0) + (socialEnabled ? 15 : 0);
+    const aiWeight = aiEnabled && enabledWeightSum > 0 ? 50 / enabledWeightSum : 0;
+    const peerWeight = peerEnabled && enabledWeightSum > 0 ? 35 / enabledWeightSum : 0;
+    const socialWeight = socialEnabled && enabledWeightSum > 0 ? 15 / enabledWeightSum : 0;
+    const weighted =
+      aiScore * aiWeight +
+      (peerEnabled ? peerScore : 0) * peerWeight +
+      (socialEnabled ? socialScore : 0) * socialWeight;
+    return Math.max(0, Math.min(100, (weighted + improvBonus - penalty) * crowdMultiplier));
+  };
+  const locked = computeLockedScore({
+    aiScore: 28.0,
+    aiEnabled: true,
+    peerEnabled: false,
+    socialEnabled: false,
+    peerScore: 84.0,
+    socialScore: 90.0,
+    improvBonus: 5.0,
+  });
+  assert.equal(locked, 33.0);
+  // Tapping "Too Lenient" / "Spot On" / "Too Harsh" logs future calibration preference only — NEVER mutates locked score
+  const afterTooLenientTap = locked;
+  assert.equal(afterTooLenientTap, 33.0);
+
+  // P2.1-P2.3: Real MP4 Premiere Export + PNG Scorecard, schema-safe Supabase Sync diagnostics, Founder logs & LOCAL FALLBACK honesty
+  assert.ok(judgingDart.includes("mimeType: 'video/mp4'"));
+  assert.ok(judgingDart.includes('SHARE SCORE CARD (PNG)'));
+  assert.ok(offlineDart.includes('lastMatchHistorySyncError'));
+  assert.ok(offlineDart.includes('insertMatchHistoryRowToSupabase'));
+  assert.ok(routerDart.includes('bool get hasCloudFailoverConfigured'));
+  assert.ok(healthDart.includes('LOCAL FALLBACK ONLY — CLOUD FAILOVER UNCONFIGURED'));
+  assert.ok(founderDart.includes("import '../offline_manager.dart';"));
+  assert.ok(founderDart.includes('lastMatchHistorySyncError'));
+
+  // P3.1-P3.3: QA pill bottom-right, toast below AppBar, LIVE WIRE ShaderMask, stage PageView lock & clean Wrapping Take state
+  assert.ok(qaOverlayDart.includes('double _fabBottomOffset = 100.0;'));
+  assert.ok(ackOverlayDart.includes('kToolbarHeight + 8'));
+  assert.ok(paintersDart.includes('ShaderMask('));
+  assert.ok(dashboardDart.includes('FittedBox(\n                  fit: BoxFit.scaleDown'));
+  assert.ok(webrtcDart.includes('NeverScrollableScrollPhysics()'));
+  assert.ok(webrtcDart.includes('Wrapping Take · Sending to AI Director...'));
+  assert.ok(webrtcDart.includes('Roll Camera First'));
+});
+

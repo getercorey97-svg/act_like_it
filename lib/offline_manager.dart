@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'main.dart';
 import 'lobby.dart';
 import 'judging_engine.dart';
@@ -189,19 +190,24 @@ class MatchHistoryRecord {
   }
 
   /// Payload formatted for `public.match_history` insert on Supabase.
-  Map<String, dynamic> toSupabaseInsertRow(String resolvedPlayerUuid) {
+  Map<String, dynamic> toSupabaseInsertRow(
+    String resolvedPlayerUuid, {
+    bool includeExtendedColumns = true,
+  }) {
     final bool validSceneUuid = sceneId != null &&
         RegExp(
           r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
         ).hasMatch(sceneId!);
-    return {
+    return <String, dynamic>{
       'player_id': resolvedPlayerUuid,
       if (validSceneUuid) 'scene_id': sceneId,
+      if (includeExtendedColumns) 'scene_title': sceneTitle,
       'ai_score': double.parse(aiScore.toStringAsFixed(2)),
       'peer_score': double.parse(peerScore.toStringAsFixed(2)),
       'social_score': double.parse(socialScore.toStringAsFixed(2)),
       'final_score': double.parse(finalScore.toStringAsFixed(2)),
       'is_win': isWin,
+      if (includeExtendedColumns) 'academy_winner': isWin,
       'created_at': createdAt.toIso8601String(),
     };
   }
@@ -279,6 +285,7 @@ class OfflineManager extends ChangeNotifier {
   bool _isProcessingQueue = false;
   int _cachedSceneCount = 0;
   DateTime? _lastCacheSyncAt;
+  String? _lastMatchHistorySyncError;
   final Map<String, List<ScenePrompt>> _cachedPacksByCategory = {};
   final List<ScenePrompt> _cachedLateNightScenes = [];
   final List<QueuedOfflinePerformance> _queue = [];
@@ -291,9 +298,16 @@ class OfflineManager extends ChangeNotifier {
   bool get isProcessingQueue => _isProcessingQueue;
   int get cachedSceneCount => _cachedSceneCount;
   DateTime? get lastCacheSyncAt => _lastCacheSyncAt;
+  String? get lastMatchHistorySyncError => _lastMatchHistorySyncError;
   List<QueuedOfflinePerformance> get queue => List.unmodifiable(_queue);
   List<MatchHistoryRecord> get matchHistoryLog =>
       List.unmodifiable(_matchHistoryLog);
+
+  void recordMatchHistorySyncDiagnostic(String? error) {
+    _lastMatchHistorySyncError =
+        (error != null && error.trim().isNotEmpty) ? error.trim() : null;
+    notifyListeners();
+  }
 
   int get pendingQueueCount =>
       _queue.where((item) => item.status != 'finalized').length;
@@ -1143,6 +1157,125 @@ Return strict JSON:
     );
   }
 
+  static final RegExp _kUuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  /// Inserts a single `MatchHistoryRecord` into Supabase `public.match_history`
+  /// with schema-column fallback and exact `PostgrestException` diagnostic capture.
+  /// Returns `({bool synced, bool isNetworkError, String? errorMessage})`.
+  Future<({bool synced, bool isNetworkError, String? errorMessage})>
+      insertMatchHistoryRowToSupabase(MatchHistoryRecord entry) async {
+    final client = supabaseOrNull;
+    if (client == null) {
+      const msg = 'Supabase client unconfigured in this build.';
+      recordMatchHistorySyncDiagnostic(msg);
+      return (synced: false, isNetworkError: false, errorMessage: msg);
+    }
+    if (!_isOnline) {
+      return (
+        synced: false,
+        isNetworkError: true,
+        errorMessage: 'Device is offline — queued for automatic reconnect sync.',
+      );
+    }
+
+    var authUser = client.auth.currentUser;
+    if (authUser == null) {
+      try {
+        final anonRes = await client.auth.signInAnonymously();
+        authUser = anonRes.user;
+      } on AuthException catch (e) {
+        final msg = 'Supabase Auth (${e.statusCode ?? "anon"}): ${e.message}';
+        debugPrint('[MatchHistorySync] $msg');
+        recordMatchHistorySyncDiagnostic(msg);
+      } catch (e) {
+        debugPrint('[MatchHistorySync] Anonymous sign-in failed: $e');
+      }
+    }
+
+    final String resolvedPlayerId = (authUser?.id != null &&
+            _kUuidPattern.hasMatch(authUser!.id))
+        ? authUser.id
+        : entry.playerId;
+
+    if (!_kUuidPattern.hasMatch(resolvedPlayerId)) {
+      final msg =
+          'Match history sync requires a UUID player_id (got "${entry.playerId}" with no active Supabase auth session).';
+      debugPrint('[MatchHistorySync] $msg');
+      recordMatchHistorySyncDiagnostic(msg);
+      return (synced: false, isNetworkError: false, errorMessage: msg);
+    }
+
+    if (authUser != null) {
+      try {
+        await client.from('profiles').upsert(
+          <String, dynamic>{
+            'id': authUser.id,
+            'username':
+                'actor_${authUser.id.substring(0, 8)}_${DateTime.now().millisecondsSinceEpoch % 10000}',
+            'display_name': 'Stage Actor',
+          },
+          onConflict: 'id',
+          ignoreDuplicates: true,
+        );
+      } catch (e) {
+        debugPrint('[MatchHistorySync] Profile upsert warning: $e');
+      }
+    }
+
+    try {
+      await client
+          .from('match_history')
+          .insert(entry.toSupabaseInsertRow(resolvedPlayerId, includeExtendedColumns: true));
+      recordMatchHistorySyncDiagnostic(null);
+      return (synced: true, isNetworkError: false, errorMessage: null);
+    } on PostgrestException catch (e) {
+      // Retry with core schema columns if an extended column is absent in the remote DB
+      if (e.code == '42703' || e.code == 'PGRST204') {
+        try {
+          await client.from('match_history').insert(
+                entry.toSupabaseInsertRow(
+                  resolvedPlayerId,
+                  includeExtendedColumns: false,
+                ),
+              );
+          recordMatchHistorySyncDiagnostic(null);
+          return (synced: true, isNetworkError: false, errorMessage: null);
+        } on PostgrestException catch (retryErr) {
+          final msg =
+              'PostgREST ${retryErr.code ?? "ERR"}: ${retryErr.message}${retryErr.details != null ? " (${retryErr.details})" : ""}';
+          debugPrint('[MatchHistorySync] $msg');
+          recordMatchHistorySyncDiagnostic(msg);
+          return (synced: false, isNetworkError: false, errorMessage: msg);
+        }
+      }
+      final msg =
+          'PostgREST ${e.code ?? "ERR"}: ${e.message}${e.details != null ? " (${e.details})" : ""}';
+      debugPrint('[MatchHistorySync] $msg');
+      recordMatchHistorySyncDiagnostic(msg);
+      return (synced: false, isNetworkError: false, errorMessage: msg);
+    } on SocketException catch (e) {
+      final msg = 'Network offline during match_history sync: ${e.message}';
+      debugPrint('[MatchHistorySync] $msg');
+      return (synced: false, isNetworkError: true, errorMessage: msg);
+    } on TimeoutException {
+      const msg = 'Timed out syncing match_history to Supabase.';
+      debugPrint('[MatchHistorySync] $msg');
+      return (synced: false, isNetworkError: true, errorMessage: msg);
+    } catch (e) {
+      final lower = e.toString().toLowerCase();
+      final isNet = lower.contains('socket') ||
+          lower.contains('network') ||
+          lower.contains('failed host lookup') ||
+          lower.contains('clientexception');
+      final msg = 'Match history sync error: $e';
+      debugPrint('[MatchHistorySync] $msg');
+      recordMatchHistorySyncDiagnostic(msg);
+      return (synced: false, isNetworkError: isNet, errorMessage: msg);
+    }
+  }
+
   /// Pushes all unsynced local `MatchHistoryRecord` entries into the Supabase
   /// `public.match_history` table when `connectivity_plus` detects an active
   /// internet connection.
@@ -1153,51 +1286,20 @@ Return strict JSON:
     final hasUnsynced = _matchHistoryLog.any((e) => !e.syncedToSupabase);
     if (!hasUnsynced) return 0;
 
-    var authUser = client.auth.currentUser;
-    if (authUser == null) {
-      try {
-        final anonRes = await client.auth.signInAnonymously();
-        authUser = anonRes.user;
-      } catch (_) {}
-    }
-
-    final authUserId = authUser?.id;
-    if (authUserId != null) {
-      try {
-        await client.from('profiles').upsert(
-          {
-            'id': authUserId,
-            'username':
-                'actor_${authUserId.substring(0, 8)}_${DateTime.now().millisecondsSinceEpoch % 10000}',
-            'display_name': 'Stage Actor',
-          },
-          onConflict: 'id',
-          ignoreDuplicates: true,
-        );
-      } catch (_) {}
-    }
-
     int syncedCount = 0;
 
     for (int i = 0; i < _matchHistoryLog.length; i++) {
       final entry = _matchHistoryLog[i];
       if (entry.syncedToSupabase) continue;
 
-      final resolvedUuid = authUserId ?? entry.playerId;
-      final isValidUuid = RegExp(
-        r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
-      ).hasMatch(resolvedUuid);
-
-      if (!isValidUuid) continue;
-
-      try {
-        await client
-            .from('match_history')
-            .insert(entry.toSupabaseInsertRow(resolvedUuid));
+      final res = await insertMatchHistoryRowToSupabase(entry);
+      if (res.synced) {
         _matchHistoryLog[i] = entry.copyWith(syncedToSupabase: true);
         syncedCount++;
-      } catch (_) {
-        // Keep in queue for next connectivity_plus reconnect cycle
+      } else if (!res.isNetworkError) {
+        // Non-network schema/RLS/auth error: surface diagnostic and avoid
+        // hammering the endpoint in a tight loop for remaining rows.
+        break;
       }
     }
 

@@ -97,6 +97,7 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
   String get activeSpokenLine => _activeSpokenLine;
 
   SinglePlayerDialogueDirector() {
+    SoundstageAudioController.instance.registerAuxiliaryPlayer(_dialoguePlayer);
     _completeSub = _dialoguePlayer.onPlayerComplete.listen((_) {
       _completeActivePlayback();
     });
@@ -196,31 +197,60 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     Map<String, dynamic> map,
   ) {
     final cues = <String, DialogueClipSpec>{};
-    final dynamic nested = map['cues'] ?? map['clips'] ?? map;
-    if (nested is! Map) return cues;
-    final cueSource = Map<String, dynamic>.from(nested);
     final defaultSpeaker =
         (map['coStarName'] ?? map['co_star_name'] ?? map['speaker'] ?? 'CO-STAR')
             .toString()
             .trim();
 
-    for (final key in const <String>[
-      'prep_intro',
-      'before_player_line_1',
-      'curveball_15s',
-    ]) {
-      if (cueSource.containsKey(key)) {
+    // Format A (live 106-asset podcast manifest): `beats: [{triggerAt, audioPath, speaker, text, ...}]`
+    final dynamic rawBeats = map['beats'];
+    if (rawBeats is List) {
+      for (final dynamic item in rawBeats) {
+        if (item is! Map) continue;
+        final beat = Map<String, dynamic>.from(item);
+        final String trigger =
+            (beat['triggerAt'] ?? beat['trigger_at'] ?? beat['cueType'] ?? '')
+                .toString()
+                .trim();
+        if (trigger.isEmpty) continue;
         final spec = _parseClipEntry(
-          cueKey: key,
-          raw: cueSource[key],
-          defaultSpeaker: key == 'before_player_line_1'
+          cueKey: trigger,
+          raw: beat,
+          defaultSpeaker: trigger == 'before_player_line_1'
               ? (defaultSpeaker.isNotEmpty ? defaultSpeaker : 'CO-STAR')
-              : (key == 'curveball_15s'
+              : (trigger == 'curveball_15s'
                   ? 'DIRECTOR INTERCOM'
                   : 'STUDIO DIRECTOR'),
         );
         if (spec != null) {
-          cues[key] = spec;
+          cues[trigger] = spec;
+        }
+      }
+    }
+
+    // Format B (legacy map keys): `cues` / `clips` / direct keys
+    final dynamic nested = map['cues'] ?? map['clips'] ?? map;
+    if (nested is Map) {
+      final cueSource = Map<String, dynamic>.from(nested);
+      for (final key in const <String>[
+        'prep_intro',
+        'before_player_line_1',
+        'curveball_15s',
+      ]) {
+        if (cues.containsKey(key)) continue;
+        if (cueSource.containsKey(key)) {
+          final spec = _parseClipEntry(
+            cueKey: key,
+            raw: cueSource[key],
+            defaultSpeaker: key == 'before_player_line_1'
+                ? (defaultSpeaker.isNotEmpty ? defaultSpeaker : 'CO-STAR')
+                : (key == 'curveball_15s'
+                    ? 'DIRECTOR INTERCOM'
+                    : 'STUDIO DIRECTOR'),
+          );
+          if (spec != null) {
+            cues[key] = spec;
+          }
         }
       }
     }
@@ -242,10 +272,16 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     }
     if (raw is Map) {
       final m = Map<String, dynamic>.from(raw);
-      final path =
-          (m['file'] ?? m['path'] ?? m['asset'] ?? m['assetPath'] ?? m['mp3'] ?? '')
-              .toString()
-              .trim();
+      final path = (m['audioPath'] ??
+              m['audio_path'] ??
+              m['file'] ??
+              m['path'] ??
+              m['asset'] ??
+              m['assetPath'] ??
+              m['mp3'] ??
+              '')
+          .toString()
+          .trim();
       if (path.isEmpty) return null;
       final speaker = (m['speaker'] ??
               m['speakerName'] ??
@@ -339,6 +375,31 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
 
     await _playClipAndAwait(spec);
 
+    _isDirectorBriefingPlaying = false;
+    _safeNotifyListeners();
+  }
+
+  /// Plays the real podcast-mastered MP3 cue for a Story Mode cutscene dialogue beat
+  /// (stopping cleanly if muted, skipped, or superseded by the next dialogue card).
+  Future<void> playCutsceneBeatAudio({
+    required String sceneId,
+    required int beatIndex,
+    required bool muted,
+  }) async {
+    await stopAll();
+    if (muted || _isDisposed) return;
+    await ensureManifestLoaded();
+    if (_isDisposed) return;
+    final DialogueClipSpec? spec = beatIndex == 0
+        ? resolvePrepBriefing(sceneId)
+        : (beatIndex == 1 ? resolveCoStarOpeningLine(sceneId) : null);
+    if (spec == null) return;
+    _isDirectorBriefingPlaying = true;
+    _activeSpeakerName = spec.speakerName;
+    _activeSpokenLine = spec.lineText;
+    _safeNotifyListeners();
+    await _playClipAndAwait(spec);
+    if (_isDisposed) return;
     _isDirectorBriefingPlaying = false;
     _safeNotifyListeners();
   }
@@ -509,6 +570,7 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     _yourTurnBannerTimer?.cancel();
     _completeActivePlayback();
     unawaited(_completeSub?.cancel());
+    SoundstageAudioController.instance.unregisterAuxiliaryPlayer(_dialoguePlayer);
     unawaited(SoundstageAudioController.instance.setDialogueDucking(false));
     unawaited(_dialoguePlayer.dispose());
     super.dispose();

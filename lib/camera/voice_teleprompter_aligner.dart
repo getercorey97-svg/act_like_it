@@ -45,6 +45,7 @@ class VoiceTeleprompterReport {
   final String recognizedTranscript;
   final bool speechRecognitionAvailable;
   final bool usedAutoPaceFallback;
+  final bool androidMicLockBypassed;
 
   const VoiceTeleprompterReport({
     required this.spokenWordCount,
@@ -56,14 +57,16 @@ class VoiceTeleprompterReport {
     required this.recognizedTranscript,
     required this.speechRecognitionAvailable,
     required this.usedAutoPaceFallback,
+    this.androidMicLockBypassed = false,
   });
 
-  String get formattedReceiptChip =>
-      'LINE SYNC: ${wordSyncAccuracyPct.round()}% · DEAD AIR: ${deadAirSeconds.toStringAsFixed(1)}s';
+  String get formattedReceiptChip => androidMicLockBypassed
+      ? 'AUTO-PACE (RECORDING AUDIO) · VOCALS SCORED FROM MP4'
+      : 'LINE SYNC: ${wordSyncAccuracyPct.round()}% · DEAD AIR: ${deadAirSeconds.toStringAsFixed(1)}s';
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
-      'available': true,
+      'available': !androidMicLockBypassed,
       'spokenWordCount': spokenWordCount,
       'skippedWordCount': skippedWordCount,
       'totalScriptWords': totalScriptWords,
@@ -72,8 +75,10 @@ class VoiceTeleprompterReport {
       'deadAirSeconds': double.parse(deadAirSeconds.toStringAsFixed(2)),
       'longestSilenceMs': longestSilenceMs,
       'recognizedTranscript': recognizedTranscript,
-      'speechRecognitionAvailable': speechRecognitionAvailable,
+      'speechRecognitionAvailable':
+          speechRecognitionAvailable && !androidMicLockBypassed,
       'usedAutoPaceFallback': usedAutoPaceFallback,
+      'androidMicLockBypassed': androidMicLockBypassed,
     };
   }
 }
@@ -89,7 +94,8 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   static const int _kLookaheadWindowWords = 5;
   static const int _kSilenceFreezeThresholdMs = 1800;
   static const int _kMonitorTickMs = 100;
-  static const int _kAutoPaceWordIntervalMs = 390;
+  static const int _kAutoPaceWordIntervalMs = 410;
+  static const int _kAndroidMicLockDetectMs = 1500;
 
   static const Map<String, String> _kContractionEquivalents = <String, String>{
     'dont': 'do',
@@ -179,6 +185,12 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   bool _isRestartPending = false;
   bool _isDisposed = false;
 
+  // Android exclusive CameraController audio-recording mic lock detection
+  bool _isRecordingVideoWithAudio = false;
+  int _liveListenElapsedMs = 0;
+  bool _receivedAnySttResult = false;
+  bool _androidMicLockAutoPace = false;
+
   // 3-signal silence & dead-air telemetry
   double Function()? _liveMicDbProvider;
   bool Function()? _mouthMotionProvider;
@@ -204,11 +216,16 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   bool get isScriptCompleted => _isScriptCompleted;
   bool get isActive => _isActive;
   bool get isPausedForCoStar => _isPausedForCoStar;
-  bool get isSilenceWarningActive => _isSilenceWarningActive && !_isPausedForCoStar;
-  bool get isSpeechAvailable => _isSpeechAvailable;
+  bool get isAndroidMicLockAutoPace => _androidMicLockAutoPace;
+  bool get isSilenceWarningActive =>
+      _isSilenceWarningActive &&
+      !_isPausedForCoStar &&
+      !_androidMicLockAutoPace;
+  bool get isSpeechAvailable => _isSpeechAvailable && !_androidMicLockAutoPace;
   bool get autoPaceFallbackEnabled => _autoPaceFallbackEnabled;
-  double get deadAirSeconds => _deadAirAccumulatedMs / 1000.0;
-  int get longestSilenceMs => _longestSilenceMs;
+  double get deadAirSeconds =>
+      _androidMicLockAutoPace ? 0.0 : (_deadAirAccumulatedMs / 1000.0);
+  int get longestSilenceMs => _androidMicLockAutoPace ? 0 : _longestSilenceMs;
 
   int get spokenWordCount {
     int count = 0;
@@ -267,6 +284,11 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _longestSilenceMs = 0;
     _isSilenceWarningActive = false;
     _autoPaceVoiceAccumulatorMs = 0;
+    _isRecordingVideoWithAudio = false;
+    _liveListenElapsedMs = 0;
+    _receivedAnySttResult = false;
+    _hasSttSoundLevel = false;
+    _androidMicLockAutoPace = false;
     _committedTranscriptChunks.clear();
     _currentSessionTranscript = '';
     _processedSessionWordCount = 0;
@@ -286,17 +308,34 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _voiceBaseline = baseline;
   }
 
+  /// Manual tap-to-advance helper available during Calibrated Auto-Pace Mode.
+  void advanceWordManually() {
+    if (_isDisposed || !_isActive || _isScriptCompleted) return;
+    _autoPaceVoiceAccumulatorMs = 0;
+    _advanceOneTokenForVoiceActiveFallback();
+  }
+
   /// Starts continuous speech recognition + 3-signal silence monitoring.
+  /// When [isRecordingVideoWithAudio] is true on Android and CameraX holds the
+  /// exclusive hardware microphone lock (0 live STT/RMS events within 1.5s),
+  /// automatically enters Calibrated Auto-Pace Mode and suppresses false
+  /// silence warnings / 0% sync penalties.
   Future<void> startListening({
     double Function()? liveMicDbProvider,
     bool Function()? mouthMotionProvider,
     bool startPausedForCoStar = false,
+    bool isRecordingVideoWithAudio = false,
   }) async {
     if (_isDisposed) return;
     _liveMicDbProvider = liveMicDbProvider;
     _mouthMotionProvider = mouthMotionProvider;
     _isActive = true;
     _isPausedForCoStar = startPausedForCoStar;
+    _isRecordingVideoWithAudio = isRecordingVideoWithAudio;
+    _liveListenElapsedMs = 0;
+    _receivedAnySttResult = false;
+    _hasSttSoundLevel = false;
+    _androidMicLockAutoPace = false;
     _currentSilenceRunMs = 0;
     _isSilenceWarningActive = false;
     _autoPaceVoiceAccumulatorMs = 0;
@@ -382,10 +421,14 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       totalScriptWords: _totalSpeakableWords,
       wordSyncAccuracyPct: wordSyncAccuracyPct,
       deadAirSeconds: deadAirSeconds,
-      longestSilenceMs: _longestSilenceMs,
+      longestSilenceMs: longestSilenceMs,
       recognizedTranscript: recognizedTranscript,
-      speechRecognitionAvailable: _isSpeechAvailable,
-      usedAutoPaceFallback: !_isSpeechAvailable && _autoPaceFallbackEnabled,
+      speechRecognitionAvailable:
+          _isSpeechAvailable && !_androidMicLockAutoPace,
+      usedAutoPaceFallback:
+          _androidMicLockAutoPace ||
+          (!_isSpeechAvailable && _autoPaceFallbackEnabled),
+      androidMicLockBypassed: _androidMicLockAutoPace,
     );
   }
 
@@ -468,6 +511,10 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     if (_isDisposed || !_isActive || _isPausedForCoStar) return;
     final raw = result.recognizedWords.trim();
     if (raw.isEmpty) return;
+    _receivedAnySttResult = true;
+    if (_androidMicLockAutoPace) {
+      _androidMicLockAutoPace = false;
+    }
 
     _currentSessionTranscript = raw;
     final words = raw
@@ -557,6 +604,50 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       if (_isSilenceWarningActive) {
         _isSilenceWarningActive = false;
         _safeNotifyListeners();
+      }
+      return;
+    }
+
+    // Android CameraController exclusive hardware mic lock detection:
+    // If CameraX holds the mic for MP4 recording and 0 live STT results + 0
+    // live RMS sound-level callbacks arrive within 1.5s, switch cleanly into
+    // Calibrated Auto-Pace Mode (~145 WPM) so the teleprompter keeps moving,
+    // false "! SILENCE DETECTED" alerts stay off, and post-take judging scores
+    // the recorded MP4 audio instead of a starved live STT listener.
+    _liveListenElapsedMs += _kMonitorTickMs;
+    final bool isAndroidPlatform =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    if (!_androidMicLockAutoPace &&
+        isAndroidPlatform &&
+        _isRecordingVideoWithAudio &&
+        _liveListenElapsedMs >= _kAndroidMicLockDetectMs &&
+        !_receivedAnySttResult &&
+        !_hasSttSoundLevel) {
+      _androidMicLockAutoPace = true;
+      _currentSilenceRunMs = 0;
+      _deadAirAccumulatedMs = 0;
+      _longestSilenceMs = 0;
+      _isSilenceWarningActive = false;
+      _autoPaceVoiceAccumulatorMs = 0;
+      _restartTimer?.cancel();
+      _restartTimer = null;
+      _isRestartPending = false;
+      if (_isListeningSessionOpen || _speechToText.isListening) {
+        _isListeningSessionOpen = false;
+        try {
+          unawaited(_speechToText.stop());
+        } catch (_) {}
+      }
+      _safeNotifyListeners();
+    }
+
+    if (_androidMicLockAutoPace) {
+      _currentSilenceRunMs = 0;
+      _isSilenceWarningActive = false;
+      _autoPaceVoiceAccumulatorMs += _kMonitorTickMs;
+      if (_autoPaceVoiceAccumulatorMs >= _kAutoPaceWordIntervalMs) {
+        _autoPaceVoiceAccumulatorMs = 0;
+        _advanceOneTokenForVoiceActiveFallback();
       }
       return;
     }

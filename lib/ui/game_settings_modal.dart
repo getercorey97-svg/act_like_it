@@ -2215,11 +2215,14 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                   _buildCalibrationStatusCard(
                     icon: Icons.face_retouching_natural_rounded,
                     title: '5-SECOND NEUTRAL FACE BASELINE',
-                    calibrated: _faceBaseline?.isCustomCalibrated == true,
-                    statusLine: _faceBaseline?.isCustomCalibrated == true
+                    calibrated: _faceBaseline?.isCustomCalibrated == true &&
+                        (_faceBaseline?.sampleCount ?? 0) > 0,
+                    statusLine: (_faceBaseline?.isCustomCalibrated == true &&
+                            (_faceBaseline?.sampleCount ?? 0) > 0)
                         ? 'CALIBRATED ✓ · ${_faceBaseline!.formattedCalibratedDate} (${_faceBaseline!.sampleCount} samples)'
                         : 'NOT CALIBRATED · Tap to scan your resting expression',
-                    buttonLabel: _faceBaseline?.isCustomCalibrated == true
+                    buttonLabel: (_faceBaseline?.isCustomCalibrated == true &&
+                            (_faceBaseline?.sampleCount ?? 0) > 0)
                         ? 'RECALIBRATE FACE (5s)'
                         : 'START FACE CALIBRATION (5s)',
                     accent: const Color(0xFF10B981),
@@ -2229,11 +2232,14 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                   _buildCalibrationStatusCard(
                     icon: Icons.mic_rounded,
                     title: '5-SECOND VOICE & MIC BASELINE',
-                    calibrated: _voiceBaseline?.isCustomCalibrated == true,
-                    statusLine: _voiceBaseline?.isCustomCalibrated == true
+                    calibrated: _voiceBaseline?.isCustomCalibrated == true &&
+                        (_voiceBaseline?.sampleCount ?? 0) > 0,
+                    statusLine: (_voiceBaseline?.isCustomCalibrated == true &&
+                            (_voiceBaseline?.sampleCount ?? 0) > 0)
                         ? 'CALIBRATED ✓ · ${_voiceBaseline!.formattedCalibratedDate} (Floor ${_voiceBaseline!.ambientNoiseDb.toStringAsFixed(0)} dB · Gain ${_voiceBaseline!.recommendedMicGain.toStringAsFixed(2)}x)'
                         : 'NOT CALIBRATED · Tap to calibrate mic floor & projection',
-                    buttonLabel: _voiceBaseline?.isCustomCalibrated == true
+                    buttonLabel: (_voiceBaseline?.isCustomCalibrated == true &&
+                            (_voiceBaseline?.sampleCount ?? 0) > 0)
                         ? 'RECALIBRATE VOICE (5s)'
                         : 'START VOICE CALIBRATION (5s)',
                     accent: const Color(0xFF0CB6D4),
@@ -2498,7 +2504,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                 color: Colors.white,
               ),
             ),
-            value: audio.sfxEnabled,
+            value: audio.sfxEnabled && audio.paparazziEnabled,
             onChanged: audio.masterAudioEnabled
                 ? (v) => unawaited(audio.setSfxEnabled(v))
                 : null,
@@ -2507,7 +2513,9 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
             value: audio.sfxVolume,
             activeColor: const Color(0xFFE11342),
             inactiveColor: const Color(0xFF1E293B),
-            onChanged: (audio.masterAudioEnabled && audio.sfxEnabled)
+            onChanged: (audio.masterAudioEnabled &&
+                    audio.sfxEnabled &&
+                    audio.paparazziEnabled)
                 ? (v) => unawaited(audio.setSfxVolume(v))
                 : null,
           ),

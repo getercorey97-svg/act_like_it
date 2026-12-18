@@ -130,28 +130,47 @@ class HolographicLiveWireChyron extends StatelessWidget {
                   color: const Color(0xFF334155),
                 ),
                 Expanded(
-                  child: ClipRect(
-                    child: AnimatedBuilder(
-                      animation: tickerAnimation,
-                      builder: (context, _) {
-                        return FractionalTranslation(
-                          translation: Offset(
-                            1.0 - (tickerAnimation.value * 2.2),
-                            0.0,
-                          ),
-                          child: Text(
-                            '$joinedFeed   ✦   $joinedFeed',
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.visible,
-                            style: GoogleFonts.montserrat(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                        );
-                      },
+                  child: ShaderMask(
+                    shaderCallback: (Rect bounds) {
+                      return const LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: <Color>[
+                          Colors.transparent,
+                          Colors.white,
+                          Colors.white,
+                          Colors.transparent,
+                        ],
+                        stops: <double>[0.0, 0.06, 0.94, 1.0],
+                      ).createShader(bounds);
+                    },
+                    blendMode: BlendMode.dstIn,
+                    child: ClipRect(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: AnimatedBuilder(
+                          animation: tickerAnimation,
+                          builder: (context, _) {
+                            return FractionalTranslation(
+                              translation: Offset(
+                                1.0 - (tickerAnimation.value * 2.2),
+                                0.0,
+                              ),
+                              child: Text(
+                                '$joinedFeed   ✦   $joinedFeed',
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.visible,
+                                style: GoogleFonts.montserrat(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                     ),
                   ),
                 ),

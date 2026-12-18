@@ -525,18 +525,19 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF07090E),
       appBar: GameAppBar(
-        title: 'My Dressing Room · Profile',
+        title: 'My Dressing Room',
         subtitle: '@${profile.username.toUpperCase()} · ${profile.careerRankBadge}',
         extraActions: [
           if (auth.isFounderAdmin)
             Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.only(right: 6),
               child: GestureDetector(
                 onTap: () => FounderCommandTelemetryDrawer.show(context),
                 child: Container(
+                  constraints: const BoxConstraints(maxWidth: 112),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+                    horizontal: 8,
+                    vertical: 5,
                   ),
                   decoration: BoxDecoration(
                     color: const Color(0x33FFD700),
@@ -546,13 +547,16 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                       width: 1.5,
                     ),
                   ),
-                  child: const Text(
-                    '👑 FOUNDER ADMIN',
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFFFFD700),
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '👑 FOUNDER',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFFFFD700),
+                      ),
                     ),
                   ),
                 ),
@@ -862,7 +866,8 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
           Builder(
             builder: (context) {
               final baseline = _neutralFaceBaseline;
-              final isCalibrated = baseline?.isCustomCalibrated == true;
+              final isCalibrated =
+                  baseline?.isVerifiedHardwareCalibrated == true;
               final accentColor = isCalibrated
                   ? const Color(0xFF10B981)
                   : const Color(0xFFFFD700);
@@ -990,7 +995,8 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
           Builder(
             builder: (context) {
               final vBaseline = _voiceBaseline;
-              final isVoiceCalibrated = vBaseline?.isCustomCalibrated == true;
+              final isVoiceCalibrated =
+                  vBaseline?.isVerifiedHardwareCalibrated == true;
               final voiceAccent = isVoiceCalibrated
                   ? const Color(0xFF0CB6D4)
                   : const Color(0xFFFFD700);
@@ -1436,12 +1442,17 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                                     color: Colors.white,
                                   ),
                                 ),
-                                Text(
-                                  '${saved.careerRankBadge} · ${saved.aiTokenBalance} AI Tokens',
-                                  style: const TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 10.5,
-                                    color: Color(0xFF94A3B8),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    '${saved.careerRankBadge} · ${saved.aiTokenBalance.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]},')} AI Tokens',
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10.5,
+                                      color: Color(0xFF94A3B8),
+                                    ),
                                   ),
                                 ),
                               ],

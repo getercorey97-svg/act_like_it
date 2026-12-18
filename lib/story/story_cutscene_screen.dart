@@ -10,6 +10,7 @@ import '../ui/lobby_models_and_realtime.dart';
 import '../ui/soundstage_audio_controller.dart';
 import '../webrtc_manager.dart';
 import 'living_media_card.dart';
+import 'single_player_dialogue_director.dart';
 import 'story_asset_registry.dart';
 import 'story_catalog_35.dart';
 import 'story_economy_guard.dart';
@@ -48,6 +49,8 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
   int _beatIndex = 0;
   int _visibleChars = 0;
   Timer? _typewriterTimer;
+  final SinglePlayerDialogueDirector _dialogueDirector =
+      SinglePlayerDialogueDirector();
   late bool _cutsceneMuted =
       !SoundstageAudioController.instance.masterEnabled ||
           GameSettingsModal.masterAudioVolume <= 0.0;
@@ -62,13 +65,23 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
       );
 
   void _syncBackgroundAudioForCutscene() {
-    if (!_activeCutsceneSlot.isSilentLoop && !_cutsceneMuted) {
+    if (_cutsceneMuted) {
+      unawaited(_dialogueDirector.stopAll());
       unawaited(
-        SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
-          isLiveSoundstage: true,
+        SoundstageAudioController.instance.stopAllMusicAndSfx(
+          markSilentLiveStage: false,
         ),
       );
-    } else {
+      return;
+    }
+    if (!_activeCutsceneSlot.isSilentLoop) {
+      unawaited(
+        SoundstageAudioController.instance.stopAllMusicAndSfx(
+          markSilentLiveStage: true,
+        ),
+      );
+    } else if (SoundstageAudioController.instance.masterEnabled &&
+        SoundstageAudioController.instance.musicEnabled) {
       unawaited(
         SoundstageAudioController.instance.enterZone(
           SoundstageZone.starDressingRoom,
@@ -77,11 +90,26 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
     }
   }
 
+  void _playAudioForCurrentBeat() {
+    if (_cutsceneMuted || !SoundstageAudioController.instance.masterEnabled) {
+      unawaited(_dialogueDirector.stopAll());
+      return;
+    }
+    unawaited(
+      _dialogueDirector.playCutsceneBeatAudio(
+        sceneId: _ep.id,
+        beatIndex: _beatIndex,
+        muted: _cutsceneMuted,
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _syncBackgroundAudioForCutscene();
+    unawaited(_dialogueDirector.ensureManifestLoaded());
     unawaited(StoryStateManager.instance.markEpisodeDiscovered(_ep.id));
     final String actorHandle =
         AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR';
@@ -99,6 +127,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
       isEndingAck: false,
     );
     _startTypewriterForCurrentBeat();
+    _playAudioForCurrentBeat();
   }
 
   @override
@@ -106,6 +135,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _typewriterTimer?.cancel();
+      unawaited(_dialogueDirector.stopAll());
     } else if (state == AppLifecycleState.resumed && mounted) {
       _syncBackgroundAudioForCutscene();
       if (_visibleChars < _currentBeat.line.length) {
@@ -147,6 +177,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
     if (_beatIndex + 1 < _ep.dialogueBeats.length) {
       setState(() => _beatIndex += 1);
       _startTypewriterForCurrentBeat();
+      _playAudioForCurrentBeat();
       return;
     }
     unawaited(_launchSoundstageTake());
@@ -156,6 +187,8 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _typewriterTimer?.cancel();
+    unawaited(_dialogueDirector.stopAll());
+    _dialogueDirector.dispose();
     super.dispose();
   }
 
@@ -163,6 +196,10 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
     if (_rollingCamera) return;
     setState(() => _rollingCamera = true);
     HapticFeedback.heavyImpact();
+    await _dialogueDirector.stopAll();
+    await SoundstageAudioController.instance.stopAllMusicAndSfx(
+      markSilentLiveStage: true,
+    );
 
     try {
       final storyMgr = StoryStateManager.instance;
@@ -1048,6 +1085,11 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
         const SingleActivator(LogicalKeyboardKey.keyM): () {
           setState(() => _cutsceneMuted = !_cutsceneMuted);
           _syncBackgroundAudioForCutscene();
+          if (_cutsceneMuted) {
+            unawaited(_dialogueDirector.stopAll());
+          } else {
+            _playAudioForCurrentBeat();
+          }
         },
       },
       child: Focus(
@@ -1185,6 +1227,13 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
                                                 !_cutsceneMuted,
                                           );
                                           _syncBackgroundAudioForCutscene();
+                                          if (_cutsceneMuted) {
+                                            unawaited(
+                                              _dialogueDirector.stopAll(),
+                                            );
+                                          } else {
+                                            _playAudioForCurrentBeat();
+                                          }
                                         },
                                         icon: Icon(
                                           _cutsceneMuted

@@ -377,6 +377,8 @@ class AiFailoverRouter extends ChangeNotifier {
   bool get hasBackupGeminiConfigured => _resolvedGeminiBackupKey.isNotEmpty;
   bool get hasGroqConfigured => _resolvedGroqKey.isNotEmpty;
   bool get hasOpenRouterConfigured => _resolvedOpenRouterKey.isNotEmpty;
+  bool get hasCloudFailoverConfigured =>
+      hasGroqConfigured || hasOpenRouterConfigured || hasBackupGeminiConfigured;
 
   bool get hasAnyCloudKeyConfigured =>
       useAiEdgeProxy ||

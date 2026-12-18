@@ -532,7 +532,8 @@ class FacialTelemetryEngine {
   int get sampleCount => _samples.length;
   int get calibrationSampleCount => _calibrationSamples.length;
   NeutralFaceBaseline? get activeBaseline => _neutralBaseline;
-  bool get hasCustomBaseline => _neutralBaseline?.isCustomCalibrated == true;
+  bool get hasCustomBaseline =>
+      _neutralBaseline?.isVerifiedHardwareCalibrated == true;
   bool get laughBreakDetected => _laughBreakDetected;
   int? get laughBreakTimestampMs => _laughBreakTimestampMs;
   double get latestMouthAperture => _latestMouthAperture;
@@ -576,9 +577,10 @@ class FacialTelemetryEngine {
 
   /// Computes a trimmed-mean `NeutralFaceBaseline` from collected calibration
   /// samples (dropping the top & bottom 10% outlier frames per metric).
+  /// Returns an uncalibrated default baseline if 0 valid neutral samples exist.
   NeutralFaceBaseline computeTrimmedMeanBaseline() {
     if (_calibrationSamples.isEmpty) {
-      return NeutralFaceBaseline.standardDefault(markAsWebReady: true);
+      return NeutralFaceBaseline.standardDefault();
     }
 
     double trimmedMean(List<double> values, double fallback) {
@@ -1090,9 +1092,18 @@ class FacialTelemetryEngine {
 
     // Calibration Mode path (Dressing Room 5-Second Neutral Face Scan)
     if (_isCalibrating) {
-      final bool isGoodFrame = framing == FacialFramingStatus.faceLocked &&
+      final double avgEyeOpen = (leftEye + rightEye) * 0.5;
+      final bool isPoseAligned = framing == FacialFramingStatus.faceLocked &&
           headYaw.abs() < 20.0 &&
           headPitch.abs() < 20.0;
+      // P1.5: Reject non-neutral expressions (open mouth, smile, squinting,
+      // furrowed/raised brows) so exaggerated faces never poison the baseline.
+      final bool isExpressionNeutral = mouthAperture <= 0.15 &&
+          smileProb <= 0.25 &&
+          avgEyeOpen >= 0.65 &&
+          browGapRatio >= 0.22 &&
+          browGapRatio <= 0.44;
+      final bool isGoodFrame = isPoseAligned && isExpressionNeutral;
       if (isGoodFrame) {
         _calibrationSamples.add(
           FacialCueSample(
@@ -1121,7 +1132,9 @@ class FacialTelemetryEngine {
               ? 'CENTER YOUR FACE IN THE RING'
               : (headYaw.abs() >= 20.0 || headPitch.abs() >= 20.0)
                   ? 'LOOK STRAIGHT INTO THE LENS'
-                  : 'HOLD A RELAXED, NEUTRAL EXPRESSION...';
+                  : !isExpressionNeutral
+                      ? 'RELAX YOUR JAW & BROWS — HOLD NEUTRAL'
+                      : 'HOLD A RELAXED, NEUTRAL EXPRESSION...';
 
       calibrationStatusNotifier.value = CalibrationFrameStatus(
         faceLocked: isGoodFrame,

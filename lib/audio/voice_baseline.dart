@@ -34,7 +34,8 @@ class VoiceBaseline {
     this.isCustomCalibrated = true,
   });
 
-  /// Safe studio default when an actor has not yet run the 5-second mic scan.
+  /// Safe uncalibrated reference profile when an actor has not yet captured
+  /// real live microphone telemetry. NEVER marked as custom-calibrated.
   factory VoiceBaseline.standardDefault({bool markAsWebReady = false}) {
     return VoiceBaseline(
       ambientNoiseDb: -48.0,
@@ -43,10 +44,13 @@ class VoiceBaseline {
       dynamicRangeDb: 16.5,
       recommendedMicGain: 1.0,
       calibratedAt: DateTime.now().toUtc(),
-      sampleCount: markAsWebReady ? 50 : 0,
-      isCustomCalibrated: markAsWebReady,
+      sampleCount: 0,
+      isCustomCalibrated: false,
     );
   }
+
+  /// True ONLY when real hardware microphone samples were captured and verified.
+  bool get isVerifiedHardwareCalibrated => isCustomCalibrated && sampleCount >= 6;
 
   /// Compatibility aliases for [ambientNoiseDb].
   double get noiseFloorDb => ambientNoiseDb;
@@ -114,6 +118,11 @@ class VoiceBaseline {
     ).clamp(2.0, 45.0).toDouble();
     final gain = asDouble(json['recommendedMicGain'], 1.0).clamp(0.6, 1.8).toDouble();
 
+    final int parsedSamples =
+        (json['sampleCount'] is num ? (json['sampleCount'] as num).toInt() : 0)
+            .clamp(0, 100000)
+            .toInt();
+
     return VoiceBaseline(
       ambientNoiseDb: ambient,
       normalSpeechDb: normal,
@@ -123,11 +132,9 @@ class VoiceBaseline {
       calibratedAt: DateTime.tryParse(json['calibratedAt']?.toString() ?? '')
               ?.toUtc() ??
           DateTime.now().toUtc(),
-      sampleCount:
-          (json['sampleCount'] is num ? (json['sampleCount'] as num).toInt() : 0)
-              .clamp(0, 100000)
-              .toInt(),
-      isCustomCalibrated: json['isCustomCalibrated'] == true,
+      sampleCount: parsedSamples,
+      isCustomCalibrated:
+          json['isCustomCalibrated'] == true && parsedSamples > 0,
     );
   }
 }

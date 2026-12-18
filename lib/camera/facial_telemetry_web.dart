@@ -232,7 +232,8 @@ class FacialTelemetryEngine {
   int get sampleCount => _takeSamples.length;
   int get calibrationSampleCount => _calibrationSamples.length;
   NeutralFaceBaseline? get activeBaseline => _neutralBaseline;
-  bool get hasCustomBaseline => _neutralBaseline?.isCustomCalibrated == true;
+  bool get hasCustomBaseline =>
+      _neutralBaseline?.isVerifiedHardwareCalibrated == true;
   bool get laughBreakDetected => _laughBreakDetected;
   int? get laughBreakTimestampMs => _laughBreakTimestampMs;
 
@@ -257,8 +258,8 @@ class FacialTelemetryEngine {
     _calibrationPollTimer?.cancel();
     final startEpoch = DateTime.now().millisecondsSinceEpoch;
     calibrationStatusNotifier.value = const CalibrationFrameStatus(
-      faceLocked: true,
-      guidanceText: 'LOOK NATURALLY AT WEBCAM · HOLDING NEUTRAL...',
+      faceLocked: false,
+      guidanceText: 'ALIGN YOUR FACE IN THE WEBCAM MIRROR',
       validSamples: 0,
       progress: 0.0,
     );
@@ -269,15 +270,29 @@ class FacialTelemetryEngine {
         if (_isDisposed) return;
         final elapsed = DateTime.now().millisecondsSinceEpoch - startEpoch;
         final sample = _pollMediaPipeFrame(elapsed);
+        bool isNeutralFrame = false;
+        String guidance = 'CENTER YOUR FACE IN THE WEBCAM FRAME';
         if (sample != null && sample.faceDetected) {
-          _calibrationSamples.add(sample);
+          final double avgEyeOpen =
+              (sample.leftEyeOpen + sample.rightEyeOpen) * 0.5;
+          final bool expressionNeutral = sample.mouthAperture <= 0.15 &&
+              sample.smileProb <= 0.25 &&
+              avgEyeOpen >= 0.65 &&
+              sample.browGapRatio >= 0.22 &&
+              sample.browGapRatio <= 0.44;
+          if (expressionNeutral) {
+            isNeutralFrame = true;
+            _calibrationSamples.add(sample);
+            guidance = 'HOLD A RELAXED, NEUTRAL EXPRESSION...';
+          } else {
+            guidance = 'RELAX YOUR JAW & BROWS — HOLD NEUTRAL';
+          }
         }
-        final progress = (elapsed / 5000.0).clamp(0.0, 1.0).toDouble();
+        final progress =
+            (_calibrationSamples.length / 20.0).clamp(0.0, 1.0).toDouble();
         calibrationStatusNotifier.value = CalibrationFrameStatus(
-          faceLocked: sample == null ? true : sample.faceDetected,
-          guidanceText: sample != null && !sample.faceDetected
-              ? 'CENTER YOUR FACE IN THE WEBCAM FRAME'
-              : 'HOLD NEUTRAL FACE · ${(progress * 100).round()}%',
+          faceLocked: isNeutralFrame,
+          guidanceText: guidance,
           validSamples: _calibrationSamples.length,
           progress: progress,
         );
@@ -304,7 +319,7 @@ class FacialTelemetryEngine {
   NeutralFaceBaseline computeTrimmedMeanBaseline() {
     stopCalibration();
     if (_calibrationSamples.length < 3) {
-      return NeutralFaceBaseline.standardDefault(markAsWebReady: true);
+      return NeutralFaceBaseline.standardDefault();
     }
     return NeutralFaceBaseline(
       restingSmileProb: _trimmedMean(

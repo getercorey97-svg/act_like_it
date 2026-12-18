@@ -472,8 +472,8 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
   bool _isTester = false;
   bool _isSheetOpen = false;
   bool _isCapturingScreenshot = false;
-  double _fabRightOffset = 12.0;
-  double _fabTopOffset = 12.0;
+  double _fabRightOffset = 14.0;
+  double _fabBottomOffset = 100.0;
 
   @override
   void initState() {
@@ -673,12 +673,13 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
     final safePadding = MediaQuery.paddingOf(context);
     final maxRight =
         (screenSize.width - 110.0).clamp(8.0, 2000.0).toDouble();
-    final maxTop =
-        (screenSize.height - safePadding.top - safePadding.bottom - 80.0)
-            .clamp(8.0, 2000.0)
+    final maxBottom =
+        (screenSize.height - safePadding.top - safePadding.bottom - 96.0)
+            .clamp(16.0, 2000.0)
             .toDouble();
     final clampedRight = _fabRightOffset.clamp(8.0, maxRight).toDouble();
-    final clampedTop = _fabTopOffset.clamp(8.0, maxTop).toDouble();
+    final clampedBottom =
+        _fabBottomOffset.clamp(16.0, maxBottom).toDouble();
 
     return RepaintBoundary(
       key: _repaintBoundaryKey,
@@ -688,7 +689,7 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
           widget.child,
           if (_isTester && !hideForBroadcast)
             Positioned(
-              top: clampedTop,
+              bottom: clampedBottom,
               right: clampedRight,
               child: SafeArea(
                 child: Draggable<String>(
@@ -702,10 +703,14 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
                     setState(() {
                       final newRight =
                           screenSize.width - details.offset.dx - 96.0;
-                      final newTop = details.offset.dy - safePadding.top;
+                      final newBottom = screenSize.height -
+                          details.offset.dy -
+                          safePadding.bottom -
+                          44.0;
                       _fabRightOffset =
                           newRight.clamp(8.0, maxRight).toDouble();
-                      _fabTopOffset = newTop.clamp(8.0, maxTop).toDouble();
+                      _fabBottomOffset =
+                          newBottom.clamp(16.0, maxBottom).toDouble();
                     });
                   },
                   child: _buildQaFabPill(),

@@ -1461,9 +1461,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_enableStageWakelock());
-    // Strictly silence all background music upon entering the Live Soundstage
+    // Strictly silence all background music, stingers, and auxiliary players upon entering Live Soundstage
     SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
       isLiveSoundstage: true,
+    );
+    unawaited(
+      SoundstageAudioController.instance.stopAllMusicAndSfx(
+        markSilentLiveStage: true,
+      ),
     );
     _stageManager = WebRtcStageManager();
     _stageManager.addListener(_onStageUpdated);
@@ -1737,8 +1742,20 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   void _startCountdown321() {
     _preRollTimer?.cancel();
+    // Hard-mute all music/cutscene/auxiliary audio before the 3-2-1 clapperboard starts
+    unawaited(
+      SoundstageAudioController.instance.stopAllMusicAndSfx(
+        markSilentLiveStage: true,
+      ),
+    );
+    if (_isLocalDevicePerformer &&
+        _activePanoramicTab != 1 &&
+        _panoramicPageController.hasClients) {
+      _panoramicPageController.jumpToPage(1);
+    }
     setState(() {
       _stagePhase = SoundstagePhase.countdown;
+      _activePanoramicTab = _isLocalDevicePerformer ? 1 : _activePanoramicTab;
       _preRollSecondsLeft = 3;
       _isRulesBriefingActive = false;
     });
@@ -1884,6 +1901,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     required String senderName,
     bool broadcastToRoom = true,
   }) {
+    if (_isSinglePlayerSession && _stagePhase == SoundstagePhase.scriptPrep) {
+      return;
+    }
     HapticFeedback.mediumImpact();
     _reactionClearTimer?.cancel();
 
@@ -1952,6 +1972,17 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _onlinePrepCapTimer?.cancel();
     _onlinePrepCapTimer = null;
     if (_stagePhase == SoundstagePhase.rolling) return;
+    // Guarantee zero background audio bleed before camera/mic recording rolls
+    unawaited(
+      SoundstageAudioController.instance.stopAllMusicAndSfx(
+        markSilentLiveStage: true,
+      ),
+    );
+    if (_isLocalDevicePerformer &&
+        _activePanoramicTab != 1 &&
+        _panoramicPageController.hasClients) {
+      _panoramicPageController.jumpToPage(1);
+    }
     HapticFeedback.heavyImpact();
     SoundstageAudioController.instance.playClapperSnap();
     final scene = widget.lobbySession.activeScene;
@@ -1966,6 +1997,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
     setState(() {
       _stagePhase = SoundstagePhase.rolling;
+      if (_isLocalDevicePerformer) {
+        _activePanoramicTab = 1;
+      }
       _preRollSecondsLeft = 0;
       _actorFinishedLinesHoldActive = false;
       _postSpeechSilenceMs = 0;
@@ -2021,6 +2055,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         mouthMotionProvider: () =>
             _stageManager.facialTelemetryEngine.hasRecentMouthActivity,
         startPausedForCoStar: shouldPlayCoStarOpening,
+        isRecordingVideoWithAudio:
+            !_stageManager.isVoiceOnlyMode && _stageManager.isCameraEnabled,
       ),
     );
 
@@ -3086,37 +3122,44 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               right: 10,
               child: _buildVocalProjectionVuMeter(),
             ),
-          // Fixture #7: Standing Ovation Crowd Combo (1.15x) Badge
+          // Fixture #7: Standing Ovation Crowd Combo (1.15x) Badge (positioned cleanly above teleprompter)
           if (_standingOvationComboActive && !_stealthDimmedHudMode)
             Positioned(
-              bottom: 134,
-              left: 14,
+              top: 108,
+              left: 12,
+              right: 54,
               child: IgnorePointer(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFFFD700), Color(0xFFF59E0B)],
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFFD700), Color(0xFFF59E0B)],
+                      ),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(color: const Color(0xFF05070B), width: 2),
                     ),
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: const Color(0xFF05070B), width: 2),
-                  ),
-                  child: const Text(
-                    '🔥 STANDING OVATION COMBO · 1.15x CROWD MULTIPLIER',
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF05070B),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '🔥 STANDING OVATION COMBO · 1.15x CROWD MULTIPLIER',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF05070B),
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          // Fixture #5: 1.2-Second Diagonal Boondocks Persona Cut-In (Edge-aligned so 70%+ center viewfinder remains clear)
+          // Fixture #5: 1.2-Second Diagonal Boondocks Persona Cut-In (Edge-aligned above teleprompter)
           if (_showPersonaCutIn && !_stealthDimmedHudMode)
             Positioned(
-              bottom: 102,
+              bottom: 204,
               left: 12,
               child: IgnorePointer(
                 child: Transform.rotate(
@@ -3469,15 +3512,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                       ),
                     ),
                   ],
-                  // Row 3: Director's Curveball Twist Banner (8px cleanly below controls)
+                  // Row 3: Director's Curveball Twist Banner (compact <=12% height, 8px cleanly below controls)
                   if (_improvTwistTriggered &&
                       _activeImprovTwistPrompt != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     IgnorePointer(
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
+                          horizontal: 10,
+                          vertical: 5,
                         ),
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
@@ -3494,7 +3537,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                           boxShadow: const [
                             BoxShadow(
                               color: Color(0x88F59E0B),
-                              blurRadius: 10,
+                              blurRadius: 8,
                             ),
                           ],
                         ),
@@ -3502,16 +3545,19 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                           children: [
                             const Icon(
                               Icons.bolt_rounded,
-                              size: 18,
+                              size: 16,
                               color: Color(0xFFFFD700),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 6),
                             Expanded(
                               child: Text(
                                 'DIRECTOR\'S CUT TWIST! (+5.0 BONUS) — ${_activeImprovTwistPrompt!}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontFamily: 'monospace',
-                                  fontSize: 10,
+                                  fontSize: 9.8,
+                                  height: 1.25,
                                   fontWeight: FontWeight.w800,
                                   color: Colors.white,
                                 ),
@@ -3824,7 +3870,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                     Expanded(
                       child: PageView(
                         controller: _panoramicPageController,
+                        physics: _isStageNavigationLocked
+                            ? const NeverScrollableScrollPhysics()
+                            : const PageScrollPhysics(),
                         onPageChanged: (index) {
+                          if (_isStageNavigationLocked && index != 1) {
+                            _panoramicPageController.jumpToPage(1);
+                            return;
+                          }
                           HapticFeedback.selectionClick();
                           setState(() {
                             _activePanoramicTab = index;
@@ -3875,7 +3928,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
   }
 
+  bool get _isStageNavigationLocked =>
+      _isLocalDevicePerformer &&
+      (_stagePhase == SoundstagePhase.countdown ||
+          _stagePhase == SoundstagePhase.rolling ||
+          _stageManager.isFinishingTake ||
+          _isNavigatingToVerdict);
+
   Widget _buildPanoramicFloatingTabBar() {
+    final bool navLocked = _isStageNavigationLocked;
     const tabs = <({int index, String label})>[
       (index: 0, label: '🎛️ BOOTH'),
       (index: 1, label: '🎬 STAGE'),
@@ -3901,58 +3962,66 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       child: Row(
         children: tabs.map((tab) {
           final isSelected = _activePanoramicTab == tab.index;
+          final bool isDisabledDuringTake = navLocked && tab.index != 1;
           return Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() {
-                    _activePanoramicTab = tab.index;
-                  });
-                  _panoramicPageController.animateToPage(
-                    tab.index,
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeOutCubic,
-                  );
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  constraints: const BoxConstraints(minHeight: 46),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 11,
-                    horizontal: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: isSelected
-                        ? const LinearGradient(
-                            colors: [Color(0xFFE11342), Color(0xFF991B1B)],
-                          )
-                        : null,
-                    color: isSelected ? null : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
-                    border: isSelected
-                        ? Border.all(
-                            color: const Color(0xFFFFD700),
-                            width: 1.6,
-                          )
-                        : null,
-                  ),
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        tab.label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.8,
-                          color: isSelected
-                              ? const Color(0xFFFFD700)
-                              : const Color(0xFF94A3B8),
+            child: Opacity(
+              opacity: isDisabledDuringTake ? 0.42 : 1.0,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: isDisabledDuringTake
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _activePanoramicTab = tab.index;
+                          });
+                          _panoramicPageController.animateToPage(
+                            tab.index,
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeOutCubic,
+                          );
+                        },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    constraints: const BoxConstraints(minHeight: 46),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 11,
+                      horizontal: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: isSelected
+                          ? const LinearGradient(
+                              colors: [Color(0xFFE11342), Color(0xFF991B1B)],
+                            )
+                          : null,
+                      color: isSelected ? null : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      border: isSelected
+                          ? Border.all(
+                              color: const Color(0xFFFFD700),
+                              width: 1.6,
+                            )
+                          : null,
+                    ),
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          isDisabledDuringTake
+                              ? '🔒 ${tab.label}'
+                              : tab.label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.8,
+                            color: isSelected
+                                ? const Color(0xFFFFD700)
+                                : const Color(0xFF94A3B8),
+                          ),
                         ),
                       ),
                     ),
@@ -5261,6 +5330,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     }
 
     // Centered frosted status pill positioned cleanly ABOVE the lower-third teleprompter
+    final bool isWrappingTake = _stageManager.isFinishingTake ||
+        _isNavigatingToVerdict ||
+        _stagePhase == SoundstagePhase.completed;
     return Align(
       alignment: const Alignment(0.0, -0.28),
       child: Padding(
@@ -5268,59 +5340,81 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           decoration: BoxDecoration(
-            color: const Color(0xD907090E),
+            color: const Color(0xE607090E),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: const Color(0x88E11D48),
+              color: isWrappingTake
+                  ? const Color(0xAAFFD700)
+                  : const Color(0x88E11D48),
               width: 1.5,
             ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.videocam_outlined,
-                size: 38,
-                color: Color(0xFFE11D48),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _stageManager.isConnecting
-                    ? 'Initializing Studio Camera & SFU Stage...'
-                    : (_stageManager.errorMessage ??
-                        'Camera Paused (${widget.lobbySession.livekitRoomName})'),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
+              if (isWrappingTake) ...[
+                const SizedBox(
+                  width: 30,
+                  height: 30,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.8,
+                    color: Color(0xFFFFD700),
+                  ),
                 ),
-              ),
-              if (!_stageManager.isConnecting) ...[
                 const SizedBox(height: 10),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFD700),
-                    foregroundColor: const Color(0xFF07090E),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                  ),
-                  onPressed: () {
-                    HapticFeedback.mediumImpact();
-                    unawaited(_stageManager.resumeCameraPreviewAfterBackground());
-                  },
-                  icon: const Icon(Icons.videocam_rounded, size: 16),
-                  label: const Text(
-                    'RESUME CAMERA',
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w900,
-                    ),
+                const Text(
+                  'Wrapping Take · Sending to AI Director...',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFFF5DEB3),
                   ),
                 ),
+              ] else ...[
+                const Icon(
+                  Icons.videocam_outlined,
+                  size: 38,
+                  color: Color(0xFFE11D48),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _stageManager.isConnecting
+                      ? 'Initializing Studio Camera & SFU Stage...'
+                      : (_stageManager.errorMessage ?? 'Studio Camera Paused'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                if (!_stageManager.isConnecting) ...[
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFD700),
+                      foregroundColor: const Color(0xFF07090E),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                    ),
+                    onPressed: () {
+                      HapticFeedback.mediumImpact();
+                      unawaited(_stageManager.resumeCameraPreviewAfterBackground());
+                    },
+                    icon: const Icon(Icons.videocam_rounded, size: 16),
+                    label: const Text(
+                      'RESUME CAMERA',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -5818,7 +5912,47 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                   ),
                 ),
               )
-            // Banner 3: Non-Blocking Amber Silence Freeze Warning Pill
+            // Banner 3: Android Video Mic-Lock Calibrated Auto-Pace Badge (replaces false silence warning)
+            else if (_voiceAligner.isAndroidMicLockAutoPace)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (_stagePhase == SoundstagePhase.rolling) {
+                    HapticFeedback.selectionClick();
+                    _voiceAligner.advanceWordManually();
+                  }
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 7),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xE6071822),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: const Color(0xFF0CB6D4),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: const Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '⚡ AUTO-PACE (RECORDING AUDIO) · TAP SCRIPT TO ADVANCE',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 9.8,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF0CB6D4),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            // Banner 4: Non-Blocking Amber Silence Freeze Warning Pill
             else if (isSilenceWarning)
               IgnorePointer(
                 child: Container(
@@ -5875,7 +6009,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  '${_voiceAligner.spokenWordCount}/${_voiceAligner.totalSpeakableWords} · ${_voiceAligner.wordSyncAccuracyPct.round()}% SYNC',
+                  _voiceAligner.isAndroidMicLockAutoPace
+                      ? 'AUTO-PACE · ${_voiceAligner.spokenWordCount}/${_voiceAligner.totalSpeakableWords}'
+                      : '${_voiceAligner.spokenWordCount}/${_voiceAligner.totalSpeakableWords} · ${_voiceAligner.wordSyncAccuracyPct.round()}% SYNC',
                   style: const TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 9.5,
@@ -5886,20 +6022,28 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               ],
             ),
             const SizedBox(height: 6),
-            // Voice-Synced Word Highlighting Area (auto-centered via Scrollable.ensureVisible)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 112),
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                child: Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: tokens.map((token) {
-                    final wordKey = _teleprompterWordKeys.putIfAbsent(
-                      token.index,
-                      () => GlobalKey(),
-                    );
+            // Voice-Synced Word Highlighting Area (tap-to-advance supported + auto-centered via Scrollable.ensureVisible)
+            GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () {
+                if (_stagePhase == SoundstagePhase.rolling) {
+                  HapticFeedback.selectionClick();
+                  _voiceAligner.advanceWordManually();
+                }
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 112),
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: tokens.map((token) {
+                      final wordKey = _teleprompterWordKeys.putIfAbsent(
+                        token.index,
+                        () => GlobalKey(),
+                      );
                     if (token.isStageCue) {
                       return Text(
                         token.displayText,
@@ -5963,8 +6107,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                             : FontWeight.w700,
                         color: wordColor,
                       ),
-                    );
-                  }).toList(),
+                      );
+                    }).toList(),
+                  ),
                 ),
               ),
             ),
@@ -6282,14 +6427,20 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             backgroundColor: const Color(0xFFE11D48),
             foregroundColor: Colors.white,
           ),
-          onPressed: _stageManager.isFinishingTake
-              ? null
-              : () => _finishTakeAndNavigateToVerdict(),
+          onPressed: (_stagePhase == SoundstagePhase.rolling &&
+                  _stageManager.isRecordingTake &&
+                  !_stageManager.isFinishingTake &&
+                  !_isNavigatingToVerdict)
+              ? () => _finishTakeAndNavigateToVerdict()
+              : null,
           icon: const Icon(Icons.movie_filter_rounded, size: 17),
           label: Text(
             _stageManager.isFinishingTake
                 ? 'Finalizing Take...'
-                : 'Finish Take & Judge',
+                : (_stagePhase == SoundstagePhase.rolling &&
+                        _stageManager.isRecordingTake
+                    ? 'Finish Take & Judge'
+                    : 'Roll Camera First'),
           ),
         ),
       ],

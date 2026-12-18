@@ -37,7 +37,9 @@ class NeutralFaceBaseline {
   });
 
   factory NeutralFaceBaseline.standardDefault({bool markAsWebReady = false}) {
-    return NeutralFaceBaseline(
+    // P1.5: Never mark a hardcoded fallback baseline as calibrated or fabricate
+    // sample counts. Hardware calibration requires real neutral face samples.
+    return const NeutralFaceBaseline(
       restingSmileProb: 0.08,
       restingLeftEyeOpen: 0.90,
       restingRightEyeOpen: 0.90,
@@ -47,19 +49,22 @@ class NeutralFaceBaseline {
       restingHeadYaw: 0.0,
       restingHeadRoll: 0.0,
       restingFaceWidthRatio: 0.42,
-      calibratedAtIso: markAsWebReady
-          ? DateTime.now().toUtc().toIso8601String()
-          : '',
-      sampleCount: markAsWebReady ? 25 : 0,
-      isCustomCalibrated: markAsWebReady,
+      calibratedAtIso: '',
+      sampleCount: 0,
+      isCustomCalibrated: false,
     );
   }
+
+  /// True strictly when real neutral face samples were captured and saved.
+  bool get isVerifiedHardwareCalibrated => isCustomCalibrated && sampleCount > 0;
 
   double get restingEyeOpenAvg =>
       ((restingLeftEyeOpen + restingRightEyeOpen) * 0.5).clamp(0.2, 1.0).toDouble();
 
   String get formattedCalibratedDate {
-    if (calibratedAtIso.isEmpty) return 'Not Calibrated';
+    if (!isVerifiedHardwareCalibrated || calibratedAtIso.isEmpty) {
+      return 'Not Calibrated';
+    }
     try {
       final dt = DateTime.parse(calibratedAtIso).toLocal();
       const months = <String>[
@@ -96,9 +101,9 @@ class NeutralFaceBaseline {
       'restingHeadYaw': r1(restingHeadYaw.clamp(-45.0, 45.0).toDouble()),
       'restingHeadRoll': r1(restingHeadRoll.clamp(-45.0, 45.0).toDouble()),
       'restingFaceWidthRatio': r3(restingFaceWidthRatio.clamp(0.05, 1.0).toDouble()),
-      'calibratedAtIso': calibratedAtIso,
+      'calibratedAtIso': isVerifiedHardwareCalibrated ? calibratedAtIso : '',
       'sampleCount': sampleCount,
-      'isCustomCalibrated': isCustomCalibrated,
+      'isCustomCalibrated': isVerifiedHardwareCalibrated,
     };
   }
 
@@ -108,6 +113,12 @@ class NeutralFaceBaseline {
       if (raw is num && raw.isFinite) return raw.toDouble();
       return fallback;
     }
+
+    final int parsedSampleCount = (json['sampleCount'] as num?)?.toInt() ?? 0;
+    final String parsedIso = (json['calibratedAtIso'] ?? '').toString();
+    final bool verified =
+        parsedSampleCount > 0 &&
+        (json['isCustomCalibrated'] == true || parsedIso.isNotEmpty);
 
     return NeutralFaceBaseline(
       restingSmileProb: numOr('restingSmileProb', 0.08).clamp(0.0, 1.0).toDouble(),
@@ -120,11 +131,9 @@ class NeutralFaceBaseline {
       restingHeadRoll: numOr('restingHeadRoll', 0.0).clamp(-45.0, 45.0).toDouble(),
       restingFaceWidthRatio:
           numOr('restingFaceWidthRatio', 0.42).clamp(0.05, 1.0).toDouble(),
-      calibratedAtIso: (json['calibratedAtIso'] ?? '').toString(),
-      sampleCount: (json['sampleCount'] as num?)?.toInt() ?? 0,
-      isCustomCalibrated: json['isCustomCalibrated'] == true ||
-          ((json['calibratedAtIso'] ?? '').toString().isNotEmpty &&
-              ((json['sampleCount'] as num?)?.toInt() ?? 0) > 0),
+      calibratedAtIso: verified ? parsedIso : '',
+      sampleCount: parsedSampleCount,
+      isCustomCalibrated: verified,
     );
   }
 }

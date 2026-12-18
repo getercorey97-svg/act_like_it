@@ -155,7 +155,8 @@ class FacialTelemetryEngine {
   int get sampleCount => _webTakeFrameCount;
   int get calibrationSampleCount => _webCalibrationTicks;
   NeutralFaceBaseline? get activeBaseline => _neutralBaseline;
-  bool get hasCustomBaseline => _neutralBaseline?.isCustomCalibrated == true;
+  bool get hasCustomBaseline =>
+      _neutralBaseline?.isVerifiedHardwareCalibrated == true;
   bool get laughBreakDetected => false;
   int? get laughBreakTimestampMs => null;
   double get latestMouthAperture => 0.0;
@@ -176,8 +177,8 @@ class FacialTelemetryEngine {
     if (_isDisposed) return;
     _webCalibrationTicks = 0;
     calibrationStatusNotifier.value = const CalibrationFrameStatus(
-      faceLocked: true,
-      guidanceText: 'LOOK NATURALLY AT WEBCAM · HOLDING NEUTRAL...',
+      faceLocked: false,
+      guidanceText: 'CAMERA FACE TRACKING UNAVAILABLE ON THIS TARGET',
       validSamples: 0,
       progress: 0.0,
     );
@@ -186,7 +187,7 @@ class FacialTelemetryEngine {
   void stopCalibration() {}
 
   NeutralFaceBaseline computeTrimmedMeanBaseline() {
-    return NeutralFaceBaseline.standardDefault(markAsWebReady: true);
+    return NeutralFaceBaseline.standardDefault();
   }
 
   void startTake({int? startEpochMs}) {

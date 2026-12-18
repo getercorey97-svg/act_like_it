@@ -627,14 +627,19 @@ class _LivingMarqueeDashboardScreenState
                   ],
                 ),
                 const Spacer(),
-                Text(
-                  kicker,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFFF5DEB3),
-                    letterSpacing: 1.0,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    kicker,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFFF5DEB3),
+                      letterSpacing: 1.0,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 2),
