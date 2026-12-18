@@ -924,9 +924,15 @@ test('Universal Step-by-Step Match Acknowledgment & Live Turn Status System acro
   assert.ok(sceneVaultDart.includes('GameModeAckContext.sceneVault'));
   assert.ok(cuttingRoomDart.includes('MatchAckPhase.castingReelRated'));
   assert.ok(cuttingRoomDart.includes('GameModeAckContext.cuttingRoomDuty'));
+
+  // 6. Static Analysis Gate null-safety & getter regression guards
+  assert.equal(speakeasyDart.includes('dare.title'), false);
+  assert.ok(speakeasyDart.includes('dare.dossierTitle'));
+  assert.ok(speakeasyDart.includes('final LateNightPrompt resolvedSpunScene ='));
+  assert.equal(sceneVaultDart.includes('selectedPrompt.title'), false);
+  assert.equal(sceneVaultDart.includes('selectedPrompt.filmOrSeries'), false);
+  assert.ok(sceneVaultDart.includes('selectedPrompt?.title'));
+  assert.ok(sceneVaultDart.includes('selectedPrompt?.filmOrSeries'));
+  assert.equal(webrtcDart.includes('subtitle: _activeImprovTwistPrompt,'), false);
+  assert.ok(webrtcDart.includes('final String rawTwist = _activeImprovTwistPrompt?.trim() ?? \'\';'));
 });
-
-
-
-
-

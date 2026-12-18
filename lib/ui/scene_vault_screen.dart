@@ -192,14 +192,21 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
       builder: (_) => GameSettingsModal(modeTitle: ticket.eraTitle),
     );
     if (settings == null || !mounted) return;
+    final String rawPromptTitle = selectedPrompt?.title.trim() ?? '';
+    final String safeTitle =
+        rawPromptTitle.isNotEmpty ? rawPromptTitle : ticket.eraTitle;
+    final String rawPromptFilm = selectedPrompt?.filmOrSeries.trim() ?? '';
+    final String safeFilm =
+        rawPromptFilm.isNotEmpty ? rawPromptFilm : 'Scene Vault';
+    final String safeHandle =
+        AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR';
     UniversalStepAckBus.instance.emit(
       mode: GameModeAckContext.sceneVault,
       phase: MatchAckPhase.scriptLocked,
       playerNumber: 1,
-      playerHandle:
-          AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR',
+      playerHandle: safeHandle,
       headline: '✅ SCRIPT LOCKED',
-      subtitle: '"${selectedPrompt.title}" (${selectedPrompt.filmOrSeries})',
+      subtitle: '"$safeTitle" ($safeFilm)',
       isEndingAck: true,
     );
 
@@ -1004,14 +1011,18 @@ Return ONLY valid JSON with these exact keys:
     if (createdScene != null && mounted) {
       kWritersRoomCustomScenes.insert(0, createdScene);
       setState(() {});
+      final String rawCustomTitle = createdScene.title.trim();
+      final String safeCustomTitle =
+          rawCustomTitle.isNotEmpty ? rawCustomTitle : 'Custom Scene';
+      final String safeHandle =
+          AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR';
       UniversalStepAckBus.instance.emit(
         mode: GameModeAckContext.sceneVault,
         phase: MatchAckPhase.scriptLocked,
         playerNumber: 1,
-        playerHandle:
-            AuthService.instance.currentProfile?.displayName ?? 'STAGESTAR',
+        playerHandle: safeHandle,
         headline: '✅ AI WRITER\'S ROOM SCRIPT LOCKED!',
-        subtitle: '"${createdScene.title}" · Ready for Soundstage',
+        subtitle: '"$safeCustomTitle" · Ready for Soundstage',
         isEndingAck: true,
       );
       await Navigator.of(context).push(

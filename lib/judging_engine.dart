@@ -2768,14 +2768,14 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         broadcastToOnlineRoom: widget.turnSyncController != null,
       );
       if (widget.turnSyncController == null) {
-        final int total = widget.totalLocalPlayers ??
-            math.max(
-              1,
+        final int total = math.max(
+          1,
+          widget.totalLocalPlayers ??
               math.max(
                 widget.lobbySession.totalLocalPlayers,
                 widget.lobbySession.players.length,
               ),
-            );
+        );
         UniversalStepAckBus.instance.updateObserverState(
           LiveTurnObserverState(
             isActive: true,

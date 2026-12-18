@@ -385,28 +385,32 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
     final subtext =
         kSpeakeasySubtextDares[rng.nextInt(kSpeakeasySubtextDares.length)];
 
+    final LateNightPrompt resolvedSpunScene = chosenScene is LateNightPrompt
+        ? chosenScene
+        : LateNightPrompt.fromScenePrompt(
+            chosenScene,
+            spiceTier: 3,
+            contentAdvisory:
+                '18+ SPEAKEASY ROULETTE · 1.25x SPICE MULTIPLIER',
+          );
     setState(() {
       _wheelRotationRad += (math.pi * 4) + rng.nextDouble() * math.pi * 2;
       _activeSubtextDare = subtext;
-      if (chosenScene is LateNightPrompt) {
-        _spunWheelScene = chosenScene;
-      } else {
-        _spunWheelScene = LateNightPrompt.fromScenePrompt(
-          chosenScene,
-          spiceTier: 3,
-          contentAdvisory: '18+ SPEAKEASY ROULETTE · 1.25x SPICE MULTIPLIER',
-        );
-      }
+      _spunWheelScene = resolvedSpunScene;
     });
     _wheelSpinController.forward(from: 0.0);
+    final String safeVipHandle =
+        AuthService.instance.currentProfile?.username ?? 'VIP STAR';
+    final String rawSpunTitle = resolvedSpunScene.title.trim();
+    final String safeSpunTitle =
+        rawSpunTitle.isNotEmpty ? rawSpunTitle : 'Speakeasy Scene';
     UniversalStepAckBus.instance.emit(
       mode: GameModeAckContext.midnightSpeakeasy,
       phase: MatchAckPhase.scriptLocked,
       playerNumber: 1,
-      playerHandle:
-          AuthService.instance.currentProfile?.username ?? 'VIP STAR',
+      playerHandle: safeVipHandle,
       headline: '✅ DARE LOCKED! · 1.25x SPICE',
-      subtitle: '${_spunWheelScene!.title} · $subtext',
+      subtitle: '$safeSpunTitle · $subtext',
       isEndingAck: true,
     );
   }
@@ -443,13 +447,16 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
     );
     final String undercoverHandle =
         AuthService.instance.currentProfile?.username ?? 'Undercover Star';
+    final String rawDossierTitle = dare.dossierTitle.trim();
+    final String safeDossierTitle =
+        rawDossierTitle.isNotEmpty ? rawDossierTitle : 'SECRET DOSSIER';
     UniversalStepAckBus.instance.emit(
       mode: GameModeAckContext.lifeIsImprovDare,
       phase: MatchAckPhase.matchStart,
       playerNumber: 1,
       playerHandle: undercoverHandle,
       headline: '🕵️ DOSSIER LOCKED · PLAYER 1 START',
-      subtitle: '${dare.title.toUpperCase()} · 1.50x UNDERCOVER XP',
+      subtitle: '${safeDossierTitle.toUpperCase()} · 1.50x UNDERCOVER XP',
       isEndingAck: false,
     );
     await Navigator.of(context).push(
@@ -1330,16 +1337,23 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
                               speakeasyDoubleOrNothingSubtext: true,
                               lifeIsImprovMode: false,
                             );
+                            final String safeVipHandle = AuthService
+                                    .instance.currentProfile?.username ??
+                                'VIP STAR';
+                            final String rawWheelTitle =
+                                _spunWheelScene?.title.trim() ?? '';
+                            final String safeWheelTitle =
+                                rawWheelTitle.isNotEmpty
+                                    ? rawWheelTitle
+                                    : 'Speakeasy Scene';
                             UniversalStepAckBus.instance.emit(
                               mode: GameModeAckContext.midnightSpeakeasy,
                               phase: MatchAckPhase.scriptLocked,
                               playerNumber: 1,
-                              playerHandle: AuthService
-                                      .instance.currentProfile?.username ??
-                                  'VIP STAR',
+                              playerHandle: safeVipHandle,
                               headline: '✅ DARE ACCEPTED · 1.25x LOCKED!',
                               subtitle:
-                                  '${_spunWheelScene?.title ?? 'Speakeasy Scene'} · Heading to Green Room',
+                                  '$safeWheelTitle · Heading to Green Room',
                               isEndingAck: true,
                             );
                             await Navigator.of(context).push(
@@ -1604,15 +1618,20 @@ class _LateNightAfterHoursScreenState extends State<LateNightAfterHoursScreen>
                           GameSettingsModal.latestConfig.copyWith(
                         lifeIsImprovMode: false,
                       );
+                      final String safeVipHandle =
+                          AuthService.instance.currentProfile?.username ??
+                              'VIP STAR';
+                      final String rawPromptTitle = prompt.title.trim();
+                      final String safePromptTitle = rawPromptTitle.isNotEmpty
+                          ? rawPromptTitle
+                          : 'Speakeasy Scene';
                       UniversalStepAckBus.instance.emit(
                         mode: GameModeAckContext.midnightSpeakeasy,
                         phase: MatchAckPhase.scriptLocked,
                         playerNumber: 1,
-                        playerHandle:
-                            AuthService.instance.currentProfile?.username ??
-                                'VIP STAR',
+                        playerHandle: safeVipHandle,
                         headline: '✅ 18+ SCRIPT LOCKED',
-                        subtitle: '${prompt.title} · Heading to Soundstage',
+                        subtitle: '$safePromptTitle · Heading to Soundstage',
                         isEndingAck: true,
                       );
                       await Navigator.of(context).push(

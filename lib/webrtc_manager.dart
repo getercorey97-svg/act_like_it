@@ -1620,11 +1620,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   }
 
   String? _resolveActOrRoundLabel() {
-    if (widget.storyEpisodeId != null) {
-      final StoryEpisode? ep = StoryCatalog.byId(widget.storyEpisodeId!);
-      if (ep != null) {
-        return 'EP ${ep.episodeNumber} · ACT ${ep.actNumber}';
-      }
+    final String? storyEpisodeId = widget.storyEpisodeId;
+    if (storyEpisodeId != null) {
+      final StoryEpisode ep = StoryCatalog.byId(storyEpisodeId);
+      return 'EP ${ep.episodeNumber} · ACT ${ep.actNumber}';
     }
     if (GameSettingsModal.latestConfig.threeActBlockbusterTournament) {
       final int act =
@@ -2191,13 +2190,17 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       );
     }
     _triggerPersonaCutIn('⚡ CURVEBALL ACTIVE · +150 METHOD STREAK');
+    final String rawTwist = _activeImprovTwistPrompt?.trim() ?? '';
+    final String safeTwistSubtitle = rawTwist.isNotEmpty
+        ? rawTwist
+        : 'Improv curveball active — stay in character!';
     UniversalStepAckBus.instance.emit(
       mode: _resolveAckMode(),
       phase: MatchAckPhase.curveballDone,
       playerNumber: _currentAckPlayerNumber,
       playerHandle: _currentPerformerDisplayName,
       headline: '⚡ CURVEBALL LIVE — PLAYER $_currentAckPlayerNumber ADAPT!',
-      subtitle: _activeImprovTwistPrompt,
+      subtitle: safeTwistSubtitle,
       isEndingAck: false,
       durationMs: 1700,
       broadcastToOnlineRoom:
