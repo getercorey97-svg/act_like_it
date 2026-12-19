@@ -176,7 +176,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   bool _isScriptCompleted = false;
 
   VoiceBaseline? _voiceBaseline;
-  bool _autoPaceFallbackEnabled = false;
+  bool _autoPaceFallbackEnabled = true;
   bool _isSpeechInitialized = false;
   bool _isSpeechAvailable = false;
   bool _isActive = false;
@@ -184,6 +184,13 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   bool _isListeningSessionOpen = false;
   bool _isRestartPending = false;
   bool _isDisposed = false;
+
+  // Calibrated forensic vocal baseline pacing (from FusedVocalSuperTemplate)
+  double _baselineSpeechRateSyllablesPerSec = 3.6;
+  double _calibratedNoiseFloorDb = -48.0;
+  double _lastPcmLiveDbfs = -72.0;
+  int _lastPcmFrameEpochMs = 0;
+  bool _pcmVoiceActivityDetected = false;
 
   // Android exclusive CameraController audio-recording mic lock detection
   bool _isRecordingVideoWithAudio = false;
@@ -263,17 +270,26 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   }
 
   double get _voiceThresholdDb {
-    final double floor = _voiceBaseline?.ambientFloorDb ?? -48.0;
-    return (floor + 6.0).clamp(-52.0, -18.0).toDouble();
+    final double floor = _voiceBaseline?.ambientFloorDb ?? _calibratedNoiseFloorDb;
+    return (floor + 7.5).clamp(-52.0, -24.0).toDouble();
+  }
+
+  int get _calibratedAutoPaceWordIntervalMs {
+    final double wordsPerSec =
+        (_baselineSpeechRateSyllablesPerSec / 1.45).clamp(1.2, 4.8).toDouble();
+    return (1000.0 / wordsPerSec).round().clamp(210, 780).toInt();
   }
 
   /// Tokenizes a script into speakable words and auto-bypassed `[STAGE CUES]`.
   void prepareScript(
     String rawScript, {
     VoiceBaseline? voiceBaseline,
-    bool autoPaceFallback = false,
+    bool autoPaceFallback = true,
   }) {
     _voiceBaseline = voiceBaseline;
+    if (voiceBaseline != null) {
+      _calibratedNoiseFloorDb = voiceBaseline.ambientFloorDb;
+    }
     _autoPaceFallbackEnabled = autoPaceFallback;
     _tokens = _tokenizeScript(rawScript);
     _totalSpeakableWords = _tokens.where((t) => !t.isStageCue).length;
@@ -289,6 +305,9 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _receivedAnySttResult = false;
     _hasSttSoundLevel = false;
     _androidMicLockAutoPace = false;
+    _lastPcmLiveDbfs = -72.0;
+    _lastPcmFrameEpochMs = 0;
+    _pcmVoiceActivityDetected = false;
     _committedTranscriptChunks.clear();
     _currentSessionTranscript = '';
     _processedSessionWordCount = 0;
@@ -306,6 +325,53 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
 
   void updateVoiceBaseline(VoiceBaseline? baseline) {
     _voiceBaseline = baseline;
+    if (baseline != null) {
+      _calibratedNoiseFloorDb = baseline.ambientFloorDb;
+    }
+  }
+
+  /// Sets calibrated speech rate & noise floor from `FusedVocalSuperTemplate`
+  /// so voice-activity teleprompter pacing matches the actor's true cadence.
+  void setCalibratedVocalPacing({
+    double? speechRateSyllablesPerSec,
+    double? noiseFloorDbfs,
+  }) {
+    if (speechRateSyllablesPerSec != null &&
+        speechRateSyllablesPerSec.isFinite) {
+      _baselineSpeechRateSyllablesPerSec =
+          speechRateSyllablesPerSec.clamp(1.6, 6.5).toDouble();
+    }
+    if (noiseFloorDbfs != null && noiseFloorDbfs.isFinite) {
+      _calibratedNoiseFloorDb = noiseFloorDbfs.clamp(-68.0, -24.0).toDouble();
+    }
+  }
+
+  /// Ingests live 16kHz PCM16 frame dBFS directly from `ForensicVocalEngine`.
+  /// Whenever `liveDbfs > (calibratedNoiseFloorDb + 7.5).clamp(-52, -24)`,
+  /// clears false silence alerts and feeds voice-activity pacing so Android
+  /// Soundstage takes never stall at `0/65 · 0% SYNC / SILENCE DETECTED`.
+  void ingestLivePcmVoiceActivity(
+    double liveDbfs, {
+    double? baselineSpeechRateSps,
+  }) {
+    if (_isDisposed || !_isActive || _isPausedForCoStar || !liveDbfs.isFinite) {
+      return;
+    }
+    if (baselineSpeechRateSps != null && baselineSpeechRateSps.isFinite) {
+      _baselineSpeechRateSyllablesPerSec =
+          baselineSpeechRateSps.clamp(1.6, 6.5).toDouble();
+    }
+    _lastPcmLiveDbfs = liveDbfs.clamp(-72.0, 0.0).toDouble();
+    _lastPcmFrameEpochMs = DateTime.now().millisecondsSinceEpoch;
+    final double gateDb = _voiceThresholdDb;
+    if (_lastPcmLiveDbfs > gateDb) {
+      _pcmVoiceActivityDetected = true;
+      _currentSilenceRunMs = 0;
+      if (_isSilenceWarningActive) {
+        _isSilenceWarningActive = false;
+        _safeNotifyListeners();
+      }
+    }
   }
 
   /// Manual tap-to-advance helper available during Calibrated Auto-Pace Mode.
@@ -645,40 +711,61 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       _currentSilenceRunMs = 0;
       _isSilenceWarningActive = false;
       _autoPaceVoiceAccumulatorMs += _kMonitorTickMs;
-      if (_autoPaceVoiceAccumulatorMs >= _kAutoPaceWordIntervalMs) {
+      if (_autoPaceVoiceAccumulatorMs >= _calibratedAutoPaceWordIntervalMs) {
         _autoPaceVoiceAccumulatorMs = 0;
         _advanceOneTokenForVoiceActiveFallback();
       }
       return;
     }
 
-    // Signal 2: Live microphone dB fused with calibrated VoiceBaseline floor + 6 dB
+    // Signal 2: Live microphone dB fused with calibrated VoiceBaseline / Forensic PCM16
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final bool hasFreshPcmFrame =
+        _lastPcmFrameEpochMs > 0 && (nowMs - _lastPcmFrameEpochMs) <= 600;
     final double? providerDb = _liveMicDbProvider?.call();
-    final double effectiveDb = providerDb != null && providerDb.isFinite
-        ? (_hasSttSoundLevel
-            ? math.max(providerDb, _lastSttSoundLevelDb)
-            : providerDb)
-        : (_hasSttSoundLevel ? _lastSttSoundLevelDb : -60.0);
-    final bool isMicAboveFloor = effectiveDb >= _voiceThresholdDb;
+    double effectiveDb = -60.0;
+    if (hasFreshPcmFrame) {
+      effectiveDb = _lastPcmLiveDbfs;
+      if (providerDb != null && providerDb.isFinite) {
+        effectiveDb = math.max(effectiveDb, providerDb);
+      }
+    } else if (providerDb != null && providerDb.isFinite) {
+      effectiveDb = _hasSttSoundLevel
+          ? math.max(providerDb, _lastSttSoundLevelDb)
+          : providerDb;
+    } else if (_hasSttSoundLevel) {
+      effectiveDb = _lastSttSoundLevelDb;
+    }
+    final bool isMicAboveFloor = effectiveDb > _voiceThresholdDb;
 
     // Signal 3: Live FacialTelemetryEngine mouth-aperture cadence
     final bool hasMouthMotion = _mouthMotionProvider?.call() ?? false;
 
-    // Hardware Fallback Mode (when OS speech recognition is unavailable):
-    // Keep live mic dB silence detection active; advance ONLY when voice audio
-    // exceeds the floor AND Auto-Pace Fallback is toggled on.
-    if (!_isSpeechAvailable) {
+    // Voice-Activity Pacing Mode:
+    // Active whenever OS STT is unavailable OR when ForensicVocalEngine holds
+    // the mic and STT has not produced partials yet. Advances words smoothly at
+    // the actor's calibrated speech rate ONLY while real voice energy exceeds
+    // `(calibratedNoiseFloorDb + 7.5).clamp(-52, -24)`.
+    final bool usePcmVoiceActivityPacing =
+        !_isSpeechAvailable ||
+        (hasFreshPcmFrame && !_receivedAnySttResult && _autoPaceFallbackEnabled);
+
+    if (usePcmVoiceActivityPacing) {
       final bool isActivelyVocalizing =
-          isMicAboveFloor && (hasMouthMotion || effectiveDb >= (_voiceThresholdDb + 2.5));
+          isMicAboveFloor &&
+          (hasFreshPcmFrame ||
+              hasMouthMotion ||
+              effectiveDb >= (_voiceThresholdDb + 2.0));
       if (isActivelyVocalizing) {
         _currentSilenceRunMs = 0;
         if (_isSilenceWarningActive) {
           _isSilenceWarningActive = false;
           _safeNotifyListeners();
         }
-        if (_autoPaceFallbackEnabled) {
+        if (_autoPaceFallbackEnabled || _pcmVoiceActivityDetected) {
           _autoPaceVoiceAccumulatorMs += _kMonitorTickMs;
-          if (_autoPaceVoiceAccumulatorMs >= _kAutoPaceWordIntervalMs) {
+          if (_autoPaceVoiceAccumulatorMs >=
+              _calibratedAutoPaceWordIntervalMs) {
             _autoPaceVoiceAccumulatorMs = 0;
             _advanceOneTokenForVoiceActiveFallback();
           }

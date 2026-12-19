@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../main.dart';
+import '../biometrics/calibration_persistence_service.dart';
 
 /// Immutable snapshot of an actor's persistent profile, Red Carpet
 /// questionnaire answers, 18+ age-gate birth year, Acting DNA, and AI Token balance.
@@ -1162,6 +1163,11 @@ class AuthService extends ChangeNotifier {
           _kSavedProfilesRegistryKey,
           jsonEncode(_savedProfiles.map((e) => e.toJson()).toList()),
         );
+        try {
+          await CalibrationPersistenceService.instance.purgeAllForProfile(
+            targetId,
+          );
+        } catch (_) {}
       }
 
       if (AppConfig.hasCloudSupabase && targetId != null) {
@@ -1354,7 +1360,21 @@ class AuthService extends ChangeNotifier {
         updatedAt: DateTime.now().toUtc(),
       );
 
+      final String? previousGuestId =
+          (_currentProfile?.userId.startsWith('guest_') == true)
+              ? _currentProfile!.userId
+              : null;
+
       await persistProfileToSupabaseAndCache(initialProfile);
+      if (previousGuestId != null && previousGuestId != initialProfile.userId) {
+        unawaited(
+          CalibrationPersistenceService.instance
+              .migrateGuestToRegisteredProfile(
+            guestId: previousGuestId,
+            registeredProfileId: initialProfile.userId,
+          ),
+        );
+      }
       return initialProfile;
     } catch (e) {
       _lastError = _humanizeAuthError(e);

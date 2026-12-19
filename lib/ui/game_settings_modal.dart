@@ -13,6 +13,8 @@ import '../legal/legal_documents_screen.dart';
 import '../main.dart';
 import '../qa/qa_overlay.dart';
 import '../services/hardware_profile_service.dart';
+import '../biometrics/biometric_calibration_studio_sheet.dart';
+import '../biometrics/calibration_persistence_service.dart';
 import 'living_25d_animation_engine.dart';
 import 'soundstage_audio_controller.dart';
 
@@ -48,7 +50,7 @@ class GameSettingsConfig {
     this.lifeIsImprovMode = false,
     this.speakeasyDoubleOrNothingSubtext = false,
     this.voiceOnlyRadioDrama = false,
-    this.teleprompterAutoPaceFallback = false,
+    this.teleprompterAutoPaceFallback = true,
     this.roundsCount = 3,
     this.turnMode = 'cross_internet_live',
   });
@@ -2116,11 +2118,30 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
     final voiceKey = VoiceBaselineStore.resolveProfileKey(profile);
     final face = await NeutralFaceBaselineStore.loadForProfile(faceKey);
     final voice = await VoiceBaselineStore.loadForProfile(voiceKey);
+    unawaited(
+      CalibrationPersistenceService.instance.refreshActiveActorProfiles(
+        profileId: faceKey,
+        isGuest: AuthService.instance.isGuest || faceKey.startsWith('guest_'),
+      ),
+    );
     if (!mounted) return;
     setState(() {
       _faceBaseline = face;
       _voiceBaseline = voice;
     });
+  }
+
+  Future<void> _openBiometricStudio() async {
+    HapticFeedback.mediumImpact();
+    final profile = AuthService.instance.currentProfile;
+    final profileKey = NeutralFaceBaselineStore.resolveProfileKey(profile);
+    await BiometricCalibrationStudioSheet.show(
+      context,
+      profileId: profileKey,
+      isGuest: AuthService.instance.isGuest || profileKey.startsWith('guest_'),
+    );
+    if (!mounted) return;
+    await _loadBaselines();
   }
 
   Future<void> _runFaceCalibration() async {
@@ -2190,8 +2211,24 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
       ),
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: Listenable.merge(<Listenable>[audio, hw]),
+          listenable: Listenable.merge(<Listenable>[
+            audio,
+            hw,
+            CalibrationPersistenceService.instance,
+          ]),
           builder: (context, _) {
+            final calSvc = CalibrationPersistenceService.instance;
+            final int faceSlots = calSvc.activeFacialProfile?.slotCount ?? 0;
+            final int voiceSlots = calSvc.activeVocalProfile?.slotCount ?? 0;
+            final double faceConf =
+                calSvc.activeFacialProfile?.fusedTemplate?.confidenceScorePct ??
+                    0.0;
+            final double voiceConf =
+                calSvc.activeVocalProfile?.fusedTemplate?.confidenceScorePct ??
+                    0.0;
+            final double masterLockPct = (faceSlots > 0 && voiceSlots > 0)
+                ? ((faceConf + voiceConf) * 0.5)
+                : (faceSlots > 0 ? faceConf * 0.5 : voiceConf * 0.5);
             return SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
               child: Column(
@@ -2212,6 +2249,19 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                     accent: const Color(0xFF0CB6D4),
                   ),
                   const SizedBox(height: 10),
+                  _buildCalibrationStatusCard(
+                    icon: Icons.biotech_rounded,
+                    title: '3-MINUTE 3D FACIAL & FORENSIC VOCAL STUDIO',
+                    calibrated: faceSlots > 0 && voiceSlots > 0,
+                    statusLine:
+                        'FACE $faceSlots/3 · VOICE $voiceSlots/3 · MASTER LOCK ${masterLockPct.toStringAsFixed(0)}% (Max 3 slots each, inverse-variance fusion)',
+                    buttonLabel: (faceSlots > 0 || voiceSlots > 0)
+                        ? 'OPEN 3-MINUTE BIOMETRIC STUDIO'
+                        : 'RUN FULL 3-MINUTE STUDIO CALIBRATION',
+                    accent: const Color(0xFFFFD700),
+                    onTap: _openBiometricStudio,
+                  ),
+                  const SizedBox(height: 12),
                   _buildCalibrationStatusCard(
                     icon: Icons.face_retouching_natural_rounded,
                     title: '5-SECOND NEUTRAL FACE BASELINE',
@@ -2363,6 +2413,32 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                                   await QaTelemetryRepository
                                       .setUserOptInEnabled(val);
                                 },
+                        ),
+                        const Divider(color: Color(0xFF1E293B)),
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          activeColor: const Color(0xFF10B981),
+                          title: const Text(
+                            'Contribute Anonymous Calibration Metrics to Improve AI Acting Judge',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Shares strictly numeric statistical ranges (ZERO name, email, user ID, audio, or video) to calibrate population acting norms.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                          value: calSvc.contributeAnonymizedBiometrics,
+                          onChanged: (val) async {
+                            HapticFeedback.selectionClick();
+                            await calSvc
+                                .setContributeAnonymizedBiometrics(val);
+                          },
                         ),
                         const Divider(color: Color(0xFF1E293B)),
                         ListTile(

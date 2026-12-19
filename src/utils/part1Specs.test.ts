@@ -709,10 +709,10 @@ test('Public Launch Readiness Decisions (1A Founder Session Auth Lockdown, 2A Cl
   assert.equal(qaPortalDart.includes('S.O.A.'), false);
   assert.ok(settingsDart.includes("'Beta Bug Reporter Overlay'"));
 
-  // 3A: Real live microphone decibel sampling in 5-second Voice Calibration
-  assert.ok(voiceCalDart.includes('AudioProsodySampler'));
-  assert.ok(voiceCalDart.includes('startStandaloneMicMonitor'));
-  assert.ok(voiceCalDart.includes('webrtc.navigator.mediaDevices'));
+  // 3A: Real live 16kHz PCM16 microphone sampling in Voice Calibration (ForensicVocalEngine)
+  assert.ok(voiceCalDart.includes('ForensicVocalEngine'));
+  assert.ok(voiceCalDart.includes('BiometricCalibrationStudioSheet'));
+  assert.ok(voiceCalDart.includes('QaBugReporterOverlay.setAutoDockedForFocusMode'));
   assert.ok(voiceCalDart.includes('WidgetsBindingObserver'));
 
   // 4B: Card 7 Instructions .webp artwork exists with valid RIFF/WEBP header & wired cleanly
@@ -991,7 +991,7 @@ test('Android Live-Device QA Remediation Pass (P0-P3 Audio, Mic/Face Calibration
   assert.equal(judgingDart.includes('[00:15.420]'), false);
   assert.equal(judgingDart.includes('[00:24.890]'), false);
   assert.ok(faceBaseDart.includes('bool get isVerifiedHardwareCalibrated'));
-  assert.ok(faceNativeDart.includes('RELAX YOUR JAW & BROWS — HOLD NEUTRAL'));
+  assert.ok(faceNativeDart.includes('RELAX YOUR JAW — RESTING NEUTRAL'));
   assert.equal(faceCalDart.includes('_activateStandardBaseline'), false);
   assert.equal(faceCalDart.includes('USE STUDIO DEFAULT'), false);
   assert.ok(profileDart.includes('isVerifiedHardwareCalibrated'));
@@ -1061,4 +1061,131 @@ test('Android Live-Device QA Remediation Pass (P0-P3 Audio, Mic/Face Calibration
   assert.ok(webrtcDart.includes('Wrapping Take · Sending to AI Director...'));
   assert.ok(webrtcDart.includes('Roll Camera First'));
 });
+
+test('Scientific 3-Minute 3D Facial & Forensic Vocal Biometric Calibration Engine, Fusion Math, Guest TTL, Collective AI Learning & S26 Ultra QA Fixes', () => {
+  const pubspec = fs.readFileSync('pubspec.yaml', 'utf8');
+  const modelsDart = fs.readFileSync('lib/biometrics/biometric_calibration_models.dart', 'utf8');
+  const fusionDart = fs.readFileSync('lib/biometrics/biometric_fusion_engine.dart', 'utf8');
+  const dspDart = fs.readFileSync('lib/biometrics/forensic_vocal_dsp.dart', 'utf8');
+  const persistDart = fs.readFileSync('lib/biometrics/calibration_persistence_service.dart', 'utf8');
+  const studioDart = fs.readFileSync('lib/biometrics/biometric_calibration_studio_sheet.dart', 'utf8');
+  const migrationSql = fs.readFileSync(
+    'supabase/migrations/20261218000001_biometric_calibration_v2_and_normative_corpus.sql',
+    'utf8',
+  );
+  const faceEngineDart = fs.readFileSync('lib/camera/facial_telemetry_engine.dart', 'utf8');
+  const faceWebDart = fs.readFileSync('lib/camera/facial_telemetry_web.dart', 'utf8');
+  const mediapipeJs = fs.readFileSync('web/mediapipe_bridge.js', 'utf8');
+  const alignerDart = fs.readFileSync('lib/camera/voice_teleprompter_aligner.dart', 'utf8');
+  const webrtcDart = fs.readFileSync('lib/webrtc_manager.dart', 'utf8');
+  const judgingDart = fs.readFileSync('lib/judging_engine.dart', 'utf8');
+  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+  const profileDart = fs.readFileSync('lib/profile/actor_profile_screen.dart', 'utf8');
+  const onboardingDart = fs.readFileSync('lib/auth/onboarding_questionnaire.dart', 'utf8');
+  const authDart = fs.readFileSync('lib/auth/auth_service.dart', 'utf8');
+  const founderDart = fs.readFileSync('lib/ui/founder_command_dashboard.dart', 'utf8');
+  const mainDart = fs.readFileSync('lib/main.dart', 'utf8');
+  const qaOverlayDart = fs.readFileSync('lib/qa/qa_overlay.dart', 'utf8');
+  const cutsceneDart = fs.readFileSync('lib/story/story_cutscene_screen.dart', 'utf8');
+
+  // 1. Pubspec lock: record ^6.2.1 (never ^7.x), camera ^0.12.2, ML Kit untouched
+  assert.ok(pubspec.includes('record: ^6.2.1'));
+  assert.equal(pubspec.includes('record: ^7'), false);
+  assert.ok(pubspec.includes('camera: ^0.12.2'));
+
+  // 2. Pure Mathematical Verification: Inverse-Variance + Chan-Golub-LeVeque 3-Slot Fusion
+  const fuseMetric = (
+    slots: Array<{ mean: number; std: number; n: number; quality: number }>,
+  ) => {
+    const weights = slots.map(
+      (s) => Math.max(0.05, s.quality) * (Math.max(1, s.n) / (Math.max(0.01, s.std) ** 2 + 1e-4)),
+    );
+    const totalW = weights.reduce((a, b) => a + b, 0);
+    const fusedMean =
+      slots.reduce((acc, s, i) => acc + weights[i] * s.mean, 0) / totalW;
+    const fusedVar =
+      slots.reduce(
+        (acc, s, i) => acc + weights[i] * (s.std ** 2 + (s.mean - fusedMean) ** 2),
+        0,
+      ) / totalW;
+    return {
+      mean: fusedMean,
+      std: Math.sqrt(Math.max(1e-6, fusedVar)),
+      n: slots.reduce((acc, s) => acc + s.n, 0),
+    };
+  };
+  const fused3 = fuseMetric([
+    { mean: 142.0, std: 8.0, n: 120, quality: 0.92 },
+    { mean: 146.0, std: 6.5, n: 150, quality: 0.96 },
+    { mean: 144.0, std: 7.0, n: 130, quality: 0.94 },
+  ]);
+  assert.ok(fused3.mean > 143.5 && fused3.mean < 145.5);
+  assert.ok(fused3.std > 6.5 && fused3.std < 8.5);
+  assert.equal(fused3.n, 400);
+
+  // 3. Pure Mathematical Verification: 16kHz PCM16 dBFS (-72..0) & Semitone F0 Delta
+  const pcmRmsToDbfs = (rmsNorm: number) =>
+    Math.max(-72.0, Math.min(0.0, 20.0 * Math.log10(Math.max(rmsNorm, 1e-6))));
+  assert.equal(pcmRmsToDbfs(0.0), -72.0);
+  assert.ok(Math.abs(pcmRmsToDbfs(0.1) - -20.0) < 0.01);
+  assert.equal(pcmRmsToDbfs(1.0), 0.0);
+  const f0Semitones = (liveHz: number, baseHz: number) => 12.0 * Math.log2(liveHz / baseHz);
+  assert.ok(Math.abs(f0Semitones(240, 120) - 12.0) < 1e-6);
+
+  // 4. Models, Fusion Engine, Forensic Vocal DSP & Persistence Contracts
+  assert.ok(modelsDart.includes('class FusedFacialSuperTemplate'));
+  assert.ok(modelsDart.includes('class FusedVocalSuperTemplate'));
+  assert.ok(modelsDart.includes('class GlobalActingNormsSnapshot'));
+  assert.ok(fusionDart.includes('fuseFacialSessionsAsync'));
+  assert.ok(fusionDart.includes('fuseVocalSessionsAsync'));
+  assert.ok(fusionDart.includes('computePoseCompensatedFacialZScores'));
+  assert.ok(fusionDart.includes('computeForensicVocalZScores'));
+  assert.ok(dspDart.includes('class ForensicVocalEngine'));
+  assert.ok(dspDart.includes('AndroidAudioSource.voiceRecognition'));
+  assert.ok(dspDart.includes('exportCapturedTakeWavBytes'));
+  assert.ok(mediapipeJs.includes('Math.max(rms, 1e-6)'));
+  assert.ok(faceWebDart.includes('-72.0'));
+
+  // 5. Supabase Migration & Persistence (Guest TTL + Zero-PII Normative Corpus)
+  assert.ok(migrationSql.includes('facial_calibration_v2'));
+  assert.ok(migrationSql.includes('voice_calibration_v2'));
+  assert.ok(migrationSql.includes('public.guest_calibration_sessions'));
+  assert.ok(migrationSql.includes('public.biometric_normative_corpus'));
+  assert.ok(migrationSql.includes('CREATE OR REPLACE FUNCTION public.purge_expired_guest_calibrations'));
+  assert.ok(migrationSql.includes('CREATE OR REPLACE FUNCTION public.get_global_acting_norms'));
+  assert.ok(persistDart.includes('purgeExpiredGuestSessions'));
+  assert.ok(persistDart.includes('migrateGuestToRegisteredProfile'));
+  assert.ok(persistDart.includes('submitAnonymizedCalibrationMetrics'));
+  assert.ok(mainDart.includes('CalibrationPersistenceService.instance.initializeOnStartup()'));
+
+  // 6. 3-Minute Studio + Auto-Docked QA Pill + S26 Ultra Soundstage Fixes
+  assert.ok(studioDart.includes('RUN FULL 3-MINUTE STUDIO CALIBRATION'));
+  assert.ok(studioDart.includes('_HeadTurn3dHaloPainter'));
+  assert.ok(studioDart.includes('enableAudio: false'));
+  assert.ok(qaOverlayDart.includes('setAutoDockedForFocusMode'));
+  assert.ok(cutsceneDart.includes('QaBugReporterOverlay.setAutoDockedForFocusMode'));
+  assert.ok(faceEngineDart.includes('setFusedFacialTemplate'));
+  assert.ok(alignerDart.includes('ingestLivePcmVoiceActivity'));
+  assert.ok(alignerDart.includes('bool _autoPaceFallbackEnabled = true;'));
+  assert.ok(webrtcDart.includes('ForensicVocalEngine'));
+  assert.ok(webrtcDart.includes('buildBiometricTakePayload'));
+  assert.ok(webrtcDart.includes('viewportH * 0.28'));
+  assert.ok(webrtcDart.includes('compactRecordingStrip'));
+  assert.ok(webrtcDart.includes('maxLines: 3'));
+
+  // 7. Judging Forensic Protocol, Settings, Dressing Room, Onboarding, Auth & Founder Controls
+  assert.ok(judgingDart.includes('FORENSIC ACTING & DECEPTION ASSESSMENT PROTOCOL'));
+  assert.ok(judgingDart.includes('biometricTakePayload'));
+  assert.ok(judgingDart.includes("resolvedAudioMimeType = 'audio/wav'"));
+  assert.ok(judgingDart.includes('mahalanobisAffectiveDistance'));
+  assert.ok(settingsDart.includes('this.teleprompterAutoPaceFallback = true'));
+  assert.ok(settingsDart.includes('Contribute Anonymous Calibration Metrics to Improve AI Acting Judge'));
+  assert.ok(profileDart.includes('BiometricCalibrationStudioSheet.show'));
+  assert.ok(onboardingDart.includes('BiometricCalibrationStudioSheet.show'));
+  assert.ok(authDart.includes('migrateGuestToRegisteredProfile'));
+  assert.ok(authDart.includes('purgeAllForProfile'));
+  assert.ok(founderDart.includes('GUEST BIOMETRIC TTL & NORMATIVE CORPUS'));
+  assert.ok(founderDart.includes('PURGE EXPIRED GUEST CALIBRATIONS'));
+});
+
 

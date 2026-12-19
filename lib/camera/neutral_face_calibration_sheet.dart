@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import '../biometrics/biometric_calibration_studio_sheet.dart';
 import '../platform/cross_platform_runtime.dart';
+import '../qa/qa_overlay.dart';
 import '../ui/soundstage_audio_controller.dart';
 import 'facial_telemetry.dart';
 import 'neutral_face_baseline.dart';
@@ -77,6 +79,7 @@ class _NeutralFaceCalibrationSheetState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    QaBugReporterOverlay.setAutoDockedForFocusMode(true);
     unawaited(_enableCalibrationWakelock());
     unawaited(
       SoundstageAudioController.instance.stopAllMusicAndSfx(
@@ -330,6 +333,7 @@ class _NeutralFaceCalibrationSheetState
 
   @override
   void dispose() {
+    QaBugReporterOverlay.setAutoDockedForFocusMode(false);
     WidgetsBinding.instance.removeObserver(this);
     try {
       unawaited(WakelockPlus.disable());
@@ -424,7 +428,37 @@ class _NeutralFaceCalibrationSheetState
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFFFD700),
+                  side: const BorderSide(color: Color(0xFFFFD700)),
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                ),
+                onPressed: () async {
+                  await _teardownCamera();
+                  if (!context.mounted) return;
+                  Navigator.of(context).pop(_completedBaseline);
+                  await BiometricCalibrationStudioSheet.show(
+                    context,
+                    ownerKey: widget.profileKey,
+                    initialTabIndex: 0,
+                  );
+                },
+                icon: const Icon(Icons.biotech_rounded, size: 17),
+                label: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'UPGRADE TO FULL 3-MIN 3D FACIAL + VOICE STUDIO (3 SLOTS)',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
 
               if (_isComplete && _completedBaseline != null)
                 _buildCompletedSummaryCard(_completedBaseline!)
@@ -643,23 +677,25 @@ class _NeutralFaceCalibrationSheetState
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: pillColor, width: 1.5),
               ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      status.faceLocked
-                          ? Icons.lock_clock_rounded
-                          : (isRelaxCue
-                              ? Icons.warning_amber_rounded
-                              : Icons.center_focus_strong_rounded),
-                      color: pillColor,
-                      size: 16,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    status.faceLocked
+                        ? Icons.lock_clock_rounded
+                        : (isRelaxCue
+                            ? Icons.warning_amber_rounded
+                            : Icons.center_focus_strong_rounded),
+                    color: pillColor,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
                       displayLabel,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      softWrap: true,
                       style: TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 11.5,
@@ -667,8 +703,8 @@ class _NeutralFaceCalibrationSheetState
                         color: pillColor,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           },

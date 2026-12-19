@@ -455,6 +455,22 @@ class QaBugReporterOverlay extends StatefulWidget {
   final Widget child;
   final GlobalKey<NavigatorState>? navigatorKey;
 
+  /// Active focus-mode depth counter so Calibration walkthroughs, Story
+  /// cutscenes, and Live Soundstage takes automatically collapse the `QA BUG`
+  /// pill into a tiny 28px translucent side-edge tab without obstructing UI.
+  static final ValueNotifier<int> _focusModeDepthNotifier =
+      ValueNotifier<int>(0);
+  static final ValueNotifier<bool> autoDockFocusModeNotifier =
+      ValueNotifier<bool>(false);
+
+  static void setAutoDockedForFocusMode(bool docked) {
+    final int next = docked
+        ? _focusModeDepthNotifier.value + 1
+        : math.max(0, _focusModeDepthNotifier.value - 1);
+    _focusModeDepthNotifier.value = next;
+    autoDockFocusModeNotifier.value = next > 0;
+  }
+
   const QaBugReporterOverlay({
     super.key,
     required this.child,
@@ -472,16 +488,30 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
   bool _isTester = false;
   bool _isSheetOpen = false;
   bool _isCapturingScreenshot = false;
+  bool _isAutoDocked = false;
   double _fabRightOffset = 14.0;
   double _fabBottomOffset = 100.0;
 
   @override
   void initState() {
     super.initState();
+    _isAutoDocked = QaBugReporterOverlay.autoDockFocusModeNotifier.value;
     AuthService.instance.addListener(_handleEntitlementOrOptInChange);
     QaTelemetryRepository.betaOverlayOptInNotifier
         .addListener(_handleEntitlementOrOptInChange);
+    QaBugReporterOverlay.autoDockFocusModeNotifier
+        .addListener(_handleAutoDockChange);
     unawaited(_syncTesterStatusAndShakeSensor());
+  }
+
+  void _handleAutoDockChange() {
+    if (!mounted) return;
+    final next = QaBugReporterOverlay.autoDockFocusModeNotifier.value;
+    if (_isAutoDocked != next) {
+      setState(() {
+        _isAutoDocked = next;
+      });
+    }
   }
 
   void _handleEntitlementOrOptInChange() {
@@ -535,6 +565,8 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
     AuthService.instance.removeListener(_handleEntitlementOrOptInChange);
     QaTelemetryRepository.betaOverlayOptInNotifier
         .removeListener(_handleEntitlementOrOptInChange);
+    QaBugReporterOverlay.autoDockFocusModeNotifier
+        .removeListener(_handleAutoDockChange);
     _userAccelSub?.cancel();
     super.dispose();
   }
@@ -607,6 +639,42 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
     } finally {
       _isSheetOpen = false;
     }
+  }
+
+  Widget _buildAutoDockedSideTab() {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: const BorderRadius.only(
+          topLeft: Radius.circular(10),
+          bottomLeft: Radius.circular(10),
+        ),
+        onTap: () => _triggerBugReportCapture(
+          triggerSource: 'DOCKED_QA_SIDE_TAB',
+        ),
+        child: Container(
+          width: 28,
+          height: 48,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0xFF140C1C).withValues(alpha: 0.52),
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(10),
+              bottomLeft: Radius.circular(10),
+            ),
+            border: Border.all(
+              color: const Color(0xFFFFD700).withValues(alpha: 0.45),
+              width: 1.0,
+            ),
+          ),
+          child: const Icon(
+            Icons.bug_report_rounded,
+            size: 14,
+            color: Color(0xCCFFD700),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildQaFabPill({bool isDragging = false}) {
@@ -687,7 +755,16 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
         fit: StackFit.expand,
         children: [
           widget.child,
-          if (_isTester && !hideForBroadcast)
+          if (_isTester && !hideForBroadcast && _isAutoDocked)
+            Positioned(
+              right: 0,
+              top: (screenSize.height * 0.42).clamp(110.0, 540.0).toDouble(),
+              child: SafeArea(
+                left: false,
+                child: _buildAutoDockedSideTab(),
+              ),
+            )
+          else if (_isTester && !hideForBroadcast)
             Positioned(
               bottom: clampedBottom,
               right: clampedRight,

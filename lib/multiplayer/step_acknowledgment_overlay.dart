@@ -266,17 +266,21 @@ class _StepAckSlateCard extends StatelessWidget {
                             ],
                           ),
                           const SizedBox(height: 2),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              event.headline,
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.5,
-                                color: Colors.white,
+                          SizedBox(
+                            width: double.infinity,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                event.headline,
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 13.0,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.4,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
                           ),
@@ -284,10 +288,12 @@ class _StepAckSlateCard extends StatelessWidget {
                             const SizedBox(height: 2),
                             Text(
                               event.subtitle,
-                              maxLines: 1,
+                              maxLines: 2,
+                              softWrap: true,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 11,
+                                height: 1.25,
                                 fontWeight: FontWeight.w600,
                                 color: Color(0xFFCBD5E1),
                               ),

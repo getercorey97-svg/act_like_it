@@ -18,6 +18,7 @@ import 'story_finale_reward_screen.dart';
 import 'story_models.dart';
 import 'story_state_manager.dart';
 import '../multiplayer/universal_step_ack_engine.dart';
+import '../qa/qa_overlay.dart';
 
 /// Graphic-Novel Cutscene & Soundstage Bridge for each of the 35 Season 1 Episodes.
 ///
@@ -108,6 +109,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    QaBugReporterOverlay.setAutoDockedForFocusMode(true);
     _syncBackgroundAudioForCutscene();
     unawaited(_dialogueDirector.ensureManifestLoaded());
     unawaited(StoryStateManager.instance.markEpisodeDiscovered(_ep.id));
@@ -185,6 +187,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
 
   @override
   void dispose() {
+    QaBugReporterOverlay.setAutoDockedForFocusMode(false);
     WidgetsBinding.instance.removeObserver(this);
     _typewriterTimer?.cancel();
     unawaited(_dialogueDirector.stopAll());

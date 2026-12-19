@@ -6,6 +6,8 @@ import 'dart:ui' show Size;
 import 'package:camera/camera.dart' as hw_cam;
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import '../biometrics/biometric_calibration_models.dart';
+import '../biometrics/biometric_fusion_engine.dart';
 import 'neutral_face_baseline.dart';
 
 /// Pre-roll camera framing guidance status shown ONLY during Pre-Roll countdown.
@@ -476,6 +478,8 @@ class FacialTelemetryEngine {
       progress: 0.0,
     ),
   );
+  final ValueNotifier<FacialCueSample?> latestFrameSampleNotifier =
+      ValueNotifier<FacialCueSample?>(null);
 
   late final FaceDetector _faceDetector;
   final List<FacialCueSample> _samples = <FacialCueSample>[];
@@ -483,6 +487,9 @@ class FacialTelemetryEngine {
   final List<Map<String, dynamic>> _peakMicroEvents = <Map<String, dynamic>>[];
 
   NeutralFaceBaseline? _neutralBaseline;
+  FusedFacialSuperTemplate? _fusedFacialTemplate;
+  PoseCompensatedFacialZScores? _lastTakeFacialZScores;
+  FacialCueSample? _prevCalibrationFrame;
   bool _stoneFacedMode = false;
   int _consecutiveLaughFrames = 0;
   bool _laughBreakDetected = false;
@@ -532,7 +539,11 @@ class FacialTelemetryEngine {
   int get sampleCount => _samples.length;
   int get calibrationSampleCount => _calibrationSamples.length;
   NeutralFaceBaseline? get activeBaseline => _neutralBaseline;
+  FusedFacialSuperTemplate? get fusedFacialTemplate => _fusedFacialTemplate;
+  PoseCompensatedFacialZScores? get lastTakeFacialZScores =>
+      _lastTakeFacialZScores;
   bool get hasCustomBaseline =>
+      (_fusedFacialTemplate != null && _fusedFacialTemplate!.slotsUsed > 0) ||
       _neutralBaseline?.isVerifiedHardwareCalibrated == true;
   bool get laughBreakDetected => _laughBreakDetected;
   int? get laughBreakTimestampMs => _laughBreakTimestampMs;
@@ -552,6 +563,14 @@ class FacialTelemetryEngine {
     _neutralBaseline = baseline;
   }
 
+  void setFusedFacialTemplate(FusedFacialSuperTemplate? template) {
+    if (_isDisposed) return;
+    _fusedFacialTemplate = template;
+    if (template != null) {
+      _neutralBaseline = template.toLegacyNeutralFaceBaseline();
+    }
+  }
+
   void setStoneFacedMode(bool enabled) {
     if (_isDisposed) return;
     _stoneFacedMode = enabled;
@@ -560,6 +579,7 @@ class FacialTelemetryEngine {
   void startCalibration() {
     if (_isDisposed) return;
     _calibrationSamples.clear();
+    _prevCalibrationFrame = null;
     _isRecordingTake = false;
     _isCalibrating = true;
     calibrationStatusNotifier.value = const CalibrationFrameStatus(
@@ -1090,51 +1110,64 @@ class FacialTelemetryEngine {
     final browTensionIndex = _browGapToTensionIndex(browGapRatio);
     final mouthAperture = _computeMouthAperture(primary, iod);
 
-    // Calibration Mode path (Dressing Room 5-Second Neutral Face Scan)
+    // Emit live frame sample for the 3-Minute Biometric Studio & live HUD
+    final liveFrameSample = FacialCueSample(
+      elapsedMs: elapsedTakeMs,
+      faceDetected: true,
+      faceScaleRatio: faceScaleRatio,
+      faceWidthRatio: faceWidthRatio,
+      centerOffsetX: offsetX,
+      centerOffsetY: offsetY,
+      smileProb: smileProb,
+      leftEyeOpen: leftEye,
+      rightEyeOpen: rightEye,
+      headPitch: headPitch,
+      headYaw: headYaw,
+      headRoll: headRoll,
+      browGapRatio: browGapRatio,
+      browTensionIndex: browTensionIndex,
+      mouthAperture: mouthAperture,
+    );
+    latestFrameSampleNotifier.value = liveFrameSample;
+
+    // Calibration Mode path (Adaptive relative stability — never falsely
+    // rejects natural resting smiles, hooded eyes, or strong brow ridges)
     if (_isCalibrating) {
-      final double avgEyeOpen = (leftEye + rightEye) * 0.5;
       final bool isPoseAligned = framing == FacialFramingStatus.faceLocked &&
-          headYaw.abs() < 20.0 &&
-          headPitch.abs() < 20.0;
-      // P1.5: Reject non-neutral expressions (open mouth, smile, squinting,
-      // furrowed/raised brows) so exaggerated faces never poison the baseline.
-      final bool isExpressionNeutral = mouthAperture <= 0.15 &&
-          smileProb <= 0.25 &&
-          avgEyeOpen >= 0.65 &&
-          browGapRatio >= 0.22 &&
-          browGapRatio <= 0.44;
-      final bool isGoodFrame = isPoseAligned && isExpressionNeutral;
+          headYaw.abs() <= 18.0 &&
+          headPitch.abs() <= 18.0;
+      final bool isMouthCalm = mouthAperture <= 0.28;
+      final prevCal = _prevCalibrationFrame;
+      bool isRelativeStable = true;
+      if (prevCal != null) {
+        final double dSmile = (smileProb - prevCal.smileProb).abs();
+        final double dBrow = (browGapRatio - prevCal.browGapRatio).abs();
+        final double dMouth = (mouthAperture - prevCal.mouthAperture).abs();
+        final double dEye =
+            (((leftEye + rightEye) * 0.5) -
+                    ((prevCal.leftEyeOpen + prevCal.rightEyeOpen) * 0.5))
+                .abs();
+        isRelativeStable =
+            dSmile < 0.08 && dBrow < 0.08 && dMouth < 0.08 && dEye < 0.14;
+      }
+      _prevCalibrationFrame = liveFrameSample;
+
+      final bool isGoodFrame = isPoseAligned && isMouthCalm && isRelativeStable;
       if (isGoodFrame) {
-        _calibrationSamples.add(
-          FacialCueSample(
-            elapsedMs: elapsedTakeMs,
-            faceDetected: true,
-            faceScaleRatio: faceScaleRatio,
-            faceWidthRatio: faceWidthRatio,
-            centerOffsetX: offsetX,
-            centerOffsetY: offsetY,
-            smileProb: smileProb,
-            leftEyeOpen: leftEye,
-            rightEyeOpen: rightEye,
-            headPitch: headPitch,
-            headYaw: headYaw,
-            headRoll: headRoll,
-            browGapRatio: browGapRatio,
-            browTensionIndex: browTensionIndex,
-            mouthAperture: mouthAperture,
-          ),
-        );
+        _calibrationSamples.add(liveFrameSample);
       }
 
       final String guidance = framing == FacialFramingStatus.stepCloser
-          ? 'STEP SLIGHTLY CLOSER TO THE MIRROR'
+          ? 'STEP SLIGHTLY CLOSER TO THE LENS'
           : framing == FacialFramingStatus.centerFace
               ? 'CENTER YOUR FACE IN THE RING'
-              : (headYaw.abs() >= 20.0 || headPitch.abs() >= 20.0)
+              : (headYaw.abs() > 18.0 || headPitch.abs() > 18.0)
                   ? 'LOOK STRAIGHT INTO THE LENS'
-                  : !isExpressionNeutral
-                      ? 'RELAX YOUR JAW & BROWS — HOLD NEUTRAL'
-                      : 'HOLD A RELAXED, NEUTRAL EXPRESSION...';
+                  : !isMouthCalm
+                      ? 'RELAX YOUR JAW — RESTING NEUTRAL'
+                      : !isRelativeStable
+                          ? 'HOLD STILL FOR BASELINE LOCK...'
+                          : 'HOLD A RELAXED, NEUTRAL EXPRESSION...';
 
       calibrationStatusNotifier.value = CalibrationFrameStatus(
         faceLocked: isGoodFrame,
@@ -1412,11 +1445,70 @@ class FacialTelemetryEngine {
       'laughBreakTimestampMs': _laughBreakTimestampMs,
     };
 
+    Map<String, dynamic> summary;
     try {
-      return await compute(_compressFacialTelemetryInIsolate, payload);
+      summary = await compute(_compressFacialTelemetryInIsolate, payload);
     } catch (_) {
-      return _compressFacialTelemetryInIsolate(payload);
+      summary = _compressFacialTelemetryInIsolate(payload);
     }
+
+    final fused = _fusedFacialTemplate;
+    final detected = _samples.where((s) => s.faceDetected).toList();
+    if (fused != null && detected.isNotEmpty) {
+      final double meanYaw =
+          detected.fold<double>(0.0, (a, b) => a + b.headYaw) / detected.length;
+      final double meanPitch =
+          detected.fold<double>(0.0, (a, b) => a + b.headPitch) /
+              detected.length;
+      final double peakSmile = detected.fold<double>(
+        0.0,
+        (a, b) => math.max(a, b.smileProb),
+      );
+      final double minBrowGap = detected.fold<double>(
+        1.0,
+        (a, b) => math.min(a, b.browGapRatio),
+      );
+      final double maxBrowGap = detected.fold<double>(
+        0.0,
+        (a, b) => math.max(a, b.browGapRatio),
+      );
+      final double browDeltaBest =
+          (fused.browGapNorm.mean - minBrowGap).abs() >=
+                  (maxBrowGap - fused.browGapNorm.mean).abs()
+              ? minBrowGap
+              : maxBrowGap;
+      final double avgLeftEye = detected.fold<double>(
+            0.0,
+            (a, b) => a + b.leftEyeOpen,
+          ) /
+          detected.length;
+      final double avgRightEye = detected.fold<double>(
+            0.0,
+            (a, b) => a + b.rightEyeOpen,
+          ) /
+          detected.length;
+      final double peakJaw = detected.fold<double>(
+        0.0,
+        (a, b) => math.max(a, b.mouthAperture),
+      );
+
+      final zScores = BiometricFusionEngine.computePoseCompensatedFacialZScores(
+        smileProb: peakSmile,
+        leftEyeOpen: avgLeftEye,
+        rightEyeOpen: avgRightEye,
+        browGapRatio: browDeltaBest,
+        mouthAperture: peakJaw,
+        headYaw: meanYaw,
+        headPitch: meanPitch,
+        fusedFacial: fused,
+      );
+      _lastTakeFacialZScores = zScores;
+      summary['poseCompensatedZScores'] = zScores.toJson();
+      summary['fusedFacialTemplateSlots'] = fused.slotsUsed;
+      summary['fusedFacialConfidencePct'] = fused.confidenceScorePct;
+    }
+
+    return summary;
   }
 
   Future<void> dispose() async {
@@ -1430,5 +1522,6 @@ class FacialTelemetryEngine {
     framingStatusNotifier.dispose();
     isActivelyTrackingNotifier.dispose();
     calibrationStatusNotifier.dispose();
+    latestFrameSampleNotifier.dispose();
   }
 }

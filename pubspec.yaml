@@ -23,6 +23,7 @@ dependencies:
   # Media Playback, Camera Capture & Device Permissions
   video_player: ^2.9.2
   audioplayers: ^6.8.1
+  record: ^6.2.1
   speech_to_text: ^7.5.0
   camera: ^0.12.2
   google_mlkit_face_detection: ^1.0.3

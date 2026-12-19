@@ -16,6 +16,7 @@ import '../qa/qa_overlay.dart';
 import '../qa/qa_web_portal.dart';
 import '../services/ai_failover_router.dart';
 import '../services/system_health_service.dart';
+import '../biometrics/calibration_persistence_service.dart';
 import 'lobby_models_and_realtime.dart';
 import 'scene_vault_screen.dart';
 import 'system_health_table.dart';
@@ -1838,6 +1839,8 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
         const SystemHealthTable(),
         const SizedBox(height: 10),
         _buildAiFailoverRouterCard(router: router, health: health),
+        const SizedBox(height: 14),
+        _buildGuestBiometricRetentionCard(),
         const SizedBox(height: 10),
         // Paywall simulator toggle
         Container(
@@ -2430,6 +2433,149 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildGuestBiometricRetentionCard() {
+    return ListenableBuilder(
+      listenable: CalibrationPersistenceService.instance,
+      builder: (context, _) {
+        final cal = CalibrationPersistenceService.instance;
+        final int ttlDays = cal.guestRetentionDays.clamp(1, 30).toInt();
+        final norms = cal.cachedGlobalNorms;
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0E1320),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: const Color(0xFF0CB6D4).withValues(alpha: 0.55),
+              width: 1.4,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.biotech_rounded,
+                    color: Color(0xFF0CB6D4),
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'GUEST BIOMETRIC TTL & NORMATIVE CORPUS',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF0CB6D4),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0CB6D4).withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '$ttlDays DAYS',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFFFFD700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Auto-expires idle Guest facial/vocal calibration slots after $ttlDays days of inactivity. Normative corpus: ${norms.sampleCount} anonymous vectors (${(norms.bayesianCorpusWeight * 100.0).toStringAsFixed(0)}% empirical weight).',
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  color: Color(0xFF94A3B8),
+                  height: 1.35,
+                ),
+              ),
+              Slider(
+                value: ttlDays.toDouble(),
+                min: 1,
+                max: 30,
+                divisions: 29,
+                activeColor: const Color(0xFFFFD700),
+                inactiveColor: const Color(0xFF334155),
+                label: '$ttlDays days',
+                onChanged: (double val) {
+                  HapticFeedback.selectionClick();
+                  unawaited(cal.setGuestRetentionDays(val.round()));
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFFFD700),
+                        side: const BorderSide(
+                          color: Color(0xFFFFD700),
+                          width: 1.2,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 9,
+                        ),
+                      ),
+                      onPressed: () async {
+                        HapticFeedback.mediumImpact();
+                        final int purged =
+                            await cal.purgeExpiredGuestSessions();
+                        await cal.refreshGlobalActingNorms();
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: const Color(0xFF065F46),
+                            content: Text(
+                              '✅ Purged $purged expired guest calibration record(s) & refreshed global norms.',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.cleaning_services_rounded,
+                        size: 16,
+                      ),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'PURGE EXPIRED GUEST CALIBRATIONS',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

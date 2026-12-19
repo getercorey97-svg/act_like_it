@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:camera/camera.dart' as hw_cam;
 import 'package:flutter/foundation.dart';
+import '../biometrics/biometric_calibration_models.dart';
 import 'neutral_face_baseline.dart';
 
 /// Pre-roll camera framing guidance status shown ONLY during Pre-Roll countdown.
@@ -138,8 +139,11 @@ class FacialTelemetryEngine {
       progress: 0.0,
     ),
   );
+  final ValueNotifier<FacialCueSample?> latestFrameSampleNotifier =
+      ValueNotifier<FacialCueSample?>(null);
 
   NeutralFaceBaseline? _neutralBaseline;
+  FusedFacialSuperTemplate? _fusedFacialTemplate;
   int? _curveballTriggeredAtMs;
   int _webCalibrationTicks = 0;
   int _webTakeFrameCount = 0;
@@ -155,7 +159,10 @@ class FacialTelemetryEngine {
   int get sampleCount => _webTakeFrameCount;
   int get calibrationSampleCount => _webCalibrationTicks;
   NeutralFaceBaseline? get activeBaseline => _neutralBaseline;
+  FusedFacialSuperTemplate? get fusedFacialTemplate => _fusedFacialTemplate;
+  PoseCompensatedFacialZScores? get lastTakeFacialZScores => null;
   bool get hasCustomBaseline =>
+      (_fusedFacialTemplate != null && _fusedFacialTemplate!.slotsUsed > 0) ||
       _neutralBaseline?.isVerifiedHardwareCalibrated == true;
   bool get laughBreakDetected => false;
   int? get laughBreakTimestampMs => null;
@@ -166,6 +173,14 @@ class FacialTelemetryEngine {
   void setNeutralBaseline(NeutralFaceBaseline? baseline) {
     if (_isDisposed) return;
     _neutralBaseline = baseline;
+  }
+
+  void setFusedFacialTemplate(FusedFacialSuperTemplate? template) {
+    if (_isDisposed) return;
+    _fusedFacialTemplate = template;
+    if (template != null) {
+      _neutralBaseline = template.toLegacyNeutralFaceBaseline();
+    }
   }
 
   void setStoneFacedMode(bool enabled) {
@@ -255,5 +270,6 @@ class FacialTelemetryEngine {
     framingStatusNotifier.dispose();
     isActivelyTrackingNotifier.dispose();
     calibrationStatusNotifier.dispose();
+    latestFrameSampleNotifier.dispose();
   }
 }

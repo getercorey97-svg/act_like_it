@@ -138,9 +138,9 @@
         sumSq += sample * sample;
       }
       var rms = Math.sqrt(sumSq / Math.max(1, micTimeData.length));
-      if (!isFinite(rms) || rms <= 0.001) return -60.0;
-      var db = 20.0 * Math.log10(rms);
-      return Number(clamp(db, -60.0, 0.0).toFixed(2));
+      if (!isFinite(rms)) return -72.0;
+      var db = 20.0 * Math.log10(Math.max(rms, 1e-6));
+      return Number(clamp(db, -72.0, 0.0).toFixed(2));
     } catch (_e) {
       return null;
     }

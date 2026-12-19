@@ -39,6 +39,7 @@ import 'multiplayer/backstage_dressing_room_lounge.dart';
 import 'story/quick_play_catalog_15.dart';
 import 'story/quick_play_controller.dart';
 import 'camera/voice_teleprompter_aligner.dart';
+import 'biometrics/calibration_persistence_service.dart';
 
 /// Top-level isolate helper for off-thread JSON encoding of facial telemetry.
 String _encodeTelemetryJsonInIsolate(Map<String, dynamic> data) =>
@@ -1166,6 +1167,7 @@ class TriModalJudgingEngine extends ChangeNotifier {
     Map<String, dynamic>? facialTelemetrySummary,
     Map<String, dynamic>? audioProsodySummary,
     VoiceTeleprompterReport? voiceTeleprompterReport,
+    Map<String, dynamic>? biometricTakePayload,
     Uint8List? takeAudioBytes,
     String takeAudioMimeType = 'audio/mp4',
     bool isVoiceOnlyRadioDrama = false,
@@ -1259,6 +1261,19 @@ class TriModalJudgingEngine extends ChangeNotifier {
         }
       }
 
+      String biometricPayloadJson =
+          '{"available":false,"note":"No fused 3D facial/vocal biometric super-template attached."}';
+      if (biometricTakePayload != null && biometricTakePayload.isNotEmpty) {
+        try {
+          biometricPayloadJson = await compute(
+            _encodeTelemetryJsonInIsolate,
+            biometricTakePayload,
+          );
+        } catch (_) {
+          biometricPayloadJson = jsonEncode(biometricTakePayload);
+        }
+      }
+
       if (!AiFailoverRouter.instance.hasAnyCloudKeyConfigured ||
           !OfflineManager.instance.isOnline) {
         throw Exception(
@@ -1332,6 +1347,14 @@ STRICT SCORING DISTRIBUTION MATRIX (MANDATORY):
 - Score 50–69 ("50-69_FLAT_DELIVERY") for flat, hesitant, or one-note line readings where facial expression barely shifts across frames.
 - Score below 50 ("0-49_LOW_ENERGY_OR_MISSED_CUE") for low energy, dead air/silence (mean audio below -38 dBFS or activeSpeechRatio < 0.15), short/aborted takes (< 3 seconds), camera-away takes (`facePresenceRatio < 0.25`), or completely missed Director Cues.
 
+FORENSIC ACTING & DECEPTION ASSESSMENT PROTOCOL (PERSONALIZED BIOMETRIC BASELINE):
+When `CHANNEL 1B — PERSONALIZED BIOMETRIC SUPER-TEMPLATE & NORMATIVE DELTAS` is provided:
+- Compare every facial micro-expression strictly against the actor's OWN fused 3D pose-compensated neutral baseline (`poseCompensatedFacialZScores`: `smileZ`, `browZ`, `eyeZ`, `mouthZ`, `mahalanobisAffectiveDistance`, `duchenneAuthenticityScore`) — NEVER penalize a naturally hooded-eye or resting-stern actor for their personal anatomy!
+- Compare vocal expressiveness strictly against the actor's OWN calibrated forensic vocal super-template (`forensicVocalZScores`: `f0ShiftSemitones`, `f0Z`, `dynamicRangeZ`, `jitterZ`, `shimmerZ`, `hnrZ`, `speechRateZ`, `vocalCeilingUtilizationPct`, `mahalanobisVocalDistance`) AND benchmark relative percentile strength against `globalPopulationActingNorms`.
+- Distinguish genuine Duchenne smiles (AU6 orbicularis oculi eye-squint + AU12 lip pull) from polite/forced non-Duchenne smiles (`duchenneAuthenticityScore < 0.45`).
+- In dramatic/vulnerability scenes, reward controlled micro-tremor (`jitterZ` / `shimmerZ` +1.0 to +2.8 SD) paired with breathy HNR dip (`hnrZ < -0.6 SD`); in authority/command scenes, reward steady low F0 floor and high HNR clarity.
+- Cite at least one concrete biometric Z-score or semitone/dB delta inside `receiptStamps` when fused templates are active.
+
 MILLISECOND TELEMETRY PROOF REQUIREMENT:
 You MUST cite real timestamped moments in `directorNote` / `director_critique` (formatted as "[MM:SS.mmm]") grounded strictly in real telemetry epochs or `peakMicroEvents` within the captured take duration, return real millisecond receipts in `receiptStamps` and `millisecond_proof_timestamps`, 1 concrete `improvementTip` for the next take, plus detailed `facial_micro_expressions` and `vocal_prosody_shifts` arrays with exact `timestamp_ms`. NEVER fabricate timestamps when no real frames or audio exist.
 ''';
@@ -1365,6 +1388,8 @@ $facialTelemetryJson
 $audioProsodyJson
 - CHANNEL 3B — On-Device Real-Time Speech Recognition & Teleprompter Sync Report (JSON):
 $voiceTeleprompterJson
+- CHANNEL 1B — PERSONALIZED BIOMETRIC SUPER-TEMPLATE, LIVE Z-SCORE DELTAS & GLOBAL POPULATION ACTING NORMS (JSON):
+$biometricPayloadJson
 
 $modeRubricDirective
 
@@ -1441,6 +1466,17 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         }
       }
 
+      // Auto-detect 16kHz PCM16 WAV header ('RIFF') from ForensicVocalEngine
+      String resolvedAudioMimeType = takeAudioMimeType;
+      if (takeAudioBytes != null &&
+          takeAudioBytes.length >= 4 &&
+          takeAudioBytes[0] == 0x52 &&
+          takeAudioBytes[1] == 0x49 &&
+          takeAudioBytes[2] == 0x46 &&
+          takeAudioBytes[3] == 0x46) {
+        resolvedAudioMimeType = 'audio/wav';
+      }
+
       // Multi-API 4-Tier Failover Cascade (minimum MEDIUM thinking floor):
       // Gemini 3.8/3.6/3.5-lite/3.1-lite -> Groq (Whisper + Qwen 3.8 / GPT-OSS) -> OpenRouter :free
       final routerResp = await AiFailoverRouter.instance.generateStructuredJson(
@@ -1448,7 +1484,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         systemInstruction: systemPersonaPrompt,
         jpegKeyframes: jpegKeyframes,
         takeAudioBytes: takeAudioBytes,
-        takeAudioMimeType: takeAudioMimeType,
+        takeAudioMimeType: resolvedAudioMimeType,
         explicitGeminiApiKey:
             AppConfig.geminiApiKey.trim().isNotEmpty ? AppConfig.geminiApiKey : null,
       );
@@ -1686,6 +1722,35 @@ Return strict JSON matching this exact schema (preserving required top-level cam
             (((avgDecibels + 38.0).clamp(0.0, 28.0)) / 28.0) * 11.0;
         final dynamicsFactor = (dynamicRangeDb / 18.0).clamp(0.0, 1.0) * 7.0;
 
+        // Tier-4 Forensic Biometric Mahalanobis Boost when fused super-templates exist
+        double facialMahalanobisBoost = 0.0;
+        double vocalMahalanobisBoost = 0.0;
+        final dynamic liveDeltas =
+            biometricTakePayload?['livePerformanceBiometricDeltas'];
+        if (liveDeltas is Map) {
+          final dynamic fz = liveDeltas['poseCompensatedFacialZScores'];
+          if (fz is Map) {
+            final double mDist =
+                ((fz['mahalanobisAffectiveDistance'] as num?)?.toDouble() ?? 0.0)
+                    .clamp(0.0, 6.0)
+                    .toDouble();
+            facialMahalanobisBoost = (mDist * 2.2).clamp(0.0, 8.5).toDouble();
+          }
+          final dynamic vz = liveDeltas['forensicVocalZScores'];
+          if (vz is Map) {
+            final double vDist =
+                ((vz['mahalanobisVocalDistance'] as num?)?.toDouble() ?? 0.0)
+                    .clamp(0.0, 6.0)
+                    .toDouble();
+            final double ceilPct =
+                ((vz['vocalCeilingUtilizationPct'] as num?)?.toDouble() ?? 0.0)
+                    .clamp(0.0, 100.0)
+                    .toDouble();
+            vocalMahalanobisBoost =
+                ((vDist * 1.8) + (ceilPct * 0.035)).clamp(0.0, 8.5).toDouble();
+          }
+        }
+
         if (hasFacialTelemetry) {
           final double exprVarianceBonus = ((math.sqrt(smileVariance) * 28.0) +
                   (math.sqrt(browVariance) * 32.0) +
@@ -1695,6 +1760,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
           facialScore = (58.0 +
                   (facePresence * 16.0) +
                   exprVarianceBonus +
+                  facialMahalanobisBoost +
                   (rawPeaks.length.clamp(0, 4).toInt() * 1.6))
               .clamp(45.0, 98.0)
               .toDouble();
@@ -1705,12 +1771,14 @@ Return strict JSON matching this exact schema (preserving required top-level cam
           vocalScore = (62.0 +
                   projectionFactor +
                   dynamicsFactor +
+                  vocalMahalanobisBoost +
                   (mouthActivity * 0.14))
               .clamp(48.0, 97.0)
               .toDouble();
           commitmentScore = (58.0 +
                   durationFactor +
                   (mouthActivity * 0.18) +
+                  ((facialMahalanobisBoost + vocalMahalanobisBoost) * 0.35) +
                   (leanShift * 50.0))
               .clamp(48.0, 98.0)
               .toDouble();
@@ -1732,13 +1800,18 @@ Return strict JSON matching this exact schema (preserving required top-level cam
               .clamp(50.0, 96.5)
               .toDouble();
         } else {
-          calibratedScore =
-              (68.0 + durationFactor + projectionFactor + dynamicsFactor)
-                  .clamp(68.0, 95.0)
-                  .toDouble();
+          calibratedScore = (68.0 +
+                  durationFactor +
+                  projectionFactor +
+                  dynamicsFactor +
+                  (vocalMahalanobisBoost * 0.65))
+              .clamp(68.0, 95.0)
+              .toDouble();
           facialScore = (calibratedScore + 1.5).clamp(20.0, 99.0).toDouble();
           ocularScore = (calibratedScore + 0.8).clamp(20.0, 99.0).toDouble();
-          vocalScore = (calibratedScore - 1.0).clamp(20.0, 98.0).toDouble();
+          vocalScore = (calibratedScore - 1.0 + (vocalMahalanobisBoost * 0.35))
+              .clamp(20.0, 98.0)
+              .toDouble();
           commitmentScore =
               (calibratedScore + 0.2).clamp(20.0, 99.0).toDouble();
           curveballScore = (calibratedScore + 0.5).clamp(20.0, 99.0).toDouble();
@@ -2373,6 +2446,7 @@ class TriModalJudgingScreen extends StatefulWidget {
   final Map<String, dynamic>? facialTelemetrySummary;
   final Map<String, dynamic>? audioProsodySummary;
   final VoiceTeleprompterReport? voiceTeleprompterReport;
+  final Map<String, dynamic>? biometricTakePayload;
   final Uint8List? takeAudioBytes;
   final String takeAudioMimeType;
   final bool isVoiceOnlyRadioDrama;
@@ -2401,6 +2475,7 @@ class TriModalJudgingScreen extends StatefulWidget {
     this.facialTelemetrySummary,
     this.audioProsodySummary,
     this.voiceTeleprompterReport,
+    this.biometricTakePayload,
     this.takeAudioBytes,
     this.takeAudioMimeType = 'audio/mp4',
     this.isVoiceOnlyRadioDrama = false,
@@ -2574,6 +2649,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
       facialTelemetrySummary: widget.facialTelemetrySummary,
       audioProsodySummary: widget.audioProsodySummary,
       voiceTeleprompterReport: widget.voiceTeleprompterReport,
+      biometricTakePayload: widget.biometricTakePayload,
       takeAudioBytes: widget.takeAudioBytes,
       takeAudioMimeType: widget.takeAudioMimeType,
       isVoiceOnlyRadioDrama:
@@ -2585,6 +2661,43 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
       if (!mounted) return;
       final latencyMs =
           DateTime.now().difference(evalStartedAt).inMilliseconds;
+      // Refresh Guest TTL on active play & contribute strictly ZERO-PII numeric deltas if opted in
+      if (AuthService.instance.isGuest ||
+          widget.performerUserId.startsWith('guest_')) {
+        unawaited(
+          CalibrationPersistenceService.instance.touchGuestActivity(
+            widget.performerUserId,
+          ),
+        );
+      }
+      final dynamic deltasObj =
+          widget.biometricTakePayload?['livePerformanceBiometricDeltas'];
+      double? mahalanobisFacial;
+      double? mahalanobisVocal;
+      if (deltasObj is Map) {
+        final dynamic fz = deltasObj['poseCompensatedFacialZScores'];
+        if (fz is Map) {
+          mahalanobisFacial =
+              (fz['mahalanobisAffectiveDistance'] as num?)?.toDouble();
+        }
+        final dynamic vz = deltasObj['forensicVocalZScores'];
+        if (vz is Map) {
+          mahalanobisVocal =
+              (vz['mahalanobisVocalDistance'] as num?)?.toDouble();
+        }
+      }
+      unawaited(
+        CalibrationPersistenceService.instance.submitAnonymizedCalibrationMetrics(
+          facialTemplate: CalibrationPersistenceService
+              .instance.activeFacialProfile?.fusedTemplate,
+          vocalTemplate: CalibrationPersistenceService
+              .instance.activeVocalProfile?.fusedTemplate,
+          mahalanobisFacialOverride: mahalanobisFacial,
+          mahalanobisVocalOverride: mahalanobisVocal,
+          sceneGenre: widget.lobbySession.selectedCategory.name,
+          aiOverallScore: _engine.compositeTriModalScore,
+        ),
+      );
       AuthService.instance.upsertAdditiveProfileFields(
         telemetryOptIn: true,
       );

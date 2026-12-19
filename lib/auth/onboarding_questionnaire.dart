@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../camera/neutral_face_baseline.dart';
 import '../camera/neutral_face_calibration_sheet.dart';
+import '../biometrics/biometric_calibration_studio_sheet.dart';
 import '../dashboard_marquee.dart';
 import '../monetization/onboarding_paywall_screen.dart';
 import '../ui/intro_cinematic.dart';
@@ -1084,13 +1085,61 @@ class _OnboardingQuestionnaireScreenState
                           : Icons.center_focus_strong_rounded,
                       size: 18,
                     ),
-                    label: FittedBox(
+                      label: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
                         _calibratedBaseline?.isCustomCalibrated == true
                             ? 'RECALIBRATE 5-SECOND BASELINE'
                             : 'START 5-SECOND BASELINE SCAN',
                         style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF0CB6D4),
+                      side: const BorderSide(
+                        color: Color(0xFF0CB6D4),
+                        width: 1.4,
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                    ),
+                    onPressed: () async {
+                      HapticFeedback.mediumImpact();
+                      final profileKey =
+                          NeutralFaceBaselineStore.resolveProfileKey(
+                        AuthService.instance.currentProfile,
+                      );
+                      await BiometricCalibrationStudioSheet.show(
+                        context,
+                        profileId: profileKey,
+                        isGuest: AuthService.instance.isGuest ||
+                            profileKey.startsWith('guest_'),
+                      );
+                      if (!mounted) return;
+                      final loaded =
+                          await NeutralFaceBaselineStore.loadForProfile(
+                        profileKey,
+                      );
+                      if (!mounted || loaded == null) return;
+                      setState(() {
+                        _calibratedBaseline = loaded;
+                        _baselineSkippedForNow = false;
+                      });
+                    },
+                    icon: const Icon(Icons.biotech_rounded, size: 17),
+                    label: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'OR LAUNCH FULL 3-MIN 3D FACE + VOICE STUDIO',
+                        style: TextStyle(
                           fontFamily: 'monospace',
                           fontWeight: FontWeight.w900,
                         ),

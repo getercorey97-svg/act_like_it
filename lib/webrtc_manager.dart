@@ -37,6 +37,11 @@ import 'multiplayer/backstage_dressing_room_lounge.dart';
 import 'multiplayer/studio_lot_presence_service.dart';
 import 'multiplayer/universal_step_ack_engine.dart';
 import 'multiplayer/step_acknowledgment_overlay.dart';
+import 'biometrics/biometric_calibration_models.dart';
+import 'biometrics/biometric_fusion_engine.dart';
+import 'biometrics/calibration_persistence_service.dart';
+import 'biometrics/forensic_vocal_dsp.dart';
+import 'qa/qa_overlay.dart';
 
 enum SfuParticipantRole {
   activePerformer,
@@ -97,6 +102,13 @@ class WebRtcStageManager extends ChangeNotifier {
   // Cinema-grade 1080p optics, single-owner hardware guard & silent ML Kit telemetry
   final FacialTelemetryEngine _facialTelemetryEngine = FacialTelemetryEngine();
   final AudioProsodySampler _audioProsodySampler = AudioProsodySampler();
+  final ForensicVocalEngine _forensicVocalEngine = ForensicVocalEngine();
+  UserFacialBiometricProfile? _loadedFacialProfile;
+  UserVocalBiometricProfile? _loadedVocalProfile;
+  ForensicVocalSummary? _lastForensicVocalSummary;
+  Uint8List? _lastForensicTakeWavBytes;
+  bool _cameraUsesEnableAudio = false;
+  void Function(double liveDbfs)? onForensicVocalDbfs;
   bool _is1080pOpticsActive = false;
   bool _liveKitOwnsHardwareCamera = false;
   bool _isVoiceOnlyMode = false;
@@ -126,6 +138,18 @@ class WebRtcStageManager extends ChangeNotifier {
 
   WebRtcStageManager() {
     _facialTelemetryEngine.onPeakMomentDetected = _handlePeakFacialMoment;
+    _forensicVocalEngine.addListener(_onForensicVocalEngineUpdate);
+  }
+
+  void _onForensicVocalEngineUpdate() {
+    if (_isDisposed || !_isRecordingTake) return;
+    if (_forensicVocalEngine.isStreaming &&
+        _forensicVocalEngine.hasLiveAudioInput) {
+      final double dbfs =
+          _forensicVocalEngine.liveDbfs.clamp(-72.0, 0.0).toDouble();
+      _audioProsodySampler.recordSampleDb(dbfs, isHardwareSample: true);
+      onForensicVocalDbfs?.call(dbfs);
+    }
   }
 
   Room? get room => _room;
@@ -133,6 +157,13 @@ class WebRtcStageManager extends ChangeNotifier {
   LocalAudioTrack? get localAudioTrack => _localAudioTrack;
   hw_cam.CameraController? get hwCameraController => _hwCameraController;
   FacialTelemetryEngine get facialTelemetryEngine => _facialTelemetryEngine;
+  ForensicVocalEngine get forensicVocalEngine => _forensicVocalEngine;
+  FusedFacialSuperTemplate? get fusedFacialTemplate =>
+      _loadedFacialProfile?.fusedTemplate;
+  FusedVocalSuperTemplate? get fusedVocalTemplate =>
+      _loadedVocalProfile?.fusedTemplate;
+  Uint8List? get lastForensicTakeWavBytes => _lastForensicTakeWavBytes;
+  bool get cameraUsesEnableAudio => _cameraUsesEnableAudio;
   bool get is1080pOpticsActive => _is1080pOpticsActive;
   bool get liveKitOwnsHardwareCamera => _liveKitOwnsHardwareCamera;
   bool get isVoiceOnlyMode => _isVoiceOnlyMode;
@@ -422,26 +453,24 @@ class WebRtcStageManager extends ChangeNotifier {
     }
 
     // Auto-Hardware Capability Tier optics (`ULTRA` 1080p / `BALANCED` 720p / `SAVER` 480p)
-    // with graceful fallback if a sensor rejects the highest preset.
+    // SINGLE MIC OWNER RULE: Always open CameraController with `enableAudio: false`
+    // so `ForensicVocalEngine` (`record: ^6.2.1` 16kHz Mono PCM16) holds exclusive
+    // Android AudioRecord access without CameraX mic lock or -60 dB stalls.
     _is1080pOpticsActive = false;
+    _cameraUsesEnableAudio = false;
     final hw_cam.ResolutionPreset targetPreset =
         HardwareProfileService.instance.cameraResolutionPreset;
     hw_cam.CameraController? controller = await tryInit(
       targetPreset,
-      _isMicEnabled,
+      false,
     );
     if (controller != null) {
       _is1080pOpticsActive = targetPreset == hw_cam.ResolutionPreset.veryHigh;
-    } else if (!_isDisposed) {
-      controller = await tryInit(targetPreset, false);
-      if (controller != null) {
-        _is1080pOpticsActive = targetPreset == hw_cam.ResolutionPreset.veryHigh;
-      }
     }
     if (controller == null &&
         !_isDisposed &&
         targetPreset != hw_cam.ResolutionPreset.high) {
-      controller = await tryInit(hw_cam.ResolutionPreset.high, _isMicEnabled);
+      controller = await tryInit(hw_cam.ResolutionPreset.high, false);
     }
     if (controller == null && !_isDisposed) {
       controller = await tryInit(hw_cam.ResolutionPreset.medium, false);
@@ -603,6 +632,13 @@ class WebRtcStageManager extends ChangeNotifier {
     if (!_isMicEnabled) {
       return (db: -60.0, isHardware: true);
     }
+    if (_forensicVocalEngine.isStreaming &&
+        _forensicVocalEngine.hasLiveAudioInput) {
+      return (
+        db: _forensicVocalEngine.liveDbfs.clamp(-72.0, 0.0).toDouble(),
+        isHardware: true,
+      );
+    }
     if (kIsWeb) {
       final webDb = _facialTelemetryEngine.readLiveAudioDb();
       if (webDb != null) {
@@ -654,12 +690,79 @@ class WebRtcStageManager extends ChangeNotifier {
   Map<String, dynamic>? buildAudioProsodySummary({
     Map<String, dynamic>? facialTelemetrySummary,
   }) {
-    if (_audioProsodySampler.sampleCount == 0) return null;
+    if (_audioProsodySampler.sampleCount == 0 && _lastForensicVocalSummary == null) {
+      return null;
+    }
     final durationMs = math.max(1000, _performanceElapsedSeconds * 1000);
-    return _audioProsodySampler.buildProsodySummaryJson(
-      takeDurationMs: durationMs,
-      facialTelemetrySummary: facialTelemetrySummary,
-    );
+    final Map<String, dynamic> summary = _audioProsodySampler.sampleCount > 0
+        ? _audioProsodySampler.buildProsodySummaryJson(
+            takeDurationMs: durationMs,
+            facialTelemetrySummary: facialTelemetrySummary,
+          )
+        : <String, dynamic>{
+            'takeDurationMs': durationMs,
+            'hardwareAudioVerified': _lastForensicVocalSummary?.hasRealAudioSignal == true,
+          };
+    if (_lastForensicVocalSummary != null) {
+      summary['forensicVocalSummary'] = _lastForensicVocalSummary!.toJson();
+    }
+    return summary;
+  }
+
+  /// Builds the structured 3-section Biometric Take Payload injected into the
+  /// single multimodal Gemini/Groq/OpenRouter request ($0 extra API calls):
+  /// 1. `actorCalibratedBiometricProfile`
+  /// 2. `livePerformanceBiometricDeltas`
+  /// 3. `globalPopulationActingNorms`
+  Future<Map<String, dynamic>> buildBiometricTakePayload({
+    required Map<String, dynamic>? facialTelemetrySummary,
+  }) async {
+    final FusedFacialSuperTemplate? fusedFacial =
+        _loadedFacialProfile?.fusedTemplate;
+    final FusedVocalSuperTemplate? fusedVocal =
+        _loadedVocalProfile?.fusedTemplate;
+    final ForensicVocalSummary? liveVocal = _lastForensicVocalSummary;
+
+    ForensicVocalZScores? vocalZScores;
+    if (liveVocal != null && fusedVocal != null && liveVocal.hasRealAudioSignal) {
+      vocalZScores = BiometricFusionEngine.computeForensicVocalZScores(
+        liveF0MeanHz: liveVocal.f0MeanHz,
+        liveDynamicRangeDb: liveVocal.dynamicRangeDb,
+        liveJitterLocalPct: liveVocal.jitterLocalPct,
+        liveShimmerLocalPct: liveVocal.shimmerLocalPct,
+        liveHnrDb: liveVocal.hnrMeanDb,
+        liveSpeechRateSyllablesPerSec: liveVocal.speechRateSyllablesPerSec,
+        livePeakDbfs: liveVocal.peakDbfs,
+        fusedVocal: fusedVocal,
+      );
+    }
+
+    final GlobalActingNormsSnapshot norms =
+        CalibrationPersistenceService.instance.cachedGlobalNorms;
+
+    return <String, dynamic>{
+      'actorCalibratedBiometricProfile': <String, dynamic>{
+        'facialCalibrated': fusedFacial != null,
+        'facialSlotsUsed': fusedFacial?.slotsUsed ?? 0,
+        'facialConfidencePct': fusedFacial?.confidenceScorePct ?? 0.0,
+        'fusedFacialTemplate': fusedFacial?.toJson(),
+        'vocalCalibrated': fusedVocal != null,
+        'vocalSlotsUsed': fusedVocal?.slotsUsed ?? 0,
+        'vocalConfidencePct': fusedVocal?.confidenceScorePct ?? 0.0,
+        'fusedVocalTemplate': fusedVocal?.toJson(),
+        'isGuestSession': _loadedFacialProfile?.isGuestSession ??
+            _loadedVocalProfile?.isGuestSession ??
+            AuthService.instance.isGuest,
+      },
+      'livePerformanceBiometricDeltas': <String, dynamic>{
+        'poseCompensatedFacialZScores':
+            facialTelemetrySummary?['poseCompensatedZScores'] ??
+                _facialTelemetryEngine.lastTakeFacialZScores?.toJson(),
+        'forensicVocalZScores': vocalZScores?.toJson(),
+        'liveForensicVocalSummary': liveVocal?.toJson(),
+      },
+      'globalPopulationActingNorms': norms.toJson(),
+    };
   }
 
   /// Immediately releases camera streams, torch, and ML Kit telemetry when the
@@ -668,6 +771,7 @@ class WebRtcStageManager extends ChangeNotifier {
     _stopLiveKitTelemetryLoop();
     _facialTelemetryEngine.stopTake();
     _audioProsodySampler.stopTake();
+    unawaited(_forensicVocalEngine.stopStreaming());
     if (_isRecordingTake && !_isFinishingTake) {
       await finishRecordingTake();
       return;
@@ -726,25 +830,46 @@ class WebRtcStageManager extends ChangeNotifier {
         return;
       }
 
+      final bool isGuestActor =
+          AuthService.instance.isGuest ||
+          participantIdentity.startsWith('guest_');
       if (_isVoiceOnlyMode) {
         _isCameraEnabled = false;
       } else {
-        // Load active actor's permanent 5-second Neutral Face Baseline + Stone-Faced mode flag
+        // Load active actor's v2 3-slot Fused 3D Facial Super-Template + legacy fallback
         try {
+          _loadedFacialProfile =
+              await CalibrationPersistenceService.instance.loadFacialProfile(
+            profileId: participantIdentity,
+            isGuest: isGuestActor,
+          );
+          final FusedFacialSuperTemplate? fusedFacial =
+              _loadedFacialProfile?.fusedTemplate;
+          _facialTelemetryEngine.setFusedFacialTemplate(fusedFacial);
+
           final baseline =
               await NeutralFaceBaselineStore.loadForProfile(participantIdentity) ??
-                  await NeutralFaceBaselineStore.loadForCurrentActor();
+                  await NeutralFaceBaselineStore.loadForCurrentActor() ??
+                  fusedFacial?.toLegacyNeutralFaceBaseline();
           _facialTelemetryEngine.setNeutralBaseline(baseline);
         } catch (_) {}
         _facialTelemetryEngine.setStoneFacedMode(
           GameSettingsModal.latestConfig.stoneFacedNoLaughHazard,
         );
       }
-      // Load active actor's permanent 5-second Voice Baseline for per-actor mic sensitivity
+      // Load active actor's v2 3-slot Fused Forensic Vocal Super-Template + legacy fallback
       try {
+        _loadedVocalProfile =
+            await CalibrationPersistenceService.instance.loadVocalProfile(
+          profileId: participantIdentity,
+          isGuest: isGuestActor,
+        );
+        final FusedVocalSuperTemplate? fusedVocal =
+            _loadedVocalProfile?.fusedTemplate;
         final voiceBaseline =
             await VoiceBaselineStore.loadForProfile(participantIdentity) ??
-                await VoiceBaselineStore.loadForCurrentActor();
+                await VoiceBaselineStore.loadForCurrentActor() ??
+                fusedVocal?.toLegacyVoiceBaseline();
         _audioProsodySampler.setVoiceBaseline(voiceBaseline);
       } catch (_) {}
 
@@ -894,6 +1019,8 @@ class WebRtcStageManager extends ChangeNotifier {
   Future<void> startRecordingTake({String targetEmotion = 'Dramatic Intensity'}) async {
     if (_isDisposed) return;
     _takeStartEpochMs = DateTime.now().millisecondsSinceEpoch;
+    _lastForensicVocalSummary = null;
+    _lastForensicTakeWavBytes = null;
     _audioProsodySampler.startTake(startEpochMs: _takeStartEpochMs);
     if (!_isVoiceOnlyMode && _isCameraEnabled && _facialTelemetryEngine.isSupported) {
       _facialTelemetryEngine.setStoneFacedMode(
@@ -902,6 +1029,18 @@ class WebRtcStageManager extends ChangeNotifier {
       _facialTelemetryEngine.startTake(startEpochMs: _takeStartEpochMs);
     }
     _startTelemetricsSampling(targetEmotion: targetEmotion);
+
+    // SINGLE MIC OWNER: When LiveKit SFU does not own the hardware mic, stream
+    // 16kHz Mono PCM16 via `ForensicVocalEngine` (`record: ^6.2.1`) to power
+    // live DSP, Voice-Activity Teleprompter pacing, and <=1.45 MB Gemini WAV export.
+    if (!_liveKitOwnsHardwareCamera && _isMicEnabled) {
+      unawaited(
+        _forensicVocalEngine.startStreaming(
+          captureWavBufferForGemini: true,
+          resetFrames: true,
+        ),
+      );
+    }
 
     if (_liveKitOwnsHardwareCamera) {
       _startLiveKitTelemetryLoop();
@@ -949,6 +1088,20 @@ class WebRtcStageManager extends ChangeNotifier {
     _stopLiveKitTelemetryLoop();
     _facialTelemetryEngine.stopTake();
     _audioProsodySampler.stopTake();
+
+    if (_forensicVocalEngine.isStreaming || _forensicVocalEngine.frameCount > 0) {
+      try {
+        await _forensicVocalEngine.stopStreaming();
+        _lastForensicVocalSummary = _forensicVocalEngine.buildSummary(
+          knownNoiseFloorDbfs:
+              _loadedVocalProfile?.fusedTemplate?.noiseFloorDbfs.mean,
+        );
+        final Uint8List wav = _forensicVocalEngine.exportCapturedTakeWavBytes(
+          maxBytes: 1450 * 1024,
+        );
+        _lastForensicTakeWavBytes = wav.isNotEmpty ? wav : null;
+      } catch (_) {}
+    }
 
     String? recordedPath = _lastRecordedVideoPath;
     Uint8List? recordedBytes;
@@ -1249,6 +1402,9 @@ class WebRtcStageManager extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _forensicVocalEngine.removeListener(_onForensicVocalEngineUpdate);
+    unawaited(_forensicVocalEngine.stopStreaming());
+    _forensicVocalEngine.dispose();
     unawaited(leaveSfuStage());
     unawaited(_facialTelemetryEngine.dispose());
     super.dispose();
@@ -1460,6 +1616,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    QaBugReporterOverlay.setAutoDockedForFocusMode(true);
     unawaited(_enableStageWakelock());
     // Strictly silence all background music, stingers, and auxiliary players upon entering Live Soundstage
     SoundstageAudioController.instance.silenceMusicForSetupOrGameRoom(
@@ -1472,6 +1629,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
     _stageManager = WebRtcStageManager();
     _stageManager.addListener(_onStageUpdated);
+    _stageManager.onForensicVocalDbfs = (double liveDbfs) {
+      if (!mounted || _stagePhase != SoundstagePhase.rolling) return;
+      _voiceAligner.ingestLivePcmVoiceActivity(
+        liveDbfs,
+        baselineSpeechRateSps:
+            _stageManager.fusedVocalTemplate?.speechRateSyllablesPerSec.mean,
+      );
+    };
 
     _voiceAligner = VoiceTeleprompterAligner();
     _voiceAligner.addListener(_onVoiceOrDialogueUpdated);
@@ -1495,9 +1660,22 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       final profile = AuthService.instance.currentProfile;
       final voiceKey = VoiceBaselineStore.resolveProfileKey(profile);
       final saved = await VoiceBaselineStore.loadForProfile(voiceKey);
+      final vocalProfileV2 =
+          await CalibrationPersistenceService.instance.loadVocalProfile(
+        profileId: voiceKey,
+        isGuest: AuthService.instance.isGuest || voiceKey.startsWith('guest_'),
+      );
       if (!mounted) return;
-      _loadedVoiceBaseline = saved;
-      _voiceAligner.updateVoiceBaseline(saved);
+      _loadedVoiceBaseline =
+          saved ?? vocalProfileV2.fusedTemplate?.toLegacyVoiceBaseline();
+      _voiceAligner.updateVoiceBaseline(_loadedVoiceBaseline);
+      if (vocalProfileV2.fusedTemplate != null) {
+        _voiceAligner.setCalibratedVocalPacing(
+          speechRateSyllablesPerSec:
+              vocalProfileV2.fusedTemplate!.speechRateSyllablesPerSec.mean,
+          noiseFloorDbfs: vocalProfileV2.fusedTemplate!.noiseFloorDbfs.mean,
+        );
+      }
     } catch (_) {}
   }
 
@@ -1860,6 +2038,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       facialTelemetrySummary: facialTelemetrySummary,
     );
     await _stageManager.finishRecordingTake();
+    final biometricTakePayload = await _stageManager.buildBiometricTakePayload(
+      facialTelemetrySummary: facialTelemetrySummary,
+    );
     if (!mounted) return;
     await BespokeTransitionEngine.navigate<void>(
       context: context,
@@ -1884,8 +2065,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         ),
         facialTelemetrySummary: facialTelemetrySummary,
         audioProsodySummary: audioProsodySummary,
+        biometricTakePayload: biometricTakePayload,
         isVoiceOnlyRadioDrama: GameSettingsModal.latestConfig.voiceOnlyRadioDrama,
-        baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline,
+        baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline ||
+            _stageManager.fusedFacialTemplate != null,
         isQuickPlayMode: widget.isQuickPlayMode,
         storyEpisodeId: widget.storyEpisodeId,
         returnVerdictScore: widget.returnVerdictScore,
@@ -2049,14 +2232,21 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         _coStarVoiceEnabled &&
         _dialogueDirector.resolveCoStarOpeningLine(scene?.id) != null;
 
+    final FusedVocalSuperTemplate? fusedVocal = _stageManager.fusedVocalTemplate;
+    if (fusedVocal != null) {
+      _voiceAligner.setCalibratedVocalPacing(
+        speechRateSyllablesPerSec: fusedVocal.speechRateSyllablesPerSec.mean,
+        noiseFloorDbfs: fusedVocal.noiseFloorDbfs.mean,
+      );
+    }
+
     unawaited(
       _voiceAligner.startListening(
         liveMicDbProvider: () => _stageManager.sampleLiveMicrophoneDb().db,
         mouthMotionProvider: () =>
             _stageManager.facialTelemetryEngine.hasRecentMouthActivity,
         startPausedForCoStar: shouldPlayCoStarOpening,
-        isRecordingVideoWithAudio:
-            !_stageManager.isVoiceOnlyMode && _stageManager.isCameraEnabled,
+        isRecordingVideoWithAudio: _stageManager.cameraUsesEnableAudio,
       ),
     );
 
@@ -2294,16 +2484,24 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     final hadCrowdCombo = _standingOvationComboActive;
     final facialTelemetrySummary =
         await _stageManager.buildFacialTelemetrySummary();
+    final recorded = await _stageManager.finishRecordingTake();
     final audioProsodySummary = _stageManager.buildAudioProsodySummary(
       facialTelemetrySummary: facialTelemetrySummary,
     );
-    final recorded = await _stageManager.finishRecordingTake();
+    final biometricTakePayload = await _stageManager.buildBiometricTakePayload(
+      facialTelemetrySummary: facialTelemetrySummary,
+    );
+    final Uint8List? forensicWav = _stageManager.lastForensicTakeWavBytes;
     final Uint8List? compactAudioBytes =
-        (recorded.bytes != null &&
-                recorded.bytes!.isNotEmpty &&
-                recorded.bytes!.lengthInBytes <= 1536 * 1024)
-            ? recorded.bytes
-            : null;
+        (forensicWav != null &&
+                forensicWav.isNotEmpty &&
+                forensicWav.lengthInBytes <= 1536 * 1024)
+            ? forensicWav
+            : ((recorded.bytes != null &&
+                    recorded.bytes!.isNotEmpty &&
+                    recorded.bytes!.lengthInBytes <= 1536 * 1024)
+                ? recorded.bytes
+                : null);
 
     if (_hypeRealtimeChannel != null) {
       try {
@@ -2389,8 +2587,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         audioProsodySummary: audioProsodySummary,
         voiceTeleprompterReport: voiceReport,
         takeAudioBytes: compactAudioBytes,
+        biometricTakePayload: biometricTakePayload,
         isVoiceOnlyRadioDrama: GameSettingsModal.latestConfig.voiceOnlyRadioDrama,
-        baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline,
+        baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline ||
+            _stageManager.fusedFacialTemplate != null,
         isQuickPlayMode: widget.isQuickPlayMode,
         storyEpisodeId: widget.storyEpisodeId,
         returnVerdictScore: widget.returnVerdictScore,
@@ -2534,6 +2734,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   @override
   void dispose() {
+    QaBugReporterOverlay.setAutoDockedForFocusMode(false);
     UniversalStepAckBus.instance.setActivelyRecordingLiveTake(false);
     StudioLotPresenceService.instance.setActivelyRecordingLiveTake(false);
     WidgetsBinding.instance.removeObserver(this);
@@ -2560,6 +2761,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     try {
       unawaited(WakelockPlus.disable());
     } catch (_) {}
+    _stageManager.onForensicVocalDbfs = null;
     _stageManager.removeListener(_onStageUpdated);
     _stageManager.dispose();
     super.dispose();
@@ -3552,12 +3754,13 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                             Expanded(
                               child: Text(
                                 'DIRECTOR\'S CUT TWIST! (+5.0 BONUS) — ${_activeImprovTwistPrompt!}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                                maxLines: 3,
+                                softWrap: true,
+                                overflow: TextOverflow.fade,
                                 style: const TextStyle(
                                   fontFamily: 'monospace',
                                   fontSize: 9.8,
-                                  height: 1.25,
+                                  height: 1.28,
                                   fontWeight: FontWeight.w800,
                                   color: Colors.white,
                                 ),
@@ -3937,27 +4140,33 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   Widget _buildPanoramicFloatingTabBar() {
     final bool navLocked = _isStageNavigationLocked;
+    final bool compactRecordingStrip = _stageManager.isRecordingTake;
     const tabs = <({int index, String label})>[
       (index: 0, label: '🎛️ BOOTH'),
       (index: 1, label: '🎬 STAGE'),
       (index: 2, label: '🍿 AUDIENCE'),
     ];
-    return Container(
-      padding: const EdgeInsets.all(4),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      padding: EdgeInsets.all(compactRecordingStrip ? 2 : 4),
       decoration: BoxDecoration(
-        color: const Color(0xEB0B0E17),
-        borderRadius: BorderRadius.circular(14),
+        color: compactRecordingStrip
+            ? const Color(0xFF07090E).withValues(alpha: 0.72)
+            : const Color(0xEB0B0E17),
+        borderRadius: BorderRadius.circular(compactRecordingStrip ? 10 : 14),
         border: Border.all(
           color: const Color(0xFF05070B),
-          width: 2.5,
+          width: compactRecordingStrip ? 1.5 : 2.5,
         ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0xFF05070B),
-            offset: Offset(4, 4),
-            blurRadius: 0,
-          ),
-        ],
+        boxShadow: compactRecordingStrip
+            ? const []
+            : const [
+                BoxShadow(
+                  color: Color(0xFF05070B),
+                  offset: Offset(4, 4),
+                  blurRadius: 0,
+                ),
+              ],
       ),
       child: Row(
         children: tabs.map((tab) {
@@ -3969,7 +4178,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               child: Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(8),
                   onTap: isDisabledDuringTake
                       ? null
                       : () {
@@ -3985,9 +4194,11 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                         },
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    constraints: const BoxConstraints(minHeight: 46),
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 11,
+                    constraints: BoxConstraints(
+                      minHeight: compactRecordingStrip ? 28 : 46,
+                    ),
+                    padding: EdgeInsets.symmetric(
+                      vertical: compactRecordingStrip ? 4 : 11,
                       horizontal: 6,
                     ),
                     decoration: BoxDecoration(
@@ -3997,11 +4208,13 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                             )
                           : null,
                       color: isSelected ? null : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(
+                        compactRecordingStrip ? 7 : 10,
+                      ),
                       border: isSelected
                           ? Border.all(
                               color: const Color(0xFFFFD700),
-                              width: 1.6,
+                              width: compactRecordingStrip ? 1.2 : 1.6,
                             )
                           : null,
                     ),
@@ -4015,9 +4228,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontFamily: 'monospace',
-                            fontSize: 11.5,
+                            fontSize: compactRecordingStrip ? 9.5 : 11.5,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: 0.8,
+                            letterSpacing: compactRecordingStrip ? 0.4 : 0.8,
                             color: isSelected
                                 ? const Color(0xFFFFD700)
                                 : const Color(0xFF94A3B8),
@@ -5771,27 +5984,33 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         !isCoStarAudioActive && _voiceAligner.isSilenceWarningActive;
     final double fontSize = _largeTeleprompterFont ? 16.5 : 13.5;
 
+    final double viewportH = MediaQuery.of(context).size.height;
+    final double maxTeleprompterOverlayH =
+        (viewportH * 0.28).clamp(118.0, 224.0).toDouble();
+
     return Align(
       alignment: Alignment.bottomCenter,
-      child: Container(
-        width: double.infinity,
-        // Lower-third compact glassmorphic styling leaving 70%+ center viewfinder clear
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [
-              Color(0xF505070D),
-              Color(0xCC05070D),
-              Colors.transparent,
-            ],
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxTeleprompterOverlayH),
+        child: Container(
+          width: double.infinity,
+          // Lower-third <=28% height glassmorphic styling leaving 65-75% of actor's face & shoulders unobstructed
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF07090E).withValues(alpha: 0.72),
+            border: Border(
+              top: BorderSide(
+                color: const Color(0xFFFFD700).withValues(alpha: 0.22),
+                width: 1.0,
+              ),
+            ),
           ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
             // Banner 1: Half-Duplex Co-Star / Director Intercom Speaking (Cyan + Equalizer + 1-Tap Skip)
             if (isCoStarAudioActive)
               Container(
@@ -6136,7 +6355,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 color: Color(0xFFCBD5E1),
               ),
             ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -17,6 +17,7 @@ import 'services/system_health_service.dart';
 import 'platform/cross_platform_runtime.dart';
 import 'multiplayer/challenge_overlay_banner.dart';
 import 'multiplayer/step_acknowledgment_overlay.dart';
+import 'biometrics/calibration_persistence_service.dart';
 
 /// Captures startup, plugin, and widget build exceptions in Release APKs so the
 /// app never fails silently with a blank white screen on Android devices.
@@ -291,6 +292,7 @@ class AppConfig {
       }
     }
     unawaited(SystemHealthService.instance.refreshHealthChecks());
+    unawaited(CalibrationPersistenceService.instance.initializeOnStartup());
   }
 }
 

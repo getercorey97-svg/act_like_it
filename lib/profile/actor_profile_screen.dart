@@ -15,6 +15,8 @@ import '../audio/voice_baseline.dart';
 import '../audio/voice_calibration_sheet.dart';
 import '../camera/neutral_face_baseline.dart';
 import '../camera/neutral_face_calibration_sheet.dart';
+import '../biometrics/biometric_calibration_studio_sheet.dart';
+import '../biometrics/calibration_persistence_service.dart';
 import '../story/story_state_manager.dart';
 import '../ui/boondocks_character_rig.dart';
 import '../ui/game_app_bar.dart';
@@ -98,10 +100,29 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
   Future<void> _loadNeutralBaseline(ActorProfileState? profile) async {
     final key = NeutralFaceBaselineStore.resolveProfileKey(profile);
     final loaded = await NeutralFaceBaselineStore.loadForProfile(key);
+    unawaited(
+      CalibrationPersistenceService.instance.refreshActiveActorProfiles(
+        profileId: key,
+        isGuest: AuthService.instance.isGuest || key.startsWith('guest_'),
+      ),
+    );
     if (!mounted) return;
     setState(() {
       _neutralFaceBaseline = loaded;
     });
+  }
+
+  Future<void> _openBiometricStudio(ActorProfileState profile) async {
+    HapticFeedback.mediumImpact();
+    final key = NeutralFaceBaselineStore.resolveProfileKey(profile);
+    await BiometricCalibrationStudioSheet.show(
+      context,
+      profileId: key,
+      isGuest: AuthService.instance.isGuest || key.startsWith('guest_'),
+    );
+    if (!mounted) return;
+    await _loadNeutralBaseline(profile);
+    await _loadVoiceBaseline(profile);
   }
 
   Future<void> _loadVoiceBaseline(ActorProfileState? profile) async {
@@ -888,6 +909,112 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    ListenableBuilder(
+                      listenable: CalibrationPersistenceService.instance,
+                      builder: (context, _) {
+                        final cal = CalibrationPersistenceService.instance;
+                        final int fSlots =
+                            cal.activeFacialProfile?.slotCount ?? 0;
+                        final int vSlots =
+                            cal.activeVocalProfile?.slotCount ?? 0;
+                        final double fConf = cal.activeFacialProfile
+                                ?.fusedTemplate?.confidenceScorePct ??
+                            0.0;
+                        final double vConf = cal.activeVocalProfile
+                                ?.fusedTemplate?.confidenceScorePct ??
+                            0.0;
+                        final double lockPct = (fSlots > 0 && vSlots > 0)
+                            ? ((fConf + vConf) * 0.5)
+                            : (fSlots > 0 ? fConf * 0.5 : vConf * 0.5);
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: <Color>[
+                                const Color(0xFFFFD700).withValues(alpha: 0.14),
+                                const Color(0xFF0CB6D4).withValues(alpha: 0.10),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFFFFD700),
+                              width: 1.4,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.biotech_rounded,
+                                    color: Color(0xFFFFD700),
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        '3-MIN 3D FACIAL & VOCAL STUDIO · FACE $fSlots/3 · VOICE $vSlots/3',
+                                        style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFFFFD700),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Master Biometric Lock: ${lockPct.toStringAsFixed(0)}% · Fuse up to 3 Facial + 3 Vocal slots for forensic AI acting accuracy.',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFFCBD5E1),
+                                  height: 1.3,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFFFFD700),
+                                    foregroundColor: const Color(0xFF07090E),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 11,
+                                    ),
+                                  ),
+                                  onPressed: () =>
+                                      _openBiometricStudio(profile),
+                                  icon: const Icon(
+                                    Icons.auto_awesome_rounded,
+                                    size: 17,
+                                  ),
+                                  label: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      (fSlots > 0 || vSlots > 0)
+                                          ? 'OPEN 3-MINUTE BIOMETRIC STUDIO ($fSlots/3 · $vSlots/3)'
+                                          : 'RUN FULL 3-MINUTE STUDIO CALIBRATION',
+                                      style: const TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                     Row(
                       children: [
                         Container(
