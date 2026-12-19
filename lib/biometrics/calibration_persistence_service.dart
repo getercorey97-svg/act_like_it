@@ -62,11 +62,19 @@ class CalibrationPersistenceService extends ChangeNotifier {
 
   bool isCurrentActorGuest({String? explicitProfileId, bool? isGuestOverride}) {
     if (isGuestOverride != null) return isGuestOverride;
-    final profile = AuthService.instance.currentProfile;
-    if (explicitProfileId != null &&
-        explicitProfileId.toLowerCase().startsWith('guest_')) {
-      return true;
+    if (explicitProfileId != null) {
+      final low = explicitProfileId.trim().toLowerCase();
+      if (low.startsWith('guest_') ||
+          low.startsWith('couch_') ||
+          low.startsWith('anon_')) {
+        return true;
+      }
+      if (low.startsWith('viptester_')) {
+        return false;
+      }
     }
+    if (AuthService.instance.isGuest) return true;
+    final profile = AuthService.instance.currentProfile;
     if (profile == null) return true;
     final uid = profile.userId.toLowerCase();
     return uid.isEmpty ||
@@ -111,22 +119,31 @@ class CalibrationPersistenceService extends ChangeNotifier {
   }
 
   Future<void> refreshActiveActorProfiles({
+    String? profileId,
+    bool? isGuest,
     String? explicitProfileId,
     bool? isGuestOverride,
   }) async {
+    final String? effectiveProfileId =
+        (profileId != null && profileId.trim().isNotEmpty)
+            ? profileId
+            : explicitProfileId;
+    final bool? effectiveIsGuest = isGuest ?? isGuestOverride;
     final key = resolveActiveOwnerKey(
-      explicitProfileId: explicitProfileId,
-      isGuestOverride: isGuestOverride,
+      explicitProfileId: effectiveProfileId,
+      isGuestOverride: effectiveIsGuest,
     );
     final guest = isCurrentActorGuest(
-      explicitProfileId: explicitProfileId,
-      isGuestOverride: isGuestOverride,
+      explicitProfileId: effectiveProfileId,
+      isGuestOverride: effectiveIsGuest,
     );
     _activeFacialProfile = await loadFacialProfile(
+      profileId: key,
       ownerKey: key,
       isGuest: guest,
     );
     _activeVocalProfile = await loadVocalProfile(
+      profileId: key,
       ownerKey: key,
       isGuest: guest,
     );
@@ -191,15 +208,20 @@ class CalibrationPersistenceService extends ChangeNotifier {
   }
 
   Future<UserFacialBiometricProfile> loadFacialProfile({
+    String? profileId,
     String? ownerKey,
     bool? isGuest,
   }) async {
+    final String? effectiveProfileId =
+        (profileId != null && profileId.trim().isNotEmpty)
+            ? profileId
+            : ownerKey;
     final resolvedKey = resolveActiveOwnerKey(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final guest = isCurrentActorGuest(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final prefsKey =
@@ -279,15 +301,20 @@ class CalibrationPersistenceService extends ChangeNotifier {
   }
 
   Future<UserVocalBiometricProfile> loadVocalProfile({
+    String? profileId,
     String? ownerKey,
     bool? isGuest,
   }) async {
+    final String? effectiveProfileId =
+        (profileId != null && profileId.trim().isNotEmpty)
+            ? profileId
+            : ownerKey;
     final resolvedKey = resolveActiveOwnerKey(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final guest = isCurrentActorGuest(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final prefsKey =
@@ -372,18 +399,24 @@ class CalibrationPersistenceService extends ChangeNotifier {
   Future<UserFacialBiometricProfile> saveFacialCalibrationSlot({
     required FacialCalibrationSession session,
     int? replaceSlotPosition,
+    String? profileId,
     String? ownerKey,
     bool? isGuest,
   }) async {
+    final String? effectiveProfileId =
+        (profileId != null && profileId.trim().isNotEmpty)
+            ? profileId
+            : ownerKey;
     final resolvedKey = resolveActiveOwnerKey(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final guest = isCurrentActorGuest(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final existing = await loadFacialProfile(
+      profileId: resolvedKey,
       ownerKey: resolvedKey,
       isGuest: guest,
     );
@@ -414,8 +447,12 @@ class CalibrationPersistenceService extends ChangeNotifier {
 
     await _persistFacialProfile(saved);
     if (fused != null) {
+      final legacyMirrorKey =
+          (guest && !resolvedKey.toLowerCase().startsWith('guest_'))
+              ? 'guest_$resolvedKey'
+              : resolvedKey;
       await NeutralFaceBaselineStore.saveForProfile(
-        resolvedKey,
+        legacyMirrorKey,
         fused.toLegacyNeutralFaceBaseline(),
       );
       unawaited(
@@ -435,18 +472,24 @@ class CalibrationPersistenceService extends ChangeNotifier {
 
   Future<UserFacialBiometricProfile> deleteFacialCalibrationSlot({
     required int slotPosition,
+    String? profileId,
     String? ownerKey,
     bool? isGuest,
   }) async {
+    final String? effectiveProfileId =
+        (profileId != null && profileId.trim().isNotEmpty)
+            ? profileId
+            : ownerKey;
     final resolvedKey = resolveActiveOwnerKey(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final guest = isCurrentActorGuest(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final existing = await loadFacialProfile(
+      profileId: resolvedKey,
       ownerKey: resolvedKey,
       isGuest: guest,
     );
@@ -466,13 +509,17 @@ class CalibrationPersistenceService extends ChangeNotifier {
     );
 
     await _persistFacialProfile(saved);
+    final legacyMirrorKey =
+        (guest && !resolvedKey.toLowerCase().startsWith('guest_'))
+            ? 'guest_$resolvedKey'
+            : resolvedKey;
     if (fused != null) {
       await NeutralFaceBaselineStore.saveForProfile(
-        resolvedKey,
+        legacyMirrorKey,
         fused.toLegacyNeutralFaceBaseline(),
       );
     } else {
-      await NeutralFaceBaselineStore.clearForProfile(resolvedKey);
+      await NeutralFaceBaselineStore.clearForProfile(legacyMirrorKey);
     }
     if (resolvedKey == resolveActiveOwnerKey()) {
       _activeFacialProfile = saved;
@@ -487,18 +534,24 @@ class CalibrationPersistenceService extends ChangeNotifier {
   Future<UserVocalBiometricProfile> saveVocalCalibrationSlot({
     required VocalCalibrationSession session,
     int? replaceSlotPosition,
+    String? profileId,
     String? ownerKey,
     bool? isGuest,
   }) async {
+    final String? effectiveProfileId =
+        (profileId != null && profileId.trim().isNotEmpty)
+            ? profileId
+            : ownerKey;
     final resolvedKey = resolveActiveOwnerKey(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final guest = isCurrentActorGuest(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final existing = await loadVocalProfile(
+      profileId: resolvedKey,
       ownerKey: resolvedKey,
       isGuest: guest,
     );
@@ -529,8 +582,12 @@ class CalibrationPersistenceService extends ChangeNotifier {
 
     await _persistVocalProfile(saved);
     if (fused != null) {
+      final legacyMirrorKey =
+          (guest && !resolvedKey.toLowerCase().startsWith('guest_'))
+              ? 'guest_$resolvedKey'
+              : resolvedKey;
       await VoiceBaselineStore.saveForProfile(
-        resolvedKey,
+        legacyMirrorKey,
         fused.toLegacyVoiceBaseline(),
       );
       unawaited(
@@ -550,18 +607,24 @@ class CalibrationPersistenceService extends ChangeNotifier {
 
   Future<UserVocalBiometricProfile> deleteVocalCalibrationSlot({
     required int slotPosition,
+    String? profileId,
     String? ownerKey,
     bool? isGuest,
   }) async {
+    final String? effectiveProfileId =
+        (profileId != null && profileId.trim().isNotEmpty)
+            ? profileId
+            : ownerKey;
     final resolvedKey = resolveActiveOwnerKey(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final guest = isCurrentActorGuest(
-      explicitProfileId: ownerKey,
+      explicitProfileId: effectiveProfileId,
       isGuestOverride: isGuest,
     );
     final existing = await loadVocalProfile(
+      profileId: resolvedKey,
       ownerKey: resolvedKey,
       isGuest: guest,
     );
@@ -581,13 +644,17 @@ class CalibrationPersistenceService extends ChangeNotifier {
     );
 
     await _persistVocalProfile(saved);
+    final legacyMirrorKey =
+        (guest && !resolvedKey.toLowerCase().startsWith('guest_'))
+            ? 'guest_$resolvedKey'
+            : resolvedKey;
     if (fused != null) {
       await VoiceBaselineStore.saveForProfile(
-        resolvedKey,
+        legacyMirrorKey,
         fused.toLegacyVoiceBaseline(),
       );
     } else {
-      await VoiceBaselineStore.purgeForProfile(resolvedKey);
+      await VoiceBaselineStore.purgeForProfile(legacyMirrorKey);
     }
 
     if (resolvedKey == resolveActiveOwnerKey()) {

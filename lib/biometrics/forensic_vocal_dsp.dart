@@ -126,6 +126,15 @@ class ForensicVocalSummary {
     );
   }
 
+  /// True when real hardware PCM frames captured genuine acoustic vocal energy
+  /// (rejecting dead-mic flatlines and pure silence while verifying voiced takes).
+  bool get hasRealAudioSignal =>
+      hasRealPcmTelemetry &&
+      totalFrames > 0 &&
+      peakDbfs > -56.0 &&
+      (voicedFrameCount > 0 ||
+          (activeSpeechRatio >= 0.03 && audioSnrDb >= 4.0));
+
   Map<String, dynamic> toJson({
     FusedVocalSuperTemplate? fusedVocal,
   }) {
@@ -144,6 +153,7 @@ class ForensicVocalSummary {
 
     return <String, dynamic>{
       'available': hasRealPcmTelemetry && totalFrames > 0,
+      'hasRealAudioSignal': hasRealAudioSignal,
       'audioSource': activeAudioSourceLabel,
       'totalFrames': totalFrames,
       'voicedFrameCount': voicedFrameCount,

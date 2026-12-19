@@ -313,6 +313,38 @@ class AuthService extends ChangeNotifier {
   String? get lastError => _lastError;
   String? get forcedSignOutNotice => _forcedSignOutNotice;
   bool get isAuthenticated => _currentProfile != null;
+
+  /// True when the active session is a Track B / VIP Guest or anonymous local
+  /// guest session; false for authenticated Supabase users, Founder Tech-Staff,
+  /// and the 12 Hidden VIP Testers.
+  bool get isGuest {
+    if (_isFounderAdmin || _isVipTesterBypass) return false;
+    final profile = _currentProfile;
+    if (profile == null) return true;
+    final track = profile.castingTrack.trim().toLowerCase();
+    final uid = profile.userId.trim().toLowerCase();
+    if (track == 'founder_tech_staff' ||
+        track.startsWith('vip_tester_') ||
+        uid.startsWith('viptester_')) {
+      return false;
+    }
+    if (track == 'track_b_backstage' ||
+        track.contains('guest') ||
+        uid.startsWith('guest_') ||
+        uid.startsWith('couch_') ||
+        uid.startsWith('anon_')) {
+      return true;
+    }
+    if (AppConfig.hasCloudSupabase) {
+      try {
+        if (Supabase.instance.client.auth.currentUser != null) {
+          return false;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
   bool get isFounderAdmin => _isFounderAdmin;
   String? get founderSessionToken => _founderSessionToken;
   DateTime? get founderSessionExpiresAt => _founderSessionExpiresAt;

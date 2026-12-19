@@ -43,25 +43,43 @@ enum _VocalStage {
 /// Inverse-Variance Super-Template Fusion).
 class BiometricCalibrationStudioSheet extends StatefulWidget {
   final String? ownerKey;
+  final String? profileId;
   final bool? isGuestOverride;
+  final bool? isGuest;
   final int initialTabIndex;
   final bool autoStartFullSuite;
 
   const BiometricCalibrationStudioSheet({
     super.key,
     this.ownerKey,
+    this.profileId,
     this.isGuestOverride,
+    this.isGuest,
     this.initialTabIndex = 0,
     this.autoStartFullSuite = false,
   });
 
+  String? get resolvedOwnerKey =>
+      (profileId != null && profileId!.trim().isNotEmpty)
+          ? profileId
+          : ownerKey;
+
+  bool? get resolvedIsGuest => isGuest ?? isGuestOverride;
+
   static Future<void> show(
     BuildContext context, {
     String? ownerKey,
+    String? profileId,
     bool? isGuestOverride,
+    bool? isGuest,
     int initialTabIndex = 0,
     bool autoStartFullSuite = false,
   }) {
+    final String? effectiveOwnerKey =
+        (profileId != null && profileId.trim().isNotEmpty)
+            ? profileId
+            : ownerKey;
+    final bool? effectiveIsGuest = isGuest ?? isGuestOverride;
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -69,8 +87,10 @@ class BiometricCalibrationStudioSheet extends StatefulWidget {
       backgroundColor: Colors.transparent,
       barrierColor: const Color(0xDD04060A),
       builder: (_) => BiometricCalibrationStudioSheet(
-        ownerKey: ownerKey,
-        isGuestOverride: isGuestOverride,
+        ownerKey: effectiveOwnerKey,
+        profileId: profileId,
+        isGuestOverride: effectiveIsGuest,
+        isGuest: isGuest,
         initialTabIndex: initialTabIndex,
         autoStartFullSuite: autoStartFullSuite,
       ),
@@ -184,12 +204,14 @@ class _BiometricCalibrationStudioSheetState
   Future<void> _loadProfiles() async {
     final svc = CalibrationPersistenceService.instance;
     final facial = await svc.loadFacialProfile(
-      ownerKey: widget.ownerKey,
-      isGuest: widget.isGuestOverride,
+      profileId: widget.resolvedOwnerKey,
+      ownerKey: widget.resolvedOwnerKey,
+      isGuest: widget.resolvedIsGuest,
     );
     final vocal = await svc.loadVocalProfile(
-      ownerKey: widget.ownerKey,
-      isGuest: widget.isGuestOverride,
+      profileId: widget.resolvedOwnerKey,
+      ownerKey: widget.resolvedOwnerKey,
+      isGuest: widget.resolvedIsGuest,
     );
     if (!mounted) return;
     setState(() {
@@ -761,8 +783,9 @@ class _BiometricCalibrationStudioSheetState
         .saveFacialCalibrationSlot(
       session: session,
       replaceSlotPosition: _targetFacialSlotIndex,
-      ownerKey: widget.ownerKey,
-      isGuest: widget.isGuestOverride,
+      profileId: widget.resolvedOwnerKey,
+      ownerKey: widget.resolvedOwnerKey,
+      isGuest: widget.resolvedIsGuest,
     );
 
     HapticFeedback.heavyImpact();
@@ -1052,8 +1075,9 @@ class _BiometricCalibrationStudioSheetState
         .saveVocalCalibrationSlot(
       session: session,
       replaceSlotPosition: _targetVocalSlotIndex,
-      ownerKey: widget.ownerKey,
-      isGuest: widget.isGuestOverride,
+      profileId: widget.resolvedOwnerKey,
+      ownerKey: widget.resolvedOwnerKey,
+      isGuest: widget.resolvedIsGuest,
     );
 
     HapticFeedback.heavyImpact();
@@ -1252,8 +1276,9 @@ class _BiometricCalibrationStudioSheetState
               final next = await CalibrationPersistenceService.instance
                   .deleteFacialCalibrationSlot(
                 slotPosition: idx,
-                ownerKey: widget.ownerKey,
-                isGuest: widget.isGuestOverride,
+                profileId: widget.resolvedOwnerKey,
+                ownerKey: widget.resolvedOwnerKey,
+                isGuest: widget.resolvedIsGuest,
               );
               if (mounted) setState(() => _facialProfile = next);
             },
@@ -1719,8 +1744,9 @@ class _BiometricCalibrationStudioSheetState
               final next = await CalibrationPersistenceService.instance
                   .deleteVocalCalibrationSlot(
                 slotPosition: idx,
-                ownerKey: widget.ownerKey,
-                isGuest: widget.isGuestOverride,
+                profileId: widget.resolvedOwnerKey,
+                ownerKey: widget.resolvedOwnerKey,
+                isGuest: widget.resolvedIsGuest,
               );
               if (mounted) setState(() => _vocalProfile = next);
             },
