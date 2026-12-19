@@ -81,18 +81,28 @@ jobs:
           ANALYZE_EXIT=$?
           set -e
 
+          echo "=== FULL STATIC ANALYSIS OUTPUT ==="
+          cat analyze_output.txt
+
+          ERROR_COUNT=$(grep -cE "^\s*error\s+[•-]\s+" analyze_output.txt || true)
+          WARNING_COUNT=$(grep -cE "^\s*warning\s+[•-]\s+" analyze_output.txt || true)
+          INFO_COUNT=$(grep -cE "^\s*info\s+[•-]\s+" analyze_output.txt || true)
+          TOTAL_COUNT=$((ERROR_COUNT + WARNING_COUNT + INFO_COUNT))
+
+          echo "=== STATIC ANALYSIS SUMMARY ==="
+          echo "Errors:   ${ERROR_COUNT}"
+          echo "Warnings: ${WARNING_COUNT}"
+          echo "Infos:    ${INFO_COUNT}"
+          echo "Total:    ${TOTAL_COUNT}"
+
           echo "=== FATAL ANALYZER ERRORS ==="
-          grep -E "^\s*error\s+•" analyze_output.txt || echo "Zero fatal errors found."
+          grep -E "^\s*error\s+[•-]\s+" analyze_output.txt || echo "Zero fatal errors found."
 
-          echo "=== WARNINGS SUMMARY ==="
-          grep -E "^\s*warning\s+•" analyze_output.txt | head -n 40 || echo "Zero warnings found."
-
-          if [ "$ANALYZE_EXIT" -ne 0 ]; then
-            echo "::error::Static analysis found fatal compile errors (exit code $ANALYZE_EXIT)"
-            tail -n 60 analyze_output.txt
-            exit "$ANALYZE_EXIT"
+          if [ "$ANALYZE_EXIT" -ne 0 ] || [ "$ERROR_COUNT" -gt 0 ]; then
+            echo "::error::Static analysis failed with ${ERROR_COUNT} fatal error(s) (exit code ${ANALYZE_EXIT})"
+            exit 1
           fi
-          echo "Static Analysis Gate passed cleanly (zero fatal errors)."
+          echo "Static Analysis Gate passed cleanly (0 errors, ${WARNING_COUNT} warnings, ${INFO_COUNT} infos)."
 
       - name: Upload Static Analysis Report (APK)
         if: always()
@@ -180,18 +190,28 @@ jobs:
           ANALYZE_EXIT=$?
           set -e
 
+          echo "=== FULL STATIC ANALYSIS OUTPUT ==="
+          cat analyze_output.txt
+
+          ERROR_COUNT=$(grep -cE "^\s*error\s+[•-]\s+" analyze_output.txt || true)
+          WARNING_COUNT=$(grep -cE "^\s*warning\s+[•-]\s+" analyze_output.txt || true)
+          INFO_COUNT=$(grep -cE "^\s*info\s+[•-]\s+" analyze_output.txt || true)
+          TOTAL_COUNT=$((ERROR_COUNT + WARNING_COUNT + INFO_COUNT))
+
+          echo "=== STATIC ANALYSIS SUMMARY ==="
+          echo "Errors:   ${ERROR_COUNT}"
+          echo "Warnings: ${WARNING_COUNT}"
+          echo "Infos:    ${INFO_COUNT}"
+          echo "Total:    ${TOTAL_COUNT}"
+
           echo "=== FATAL ANALYZER ERRORS ==="
-          grep -E "^\s*error\s+•" analyze_output.txt || echo "Zero fatal errors found."
+          grep -E "^\s*error\s+[•-]\s+" analyze_output.txt || echo "Zero fatal errors found."
 
-          echo "=== WARNINGS SUMMARY ==="
-          grep -E "^\s*warning\s+•" analyze_output.txt | head -n 40 || echo "Zero warnings found."
-
-          if [ "$ANALYZE_EXIT" -ne 0 ]; then
-            echo "::error::Static analysis found fatal compile errors (exit code $ANALYZE_EXIT)"
-            tail -n 60 analyze_output.txt
-            exit "$ANALYZE_EXIT"
+          if [ "$ANALYZE_EXIT" -ne 0 ] || [ "$ERROR_COUNT" -gt 0 ]; then
+            echo "::error::Static analysis failed with ${ERROR_COUNT} fatal error(s) (exit code ${ANALYZE_EXIT})"
+            exit 1
           fi
-          echo "Static Analysis Gate passed cleanly (zero fatal errors)."
+          echo "Static Analysis Gate passed cleanly (0 errors, ${WARNING_COUNT} warnings, ${INFO_COUNT} infos)."
 
       - name: Upload Static Analysis Report (Web)
         if: always()

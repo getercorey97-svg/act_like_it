@@ -3494,16 +3494,16 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           if (_velvetCarpetVignetteActive && !_stealthDimmedHudMode)
             IgnorePointer(
               child: Container(
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
                   gradient: RadialGradient(
                     center: Alignment.center,
                     radius: 0.92,
                     colors: [
                       Colors.transparent,
-                      const Color(0x66E11D48),
-                      const Color(0xAA3B0412),
+                      Color(0x66E11D48),
+                      Color(0xAA3B0412),
                     ],
-                    stops: const [0.55, 0.85, 1.0],
+                    stops: [0.55, 0.85, 1.0],
                   ),
                 ),
               ),
@@ -4916,14 +4916,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
     return Positioned.fill(
       child: Container(
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: <Color>[
-              const Color(0xEB07090E),
-              const Color(0xF20B0E17),
-              const Color(0xFA07090E),
+              Color(0xEB07090E),
+              Color(0xF20B0E17),
+              Color(0xFA07090E),
             ],
           ),
         ),
@@ -5351,9 +5351,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          const Text(
                             'CLAPPERBOARD 3-2-1 · LOCK YOUR EYELINE',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 10,
                               fontWeight: FontWeight.w900,
