@@ -134,6 +134,8 @@ class WebRtcStageManager extends ChangeNotifier {
 
   Timer? _telemetricsTimer;
   int _performanceElapsedSeconds = 0;
+  int _playerActiveSpeakingSeconds = 0;
+  bool _isTakeCountdownPaused = false;
   final List<TelemetricsFrameSample> _capturedSamples = [];
 
   WebRtcStageManager() {
@@ -163,6 +165,12 @@ class WebRtcStageManager extends ChangeNotifier {
   FusedVocalSuperTemplate? get fusedVocalTemplate =>
       _loadedVocalProfile?.fusedTemplate;
   Uint8List? get lastForensicTakeWavBytes => _lastForensicTakeWavBytes;
+  bool get hasLiveRealAudioSignal =>
+      _isMicEnabled &&
+      (_forensicVocalEngine.hasLiveRealAudioSignal ||
+          (_liveKitOwnsHardwareCamera &&
+              sampleLiveMicrophoneDb().isHardware &&
+              sampleLiveMicrophoneDb().db > -42.0));
   bool get cameraUsesEnableAudio => _cameraUsesEnableAudio;
   bool get is1080pOpticsActive => _is1080pOpticsActive;
   bool get liveKitOwnsHardwareCamera => _liveKitOwnsHardwareCamera;
@@ -189,8 +197,18 @@ class WebRtcStageManager extends ChangeNotifier {
   bool get isMicEnabled => _isMicEnabled;
   String? get errorMessage => _errorMessage;
   int get performanceElapsedSeconds => _performanceElapsedSeconds;
+  int get playerActiveSpeakingSeconds => _playerActiveSpeakingSeconds;
+  bool get isTakeCountdownPaused => _isTakeCountdownPaused;
   List<TelemetricsFrameSample> get capturedSamples =>
       List.unmodifiable(_capturedSamples);
+
+  /// Pauses/resumes the 30s take countdown & 15s curveball clock while a
+  /// Co-Star or Director Intercom MP3 is speaking.
+  void setTakeCountdownPaused(bool paused) {
+    if (_isDisposed || _isTakeCountdownPaused == paused) return;
+    _isTakeCountdownPaused = paused;
+    _safeNotifyListeners();
+  }
 
   void _safeNotifyListeners() {
     if (!_isDisposed) {
@@ -1031,13 +1049,16 @@ class WebRtcStageManager extends ChangeNotifier {
     _startTelemetricsSampling(targetEmotion: targetEmotion);
 
     // SINGLE MIC OWNER: When LiveKit SFU does not own the hardware mic, stream
-    // 16kHz Mono PCM16 via `ForensicVocalEngine` (`record: ^6.2.1`) to power
-    // live DSP, Voice-Activity Teleprompter pacing, and <=1.45 MB Gemini WAV export.
+    // 16kHz Mono PCM16 via `ForensicVocalEngine` (`record: ^6.2.1`) with live
+    // hardware voice processing (AGC/AEC/NS) and AndroidAudioSource.mic first
+    // so Co-Star speaker playback never clips or starves the actor's live mic.
     if (!_liveKitOwnsHardwareCamera && _isMicEnabled) {
       unawaited(
         _forensicVocalEngine.startStreaming(
           captureWavBufferForGemini: true,
           resetFrames: true,
+          enableVoiceProcessing: true,
+          preferMicSource: true,
         ),
       );
     }
@@ -1096,7 +1117,8 @@ class WebRtcStageManager extends ChangeNotifier {
           knownNoiseFloorDbfs:
               _loadedVocalProfile?.fusedTemplate?.noiseFloorDbfs.mean,
         );
-        final Uint8List wav = _forensicVocalEngine.exportCapturedTakeWavBytes(
+        final Uint8List wav =
+            await _forensicVocalEngine.exportCapturedTakeWavBytesAsync(
           maxBytes: 1450 * 1024,
         );
         _lastForensicTakeWavBytes = wav.isNotEmpty ? wav : null;
@@ -1316,19 +1338,24 @@ class WebRtcStageManager extends ChangeNotifier {
     _telemetricsTimer?.cancel();
     _capturedSamples.clear();
     _performanceElapsedSeconds = 0;
+    _playerActiveSpeakingSeconds = 0;
 
     _telemetricsTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
       if (_isDisposed) {
         _stopTelemetricsSampling();
         return;
       }
+      // Freeze the 30s take countdown & 15s curveball timer while Co-Star or
+      // Director Intercom MP3 dialogue is speaking so the actor never loses
+      // acting seconds during setup lines.
+      if (_isTakeCountdownPaused) {
+        _safeNotifyListeners();
+        return;
+      }
       _performanceElapsedSeconds += 1;
+      _playerActiveSpeakingSeconds += 1;
       final liveMic = sampleLiveMicrophoneDb();
-      final dynamicDb = liveMic.isHardware
-          ? liveMic.db
-          : (_isMicEnabled
-              ? (-18.0 + ((_performanceElapsedSeconds % 5) * 1.4))
-              : -60.0);
+      final double dynamicDb = liveMic.isHardware ? liveMic.db : -60.0;
       _capturedSamples.add(
         TelemetricsFrameSample(
           elapsedSeconds: _performanceElapsedSeconds,
@@ -1452,6 +1479,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   late bool _duetModeEnabled = widget.openCoStarChallengeTakeId != null ||
       GameSettingsModal.latestConfig.screenTestDuetMode;
   bool _improvTwistTriggered = false;
+  bool _isImprovTwistCompacted = false;
+  Timer? _improvTwistCompactTimer;
   String? _activeImprovTwistPrompt;
   bool _showSpectatorHypeDeck = true;
 
@@ -1631,10 +1660,16 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _stageManager.addListener(_onStageUpdated);
     _stageManager.onForensicVocalDbfs = (double liveDbfs) {
       if (!mounted || _stagePhase != SoundstagePhase.rolling) return;
-      _voiceAligner.ingestLivePcmVoiceActivity(
-        liveDbfs,
-        baselineSpeechRateSps:
-            _stageManager.fusedVocalTemplate?.speechRateSyllablesPerSec.mean,
+      final bool coStarActive = _dialogueDirector.isCoStarSpeaking ||
+          _dialogueDirector.isIntercomSpeaking;
+      final double mouthAperture =
+          _stageManager.facialTelemetryEngine.hasRecentMouthActivity
+              ? 0.22
+              : 0.0;
+      _voiceAligner.ingestLiveMicTelemetry(
+        dbFs: liveDbfs,
+        mouthAperture: mouthAperture,
+        isCoStarSpeaking: coStarActive,
       );
     };
 
@@ -1646,6 +1681,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
 
     _dialogueDirector = SinglePlayerDialogueDirector();
+    _dialogueDirector.canPlayStageDialogue = () =>
+        mounted &&
+        _stagePhase == SoundstagePhase.rolling &&
+        _stageManager.isRecordingTake;
     _dialogueDirector.addListener(_onVoiceOrDialogueUpdated);
     unawaited(_dialogueDirector.ensureManifestLoaded());
     unawaited(_loadActorVoiceBaseline());
@@ -1681,6 +1720,11 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   void _onVoiceOrDialogueUpdated() {
     if (!mounted) return;
+    if (_stagePhase == SoundstagePhase.rolling) {
+      final bool dialogueActive = _dialogueDirector.isCoStarSpeaking ||
+          _dialogueDirector.isIntercomSpeaking;
+      _stageManager.setTakeCountdownPaused(dialogueActive);
+    }
     final int activeIdx = _voiceAligner.currentWordIndex;
     if (activeIdx != _lastScrolledWordIndex &&
         _stagePhase == SoundstagePhase.rolling) {
@@ -2224,13 +2268,17 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         ),
       );
     }
-    _stageManager.startRecordingTake(
-      targetEmotion: scene?.emotionalTarget ?? 'Dramatic Intensity',
-    );
-
     final bool shouldPlayCoStarOpening = _isSinglePlayerSession &&
         _coStarVoiceEnabled &&
         _dialogueDirector.resolveCoStarOpeningLine(scene?.id) != null;
+
+    // Pause the 30s take timer & 15s curveball timer before starting recording
+    // whenever a Co-Star opening line is about to play.
+    _stageManager.setTakeCountdownPaused(shouldPlayCoStarOpening);
+
+    _stageManager.startRecordingTake(
+      targetEmotion: scene?.emotionalTarget ?? 'Dramatic Intensity',
+    );
 
     final FusedVocalSuperTemplate? fusedVocal = _stageManager.fusedVocalTemplate;
     if (fusedVocal != null) {
@@ -2240,6 +2288,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       );
     }
 
+    // Android Single-Owner Mic Rule: When ForensicVocalEngine owns the sole
+    // PCM16 AudioRecorder stream on Android, NEVER launch SpeechRecognizer
+    // concurrently — drive real-time VAD + cadence pacing via telemetry instead.
+    final bool useSingleOwnerAndroidPcmVad = !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        !_stageManager.liveKitOwnsHardwareCamera &&
+        _stageManager.isMicEnabled;
+
     unawaited(
       _voiceAligner.startListening(
         liveMicDbProvider: () => _stageManager.sampleLiveMicrophoneDb().db,
@@ -2247,6 +2303,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             _stageManager.facialTelemetryEngine.hasRecentMouthActivity,
         startPausedForCoStar: shouldPlayCoStarOpening,
         isRecordingVideoWithAudio: _stageManager.cameraUsesEnableAudio,
+        useSingleOwnerPcmVadMode: useSingleOwnerAndroidPcmVad,
       ),
     );
 
@@ -2305,20 +2362,27 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           _postSpeechSilenceMs = 0;
         }
         final liveMic = _stageManager.sampleLiveMicrophoneDb();
-        final double liveSampleDb = liveMic.isHardware
-            ? liveMic.db
-            : (_stageManager.isMicEnabled
-                ? (liveMic.db + (randomJitter * 0.45))
-                    .clamp(-60.0, 0.0)
-                    .toDouble()
-                : -60.0);
+        final double liveSampleDb = liveMic.isHardware ? liveMic.db : -60.0;
         _stageManager.recordAudioProsodySampleDb(
           liveSampleDb,
           isHardwareSample: liveMic.isHardware,
         );
+        final bool isCoStarActive = _dialogueDirector.isCoStarSpeaking ||
+            _dialogueDirector.isIntercomSpeaking;
+        _stageManager.setTakeCountdownPaused(isCoStarActive);
+        if (liveMic.isHardware) {
+          _voiceAligner.ingestLiveMicTelemetry(
+            dbFs: liveSampleDb,
+            mouthAperture:
+                _stageManager.facialTelemetryEngine.hasRecentMouthActivity
+                    ? 0.22
+                    : 0.0,
+            isCoStarSpeaking: isCoStarActive,
+          );
+        }
         final double vuVisualDelta = liveMic.isHardware
             ? ((liveSampleDb + 32.0) * 0.35).clamp(-10.0, 10.0).toDouble()
-            : randomJitter;
+            : (randomJitter * 0.2);
         setState(() {
           _vuDancingOffset = vuVisualDelta;
         });
@@ -2331,6 +2395,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     // NEVER pause or tear down the camera on brief AppLifecycleState.inactive
     // blips (notification shade, gesture bar, volume HUD) during live takes.
     if (state == AppLifecycleState.paused) {
+      unawaited(_dialogueDirector.stopAll());
       try {
         unawaited(WakelockPlus.disable());
       } catch (_) {}
@@ -2339,6 +2404,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       unawaited(_enableStageWakelock());
       unawaited(_stageManager.resumeCameraPreviewAfterBackground());
     } else if (state == AppLifecycleState.detached) {
+      unawaited(_dialogueDirector.stopAll());
       try {
         unawaited(WakelockPlus.disable());
       } catch (_) {}
@@ -2398,11 +2464,20 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     final idx =
         (widget.lobbySession.roundNumber + _stageManager.performanceElapsedSeconds) %
             _improvTwistDirectives.length;
+    _improvTwistCompactTimer?.cancel();
     setState(() {
       _improvTwistTriggered = true;
+      _isImprovTwistCompacted = false;
       _activeImprovTwistPrompt = sceneTwist.trim().isNotEmpty
           ? sceneTwist.trim()
           : _improvTwistDirectives[idx];
+    });
+    _improvTwistCompactTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (mounted && _improvTwistTriggered) {
+        setState(() {
+          _isImprovTwistCompacted = true;
+        });
+      }
     });
     if (_isSinglePlayerSession &&
         _coStarVoiceEnabled &&
@@ -2587,6 +2662,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         audioProsodySummary: audioProsodySummary,
         voiceTeleprompterReport: voiceReport,
         takeAudioBytes: compactAudioBytes,
+        takeAudioMimeType: (forensicWav != null && forensicWav.isNotEmpty)
+            ? 'audio/wav'
+            : 'audio/mp4',
         biometricTakePayload: biometricTakePayload,
         isVoiceOnlyRadioDrama: GameSettingsModal.latestConfig.voiceOnlyRadioDrama,
         baselineCalibrated: _stageManager.facialTelemetryEngine.hasCustomBaseline ||
@@ -2609,8 +2687,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       return;
     }
     _isNavigatingToVerdict = false;
+    _improvTwistCompactTimer?.cancel();
     setState(() {
       _improvTwistTriggered = false;
+      _isImprovTwistCompacted = false;
       _activeImprovTwistPrompt = null;
       _characterBrokenTriggered = false;
       _standingOvationComboActive = false;
@@ -2619,6 +2699,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       _postSpeechSilenceMs = 0;
       _coStarLeadBSpoken = false;
       _coStarSpeakingNow = false;
+      _tenSecStreakCutInFired = false;
     });
     _startPreRollCountdown();
     await _stageManager.resumeStageAfterJudging(
@@ -2630,32 +2711,50 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   void _onStageUpdated() {
     if (!mounted) return;
     final elapsed = _stageManager.performanceElapsedSeconds;
-    // Trigger AI Co-Star Lead B vocal cue at 12s in Duet Mode
+    final playerActiveSecs = _stageManager.playerActiveSpeakingSeconds;
+    final bool isDialoguePaused = _dialogueDirector.isCoStarSpeaking ||
+        _dialogueDirector.isIntercomSpeaking;
+
+    // Trigger AI Co-Star Lead B vocal cue at 12s of active player time in Duet Mode
     if (_duetModeEnabled &&
         _stageManager.isRecordingTake &&
+        !isDialoguePaused &&
         !_coStarLeadBSpoken &&
-        elapsed >= 12) {
+        playerActiveSecs >= 12) {
       _triggerCoStarLeadBDelivery();
     }
-    // Fire 15s Director Curveball banner at Take: 15s
+    // Fire 15s Director Curveball strictly 15s AFTER "YOUR LINE — SPEAK NOW" begins
+    // (never while Co-Star is speaking).
     if (GameSettingsModal.latestConfig.improvRouletteWildcard &&
         !_improvTwistTriggered &&
         _stageManager.isRecordingTake &&
-        elapsed >= 15) {
+        !isDialoguePaused &&
+        playerActiveSecs >= 15) {
       _triggerImprovTwist();
     }
     // Fixture #5: 10s sustained vocal energy triggers 1.2s Boondocks Persona Cut-In
+    // STRICTLY gated on real hardware audio signal above noise floor (never on a silent mic).
+    final liveMicSnapshot = _stageManager.sampleLiveMicrophoneDb();
+    final double noiseFloorGate =
+        (_stageManager.forensicVocalEngine.liveNoiseFloorDbfs + 5.0)
+            .clamp(-50.0, -34.0)
+            .toDouble();
     if (_stageManager.isRecordingTake &&
+        !isDialoguePaused &&
         !_tenSecStreakCutInFired &&
-        elapsed >= 10 &&
-        _stageManager.isMicEnabled) {
+        playerActiveSecs >= 10 &&
+        _stageManager.isMicEnabled &&
+        _stageManager.hasLiveRealAudioSignal &&
+        liveMicSnapshot.isHardware &&
+        liveMicSnapshot.db > noiseFloorGate) {
       _tenSecStreakCutInFired = true;
       _triggerPersonaCutIn('+150 METHOD STREAK · VOCAL LOCK');
     }
     // Fixture #15 (Part B): 15s Haptic Double-Tap Escalation for "Life Is Improv"
     if (_stageManager.isRecordingTake &&
+        !isDialoguePaused &&
         !_lifeImprov15sEscalationFired &&
-        elapsed >= 15 &&
+        playerActiveSecs >= 15 &&
         GameSettingsModal.latestConfig.lifeIsImprovMode) {
       _lifeImprov15sEscalationFired = true;
       _stageManager.markCurveballTriggered();
@@ -2669,6 +2768,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       );
       setState(() {
         _improvTwistTriggered = true;
+        _isImprovTwistCompacted = false;
         _activeImprovTwistPrompt =
             '15s HAPTIC ESCALATION: ${dare.escalationAt15s}';
       });
@@ -2744,12 +2844,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _vuModulationTimer?.cancel();
     _reactionClearTimer?.cancel();
     _personaCutInTimer?.cancel();
+    _improvTwistCompactTimer?.cancel();
     _focusReticleTimer?.cancel();
     _zoomPillTimer?.cancel();
     _panoramicPageController.dispose();
     _stageKeyboardFocusNode.dispose();
     _voiceAligner.removeListener(_onVoiceOrDialogueUpdated);
     _voiceAligner.dispose();
+    _dialogueDirector.canPlayStageDialogue = null;
+    unawaited(_dialogueDirector.stopAll());
     _dialogueDirector.removeListener(_onVoiceOrDialogueUpdated);
     _dialogueDirector.dispose();
     try {
@@ -3163,58 +3266,63 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                       : const Color(0x55E11D48)),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    _stagePhase == SoundstagePhase.scriptPrep
-                                        ? 'SCRIPT PREP · CAMERA STANDBY'
-                                        : (_stagePhase == SoundstagePhase.countdown
-                                            ? 'CLAPPERBOARD · ${_preRollSecondsLeft}s'
-                                            : 'REC ${_stageManager.is1080pOpticsActive ? '1080p30' : '720p30'} · ${_formatSmpteTimecode(_stageManager.performanceElapsedSeconds)} · ${actorArchetype.shortBadge}'),
-                                    style: const TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  if (!_isPreRolling &&
-                                      _stageManager.isRecordingTake &&
-                                      _stageManager.isCameraEnabled &&
-                                      _stageManager
-                                          .facialTelemetryEngine.isSupported) ...[
-                                    const SizedBox(width: 7),
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: _stageManager
-                                                .performanceElapsedSeconds.isEven
-                                            ? const Color(0xFF0CB6D4)
-                                            : const Color(0x660CB6D4),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    const Text(
-                                      'AI CUE SCAN',
-                                      style: TextStyle(
-                                        fontFamily: 'monospace',
-                                        fontSize: 8.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: Color(0xFF0CB6D4),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
+                          const SizedBox(width: 7),
+                          Text(
+                            _stagePhase == SoundstagePhase.scriptPrep
+                                ? 'SCRIPT PREP'
+                                : (_stagePhase == SoundstagePhase.countdown
+                                    ? 'CLAPPER · ${_preRollSecondsLeft}s'
+                                    : (_stageManager.isTakeCountdownPaused
+                                        ? 'CO-STAR · PAUSED'
+                                        : 'REC · ${_stageManager.is1080pOpticsActive ? '1080p' : '720p'}')),
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11.2,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
                             ),
                           ),
+                          if (!_isPreRolling &&
+                              _stageManager.isRecordingTake) ...[
+                            const SizedBox(width: 8),
+                            Builder(
+                              builder: (_) {
+                                final liveSample =
+                                    _stageManager.sampleLiveMicrophoneDb();
+                                final double norm = liveSample.isHardware
+                                    ? ((liveSample.db + 58.0) / 46.0)
+                                        .clamp(0.08, 1.0)
+                                        .toDouble()
+                                    : 0.08;
+                                final bool hotSignal =
+                                    liveSample.isHardware && liveSample.db > -42.0;
+                                final Color barColor = hotSignal
+                                    ? (liveSample.db > -18.0
+                                        ? const Color(0xFFFFD700)
+                                        : const Color(0xFF10B981))
+                                    : const Color(0xFF64748B);
+                                return Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: List<Widget>.generate(4, (i) {
+                                    final double scale = (norm *
+                                            (0.55 + (i * 0.18)))
+                                        .clamp(0.18, 1.0)
+                                        .toDouble();
+                                    return Container(
+                                      width: 3,
+                                      height: 12.0 * scale,
+                                      margin: const EdgeInsets.only(right: 2),
+                                      decoration: BoxDecoration(
+                                        color: barColor,
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                    );
+                                  }),
+                                );
+                              },
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -3358,30 +3466,32 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 ),
               ),
             ),
-          // Fixture #5: 1.2-Second Diagonal Boondocks Persona Cut-In (Edge-aligned above teleprompter)
+          // Fixture #5: 1.2-Second Diagonal Boondocks Persona Cut-In
+          // Anchored cleanly in top-right/below-header slot (zero Co-Star/teleprompter overlap)
           if (_showPersonaCutIn && !_stealthDimmedHudMode)
             Positioned(
-              bottom: 204,
-              left: 12,
+              top: 94,
+              right: 42,
               child: IgnorePointer(
+                ignoring: true,
                 child: Transform.rotate(
-                  angle: -0.05,
+                  angle: -0.04,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
-                      vertical: 6,
+                      vertical: 5,
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xEB07090E),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: actorArchetype.rimAccentColor,
-                        width: 2.4,
+                        width: 2.0,
                       ),
                       boxShadow: const [
                         BoxShadow(
                           color: Color(0xFF05070B),
-                          offset: Offset(4, 4),
+                          offset: Offset(3, 3),
                           blurRadius: 0,
                         ),
                       ],
@@ -3390,10 +3500,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(8),
                           child: BoondocksAvatarPortrait(
                             archetype: actorArchetype,
-                            size: 46,
+                            size: 36,
                             isSelected: true,
                             animationPhase: 0.0,
                           ),
@@ -3407,7 +3517,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                               actorArchetype.name.toUpperCase(),
                               style: TextStyle(
                                 fontFamily: 'monospace',
-                                fontSize: 9,
+                                fontSize: 9.5,
                                 fontWeight: FontWeight.w900,
                                 color: actorArchetype.rimAccentColor,
                               ),
@@ -3550,65 +3660,63 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Row 1: Active Take Controls ("CUT & JUDGE" + "DONE LINES (2.5s AUTO-CUT)")
+                  // Row 1: Single Slim Top Action Strip (<=42dp) leaving >=60% viewfinder unobstructed
                   if (!_isPreRolling && !_isRulesBriefingActive)
-                    Row(
-                      children: [
-                        Flexible(
-                          flex: 5,
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: _stageManager.isFinishingTake
-                                  ? null
-                                  : () => _finishTakeAndNavigateToVerdict(),
-                              child: Container(
-                                constraints: const BoxConstraints(minHeight: 44),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 11,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFFE11D48),
-                                      Color(0xFF9F1239),
-                                    ],
+                    SizedBox(
+                      height: 40,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 5,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: _stageManager.isFinishingTake
+                                    ? null
+                                    : () => _finishTakeAndNavigateToVerdict(),
+                                child: Container(
+                                  height: 40,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
                                   ),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: const Color(0xFFFFD700),
-                                    width: 1.8,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0xAA05070B),
-                                      offset: Offset(2, 2),
-                                      blurRadius: 0,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFFE11D48),
+                                        Color(0xFF9F1239),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: const Color(0xFFFFD700),
+                                      width: 1.6,
+                                    ),
+                                  ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       const Icon(
                                         Icons.stop_circle_rounded,
-                                        size: 16,
+                                        size: 15,
                                         color: Color(0xFFFFD700),
                                       ),
                                       const SizedBox(width: 5),
-                                      Text(
-                                        _stageManager.isFinishingTake
-                                            ? 'CUTTING...'
-                                            : '⏹️ CUT & JUDGE (${30 - _stageManager.performanceElapsedSeconds.clamp(0, 30)}s)',
-                                        style: const TextStyle(
-                                          fontFamily: 'monospace',
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w900,
-                                          color: Colors.white,
+                                      Flexible(
+                                        child: Text(
+                                          _stageManager.isFinishingTake
+                                              ? 'CUTTING...'
+                                              : 'CUT & JUDGE (${30 - _stageManager.performanceElapsedSeconds.clamp(0, 30)}s)',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.fade,
+                                          softWrap: false,
+                                          style: const TextStyle(
+                                            fontFamily: 'monospace',
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                            color: Colors.white,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -3617,42 +3725,42 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          flex: 5,
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: _triggerSmartEndOfSceneHold,
-                              child: Container(
-                                constraints: const BoxConstraints(minHeight: 44),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: _postSpeechSilenceMs > 0
-                                      ? const Color(0xEB065F46)
-                                      : const Color(0xD90B0E17),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: _postSpeechSilenceMs > 0
-                                        ? const Color(0xFF10B981)
-                                        : const Color(0xFF0CB6D4),
-                                    width: 1.5,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 4,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: _triggerSmartEndOfSceneHold,
+                                child: Container(
+                                  height: 40,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
                                   ),
-                                ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: _postSpeechSilenceMs > 0
+                                        ? const Color(0xEB065F46)
+                                        : const Color(0xD90B0E17),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: _postSpeechSilenceMs > 0
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFF0CB6D4),
+                                      width: 1.4,
+                                    ),
+                                  ),
                                   child: Text(
                                     _postSpeechSilenceMs > 0
-                                        ? '🎬 SCENE BEAT HOLD · AUTO-CUT IN ${((2500 - _postSpeechSilenceMs) / 1000.0).clamp(0.0, 2.5).toStringAsFixed(1)}s'
-                                        : '🎭 DONE LINES (2.5s AUTO-CUT)',
+                                        ? 'AUTO-CUT ${((2500 - _postSpeechSilenceMs) / 1000.0).clamp(0.0, 2.5).toStringAsFixed(1)}s'
+                                        : 'DONE LINES',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.fade,
+                                    softWrap: false,
                                     style: const TextStyle(
                                       fontFamily: 'monospace',
-                                      fontSize: 9.5,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w900,
                                       color: Colors.white,
                                     ),
@@ -3661,8 +3769,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   // Row 2: Stone-Faced Hazard Toggle Pill (cleanly spaced below Row 1)
                   if (cfg.stoneFacedNoLaughHazard) ...[
@@ -3703,7 +3811,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                     : '🗿 STONE-FACED 1.20x ACTIVE (TAP IF LAUGHED)',
                                 style: const TextStyle(
                                   fontFamily: 'monospace',
-                                  fontSize: 8.8,
+                                  fontSize: 9.5,
                                   fontWeight: FontWeight.w900,
                                   color: Colors.white,
                                 ),
@@ -3714,53 +3822,70 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                       ),
                     ),
                   ],
-                  // Row 3: Director's Curveball Twist Banner (compact <=12% height, 8px cleanly below controls)
+                  // Row 3: Director's Curveball Twist Banner
+                  // Shows full 2-line readable card (zero "..." truncation) for 3.5s,
+                  // then auto-compacts into a slim 1-line translucent ticker pill.
                   if (_improvTwistTriggered &&
                       _activeImprovTwistPrompt != null) ...[
                     const SizedBox(height: 6),
                     IgnorePointer(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
+                      ignoring: true,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeOutCubic,
+                        padding: EdgeInsets.symmetric(
                           horizontal: 10,
-                          vertical: 5,
+                          vertical: _isImprovTwistCompacted ? 4 : 7,
                         ),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [
-                              Color(0xEE991B1B),
-                              Color(0xEEB45309),
-                            ],
+                          gradient: LinearGradient(
+                            colors: _isImprovTwistCompacted
+                                ? const [
+                                    Color(0xB3991B1B),
+                                    Color(0xB3B45309),
+                                  ]
+                                : const [
+                                    Color(0xEE991B1B),
+                                    Color(0xEEB45309),
+                                  ],
                           ),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(
+                            _isImprovTwistCompacted ? 999 : 10,
+                          ),
                           border: Border.all(
                             color: const Color(0xFFFFD700),
-                            width: 1.4,
+                            width: _isImprovTwistCompacted ? 1.1 : 1.5,
                           ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x88F59E0B),
-                              blurRadius: 8,
-                            ),
-                          ],
+                          boxShadow: _isImprovTwistCompacted
+                              ? const []
+                              : const [
+                                  BoxShadow(
+                                    color: Color(0x88F59E0B),
+                                    blurRadius: 8,
+                                  ),
+                                ],
                         ),
                         child: Row(
                           children: [
                             const Icon(
                               Icons.bolt_rounded,
-                              size: 16,
+                              size: 15,
                               color: Color(0xFFFFD700),
                             ),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'DIRECTOR\'S CUT TWIST! (+5.0 BONUS) — ${_activeImprovTwistPrompt!}',
-                                maxLines: 3,
-                                softWrap: true,
+                                _isImprovTwistCompacted
+                                    ? 'TWIST ACTIVE (+5): ${_activeImprovTwistPrompt!}'
+                                    : 'DIRECTOR\'S CUT TWIST! (+5.0 BONUS) — ${_activeImprovTwistPrompt!}',
+                                maxLines: _isImprovTwistCompacted ? 1 : 2,
+                                softWrap: !_isImprovTwistCompacted,
                                 overflow: TextOverflow.fade,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontFamily: 'monospace',
-                                  fontSize: 9.8,
-                                  height: 1.28,
+                                  fontSize:
+                                      _isImprovTwistCompacted ? 10.5 : 11.2,
+                                  height: 1.25,
                                   fontWeight: FontWeight.w800,
                                   color: Colors.white,
                                 ),
@@ -4933,66 +5058,57 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Header row: Prep Mode Badge + Emotional Target
-                Row(
+                // Header badges: Clean Wrap layout (>= 11sp, zero horizontal crushing)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0x260CB6D4),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: const Color(0xFF0CB6D4),
+                          width: 1.4,
                         ),
-                        decoration: BoxDecoration(
-                          color: const Color(0x260CB6D4),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: const Color(0xFF0CB6D4),
-                            width: 1.4,
-                          ),
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            _onlinePrepCapSecondsLeft != null
-                                ? '📖 SCRIPT PREP · ${_onlinePrepCapSecondsLeft}s ONLINE CAP'
-                                : '📖 SCRIPT REHEARSAL · UNTIMED PREP',
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 10,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF0CB6D4),
-                            ),
-                          ),
+                      ),
+                      child: Text(
+                        _onlinePrepCapSecondsLeft != null
+                            ? '📖 SCRIPT PREP · ${_onlinePrepCapSecondsLeft}s CAP'
+                            : '📖 SCRIPT REHEARSAL · UNTIMED',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF0CB6D4),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     if (scene != null)
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0x26FFD700),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: const Color(0xFFFFD700),
+                            width: 1.4,
                           ),
-                          decoration: BoxDecoration(
-                            color: const Color(0x26FFD700),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: const Color(0xFFFFD700),
-                              width: 1.4,
-                            ),
-                          ),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              '🎯 ${scene.emotionalTarget.toUpperCase()}',
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFFFFD700),
-                              ),
-                            ),
+                        ),
+                        child: Text(
+                          '🎯 ${scene.emotionalTarget.toUpperCase()}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFFFFD700),
                           ),
                         ),
                       ),
@@ -5986,7 +6102,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
     final double viewportH = MediaQuery.of(context).size.height;
     final double maxTeleprompterOverlayH =
-        (viewportH * 0.28).clamp(118.0, 224.0).toDouble();
+        (viewportH * 0.27).clamp(112.0, 212.0).toDouble();
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -5994,13 +6110,13 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         constraints: BoxConstraints(maxHeight: maxTeleprompterOverlayH),
         child: Container(
           width: double.infinity,
-          // Lower-third <=28% height glassmorphic styling leaving 65-75% of actor's face & shoulders unobstructed
+          // Lower-third <=28% height glassmorphic styling leaving >=60% of actor's face & shoulders unobstructed
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
           decoration: BoxDecoration(
-            color: const Color(0xFF07090E).withValues(alpha: 0.72),
+            color: const Color(0xFF07090E).withValues(alpha: 0.62),
             border: Border(
               top: BorderSide(
-                color: const Color(0xFFFFD700).withValues(alpha: 0.22),
+                color: const Color(0xFFFFD700).withValues(alpha: 0.24),
                 width: 1.0,
               ),
             ),
@@ -6040,7 +6156,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                             '🎙️ ${_dialogueDirector.activeSpeakerName} SPEAKING...',
                             style: const TextStyle(
                               fontFamily: 'monospace',
-                              fontSize: 10,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w900,
                               color: Color(0xFF0CB6D4),
                             ),
@@ -6049,7 +6165,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                             Text(
                               '"${_dialogueDirector.activeSpokenLine}"',
                               maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                              softWrap: true,
+                              overflow: TextOverflow.fade,
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
@@ -6337,7 +6454,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               Text(
                 '[LEAD B - CYAN]: "${scene.duetLeadB.trim()}"',
                 maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                softWrap: true,
+                overflow: TextOverflow.fade,
                 style: TextStyle(
                   fontSize: _largeTeleprompterFont ? 14 : 12,
                   fontWeight: FontWeight.w800,
@@ -6345,16 +6463,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 ),
               ),
             ],
-            const SizedBox(height: 5),
-            Text(
-              'Cue: ${scene.directorCue} · Target: ${scene.emotionalTarget}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10.5,
-                color: Color(0xFFCBD5E1),
-              ),
-            ),
               ],
             ),
           ),

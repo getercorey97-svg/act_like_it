@@ -6,6 +6,7 @@ import '../dashboard_marquee.dart';
 import '../ui/brand_logo.dart';
 import '../ui/intro_cinematic.dart';
 import '../ui/soundstage_audio_controller.dart';
+import '../ui/studio_permissions_gate_sheet.dart';
 import '../ui/transitions.dart';
 import 'auth_service.dart';
 import 'nda_tester_gate.dart';
@@ -119,6 +120,15 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
     super.dispose();
   }
 
+  Future<void> _ensureUpfrontPermissionsBeforeStage() async {
+    if (!mounted) return;
+    await StudioPermissionsGateSheet.showIfNeeded(
+      context,
+      isStartupTrigger: false,
+      contextHeadline: 'STUDIO CLEARANCE · READY TO ROLL',
+    );
+  }
+
   Future<void> _handleAuthSubmit() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
@@ -145,6 +155,8 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
           password: password,
           avatarArchetypeId: _selectedArchetypeId,
         );
+        if (!mounted) return;
+        await _ensureUpfrontPermissionsBeforeStage();
         if (!mounted) return;
         await BespokeTransitionEngine.navigateReplacement<void>(
           context: context,
@@ -198,6 +210,8 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
             ),
           ),
         );
+        await _ensureUpfrontPermissionsBeforeStage();
+        if (!mounted) return;
         if (!vipProfile.onboardingCompleted) {
           await Navigator.of(context).pushReplacement(
             MaterialPageRoute(
@@ -264,6 +278,8 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
         );
 
         if (!mounted) return;
+        await _ensureUpfrontPermissionsBeforeStage();
+        if (!mounted) return;
         await Navigator.of(context).pushReplacement(
           MaterialPageRoute(
             builder: (_) => OnboardingQuestionnaireScreen(
@@ -291,6 +307,8 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
           ),
         );
 
+        await _ensureUpfrontPermissionsBeforeStage();
+        if (!mounted) return;
         if (!hydratedProfile.onboardingCompleted) {
           await Navigator.of(context).pushReplacement(
             MaterialPageRoute(
@@ -446,6 +464,8 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
       );
 
       if (!mounted) return;
+      await _ensureUpfrontPermissionsBeforeStage();
+      if (!mounted) return;
       await BespokeTransitionEngine.navigateReplacement<void>(
         context: context,
         type: BespokeTransitionType.crimsonVelvetCurtain,
@@ -536,7 +556,9 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
               backgroundColor: const Color(0xFF10B981),
               foregroundColor: const Color(0xFF07090E),
             ),
-            onPressed: () {
+            onPressed: () async {
+              await _ensureUpfrontPermissionsBeforeStage();
+              if (!mounted) return;
               unawaited(
                 BespokeTransitionEngine.navigateReplacement<void>(
                   context: context,
@@ -589,6 +611,8 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
           ),
         ),
       );
+      await _ensureUpfrontPermissionsBeforeStage();
+      if (!mounted) return;
       await BespokeTransitionEngine.navigateReplacement<void>(
         context: context,
         type: BespokeTransitionType.crimsonVelvetCurtain,

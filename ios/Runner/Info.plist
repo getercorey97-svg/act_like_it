@@ -67,6 +67,8 @@
 	<string>ACT LIKE IT saves your audition highlight clips and Director Scorecards to Photos when you tap Share or Save.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ACT LIKE IT connects to live WebRTC soundstage rooms so you can perform with friends across iOS, Android, and Computer.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>ACT LIKE IT supports wireless Bluetooth earbuds and microphones for clean soundstage audio capture and rehearsal playback.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

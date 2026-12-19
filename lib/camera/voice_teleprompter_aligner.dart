@@ -186,11 +186,15 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   bool _isDisposed = false;
 
   // Calibrated forensic vocal baseline pacing (from FusedVocalSuperTemplate)
-  double _baselineSpeechRateSyllablesPerSec = 3.6;
-  double _calibratedNoiseFloorDb = -48.0;
+  double _baselineSpeechRateSyllablesPerSec = 3.5; // ~145 WPM default
+  double _calibratedNoiseFloorDb = -52.0;
   double _lastPcmLiveDbfs = -72.0;
+  double _liveMouthAperture = 0.0;
   int _lastPcmFrameEpochMs = 0;
   bool _pcmVoiceActivityDetected = false;
+  bool _singleOwnerPcmVadMode = false;
+  bool _externalCoStarSpeaking = false;
+  double _pcmWordProgressMs = 0.0;
 
   // Android exclusive CameraController audio-recording mic lock detection
   bool _isRecordingVideoWithAudio = false;
@@ -222,13 +226,16 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   int get totalSpeakableWords => _totalSpeakableWords;
   bool get isScriptCompleted => _isScriptCompleted;
   bool get isActive => _isActive;
-  bool get isPausedForCoStar => _isPausedForCoStar;
+  bool get isPausedForCoStar => _isPausedForCoStar || _externalCoStarSpeaking;
+  bool get isSingleOwnerPcmVadMode => _singleOwnerPcmVadMode;
   bool get isAndroidMicLockAutoPace => _androidMicLockAutoPace;
   bool get isSilenceWarningActive =>
       _isSilenceWarningActive &&
       !_isPausedForCoStar &&
+      !_externalCoStarSpeaking &&
       !_androidMicLockAutoPace;
-  bool get isSpeechAvailable => _isSpeechAvailable && !_androidMicLockAutoPace;
+  bool get isSpeechAvailable =>
+      (_singleOwnerPcmVadMode || _isSpeechAvailable) && !_androidMicLockAutoPace;
   bool get autoPaceFallbackEnabled => _autoPaceFallbackEnabled;
   double get deadAirSeconds =>
       _androidMicLockAutoPace ? 0.0 : (_deadAirAccumulatedMs / 1000.0);
@@ -274,6 +281,13 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     return (floor + 7.5).clamp(-52.0, -24.0).toDouble();
   }
 
+  /// Real-time VAD gate for single-owner Android PCM16 pacing:
+  /// `max(ambientFloorDb + 5.5, -44.0)` clamped cleanly into usable speech range.
+  double get _singleOwnerVadGateDb {
+    final double floor = _voiceBaseline?.ambientFloorDb ?? _calibratedNoiseFloorDb;
+    return math.max(floor + 5.5, -44.0).clamp(-52.0, -28.0).toDouble();
+  }
+
   int get _calibratedAutoPaceWordIntervalMs {
     final double wordsPerSec =
         (_baselineSpeechRateSyllablesPerSec / 1.45).clamp(1.2, 4.8).toDouble();
@@ -306,8 +320,12 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _hasSttSoundLevel = false;
     _androidMicLockAutoPace = false;
     _lastPcmLiveDbfs = -72.0;
+    _liveMouthAperture = 0.0;
     _lastPcmFrameEpochMs = 0;
     _pcmVoiceActivityDetected = false;
+    _singleOwnerPcmVadMode = false;
+    _externalCoStarSpeaking = false;
+    _pcmWordProgressMs = 0.0;
     _committedTranscriptChunks.clear();
     _currentSessionTranscript = '';
     _processedSessionWordCount = 0;
@@ -347,23 +365,50 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   }
 
   /// Ingests live 16kHz PCM16 frame dBFS directly from `ForensicVocalEngine`.
-  /// Whenever `liveDbfs > (calibratedNoiseFloorDb + 7.5).clamp(-52, -24)`,
-  /// clears false silence alerts and feeds voice-activity pacing so Android
-  /// Soundstage takes never stall at `0/65 · 0% SYNC / SILENCE DETECTED`.
   void ingestLivePcmVoiceActivity(
     double liveDbfs, {
     double? baselineSpeechRateSps,
   }) {
-    if (_isDisposed || !_isActive || _isPausedForCoStar || !liveDbfs.isFinite) {
-      return;
-    }
     if (baselineSpeechRateSps != null && baselineSpeechRateSps.isFinite) {
       _baselineSpeechRateSyllablesPerSec =
           baselineSpeechRateSps.clamp(1.6, 6.5).toDouble();
     }
-    _lastPcmLiveDbfs = liveDbfs.clamp(-72.0, 0.0).toDouble();
+    ingestLiveMicTelemetry(
+      dbFs: liveDbfs,
+      mouthAperture: _liveMouthAperture,
+      isCoStarSpeaking: _isPausedForCoStar || _externalCoStarSpeaking,
+    );
+  }
+
+  /// Feeds real-time single-owner microphone dBFS, facial mouth aperture, and
+  /// Co-Star speaking status into the teleprompter aligner (~50–100ms cadence).
+  ///
+  /// Drives Android Single-Owner PCM VAD + Speaking-Cadence Pacing without
+  /// launching `SpeechRecognizer` concurrently against `AudioRecorder`.
+  void ingestLiveMicTelemetry({
+    required double dbFs,
+    required double mouthAperture,
+    required bool isCoStarSpeaking,
+  }) {
+    if (_isDisposed || !_isActive) return;
+    _externalCoStarSpeaking = isCoStarSpeaking;
+    if (mouthAperture.isFinite) {
+      _liveMouthAperture = mouthAperture.clamp(0.0, 1.0).toDouble();
+    }
+    if (isCoStarSpeaking || _isPausedForCoStar) {
+      _currentSilenceRunMs = 0;
+      if (_isSilenceWarningActive) {
+        _isSilenceWarningActive = false;
+        _safeNotifyListeners();
+      }
+      return;
+    }
+    if (!dbFs.isFinite) return;
+    _lastPcmLiveDbfs = dbFs.clamp(-72.0, 0.0).toDouble();
     _lastPcmFrameEpochMs = DateTime.now().millisecondsSinceEpoch;
-    final double gateDb = _voiceThresholdDb;
+
+    final double gateDb =
+        _singleOwnerPcmVadMode ? _singleOwnerVadGateDb : _voiceThresholdDb;
     if (_lastPcmLiveDbfs > gateDb) {
       _pcmVoiceActivityDetected = true;
       _currentSilenceRunMs = 0;
@@ -378,26 +423,32 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   void advanceWordManually() {
     if (_isDisposed || !_isActive || _isScriptCompleted) return;
     _autoPaceVoiceAccumulatorMs = 0;
+    _pcmWordProgressMs = 0.0;
     _advanceOneTokenForVoiceActiveFallback();
   }
 
-  /// Starts continuous speech recognition + 3-signal silence monitoring.
-  /// When [isRecordingVideoWithAudio] is true on Android and CameraX holds the
-  /// exclusive hardware microphone lock (0 live STT/RMS events within 1.5s),
-  /// automatically enters Calibrated Auto-Pace Mode and suppresses false
-  /// silence warnings / 0% sync penalties.
+  /// Starts live teleprompter sync + silence monitoring.
+  ///
+  /// When [useSingleOwnerPcmVadMode] is `true` (Android live takes where
+  /// `ForensicVocalEngine` owns the single hardware PCM16 mic stream), NEVER
+  /// starts `speech_to_text` (`SpeechRecognizer`) so Android never starves the
+  /// live mic stream. Instead drives Real-Time VAD + Speaking-Cadence Pacing
+  /// via `ingestLiveMicTelemetry(...)`.
   Future<void> startListening({
     double Function()? liveMicDbProvider,
     bool Function()? mouthMotionProvider,
     bool startPausedForCoStar = false,
     bool isRecordingVideoWithAudio = false,
+    bool useSingleOwnerPcmVadMode = false,
   }) async {
     if (_isDisposed) return;
     _liveMicDbProvider = liveMicDbProvider;
     _mouthMotionProvider = mouthMotionProvider;
     _isActive = true;
     _isPausedForCoStar = startPausedForCoStar;
+    _externalCoStarSpeaking = startPausedForCoStar;
     _isRecordingVideoWithAudio = isRecordingVideoWithAudio;
+    _singleOwnerPcmVadMode = useSingleOwnerPcmVadMode;
     _liveListenElapsedMs = 0;
     _receivedAnySttResult = false;
     _hasSttSoundLevel = false;
@@ -405,6 +456,23 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _currentSilenceRunMs = 0;
     _isSilenceWarningActive = false;
     _autoPaceVoiceAccumulatorMs = 0;
+    _pcmWordProgressMs = 0.0;
+
+    if (_singleOwnerPcmVadMode) {
+      // Strictly keep OS SpeechRecognizer closed while AudioRecorder owns PCM16.
+      _restartTimer?.cancel();
+      _restartTimer = null;
+      _isRestartPending = false;
+      if (_isListeningSessionOpen || _speechToText.isListening) {
+        _isListeningSessionOpen = false;
+        try {
+          await _speechToText.stop();
+        } catch (_) {}
+      }
+      _startMonitorLoop();
+      _safeNotifyListeners();
+      return;
+    }
 
     if (!_isSpeechInitialized) {
       _isSpeechInitialized = true;
@@ -426,18 +494,20 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
-  /// Half-Duplex Echo Guard: immediately pauses STT and freezes silence/dead-air
+  /// Half-Duplex Echo Guard: immediately pauses STT/VAD and freezes silence/dead-air
   /// counters while a Single-Player Co-Star or Director Intercom `.mp3` plays.
   Future<void> pauseForCoStarAudio() async {
     if (_isDisposed) return;
     _isPausedForCoStar = true;
+    _externalCoStarSpeaking = true;
     _isSilenceWarningActive = false;
     _currentSilenceRunMs = 0;
     _restartTimer?.cancel();
     _restartTimer = null;
     _isRestartPending = false;
     _commitCurrentSessionTranscript();
-    if (_isListeningSessionOpen || _speechToText.isListening) {
+    if (!_singleOwnerPcmVadMode &&
+        (_isListeningSessionOpen || _speechToText.isListening)) {
       _isListeningSessionOpen = false;
       try {
         await _speechToText.stop();
@@ -450,19 +520,22 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   Future<void> resumeAfterCoStarAudio() async {
     if (_isDisposed || !_isActive) return;
     _isPausedForCoStar = false;
+    _externalCoStarSpeaking = false;
     _currentSilenceRunMs = 0;
     _isSilenceWarningActive = false;
     _autoPaceVoiceAccumulatorMs = 0;
-    if (_isSpeechAvailable) {
+    _pcmWordProgressMs = 0.0;
+    if (!_singleOwnerPcmVadMode && _isSpeechAvailable) {
       unawaited(_openSpeechListenSession());
     }
     _safeNotifyListeners();
   }
 
-  /// Stops STT and freezes final counters when the take cuts to Judging.
+  /// Stops STT/VAD and freezes final counters when the take cuts to Judging.
   Future<void> stopListening() async {
     _isActive = false;
     _isPausedForCoStar = false;
+    _externalCoStarSpeaking = false;
     _isSilenceWarningActive = false;
     _monitorTimer?.cancel();
     _monitorTimer = null;
@@ -481,6 +554,8 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
 
   /// Builds the final structured speech & silence report for `TriModalJudgingEngine`.
   VoiceTeleprompterReport buildReport() {
+    final bool hasEffectiveVoiceSync =
+        _singleOwnerPcmVadMode || _isSpeechAvailable;
     return VoiceTeleprompterReport(
       spokenWordCount: spokenWordCount,
       skippedWordCount: skippedWordCount,
@@ -490,10 +565,9 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       longestSilenceMs: longestSilenceMs,
       recognizedTranscript: recognizedTranscript,
       speechRecognitionAvailable:
-          _isSpeechAvailable && !_androidMicLockAutoPace,
-      usedAutoPaceFallback:
-          _androidMicLockAutoPace ||
-          (!_isSpeechAvailable && _autoPaceFallbackEnabled),
+          hasEffectiveVoiceSync && !_androidMicLockAutoPace,
+      usedAutoPaceFallback: _androidMicLockAutoPace ||
+          (!hasEffectiveVoiceSync && _autoPaceFallbackEnabled),
       androidMicLockBypassed: _androidMicLockAutoPace,
     );
   }
@@ -666,7 +740,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
 
   void _onMonitorTick() {
     if (_isDisposed || !_isActive) return;
-    if (_isPausedForCoStar || _isScriptCompleted) {
+    if (_isPausedForCoStar || _externalCoStarSpeaking || _isScriptCompleted) {
       if (_isSilenceWarningActive) {
         _isSilenceWarningActive = false;
         _safeNotifyListeners();
@@ -674,12 +748,63 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       return;
     }
 
-    // Android CameraController exclusive hardware mic lock detection:
-    // If CameraX holds the mic for MP4 recording and 0 live STT results + 0
-    // live RMS sound-level callbacks arrive within 1.5s, switch cleanly into
-    // Calibrated Auto-Pace Mode (~145 WPM) so the teleprompter keeps moving,
-    // false "! SILENCE DETECTED" alerts stay off, and post-take judging scores
-    // the recorded MP4 audio instead of a starved live STT listener.
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final bool hasFreshPcmFrame =
+        _lastPcmFrameEpochMs > 0 && (nowMs - _lastPcmFrameEpochMs) <= 750;
+    final double? providerDb = _liveMicDbProvider?.call();
+    double effectiveDb = -68.0;
+    if (hasFreshPcmFrame) {
+      effectiveDb = _lastPcmLiveDbfs;
+      if (providerDb != null && providerDb.isFinite) {
+        effectiveDb = math.max(effectiveDb, providerDb);
+      }
+    } else if (providerDb != null && providerDb.isFinite) {
+      effectiveDb = _hasSttSoundLevel
+          ? math.max(providerDb, _lastSttSoundLevelDb)
+          : providerDb;
+    } else if (_hasSttSoundLevel) {
+      effectiveDb = _lastSttSoundLevelDb;
+    }
+
+    // Android Single-Owner PCM16 VAD + Speaking-Cadence Pacing Mode:
+    // AudioRecorder owns the mic cleanly (zero SpeechRecognizer collision).
+    // Advances teleprompter words proportionally to vocal energy while
+    // `dbFs > max(ambientFloorDb + 5.5, -44.0)` and freezes with a clear
+    // silence warning after >1.8s of genuine silence.
+    if (_singleOwnerPcmVadMode) {
+      final double gateDb = _singleOwnerVadGateDb;
+      final bool hasMouthMotion =
+          _liveMouthAperture >= 0.14 || (_mouthMotionProvider?.call() ?? false);
+      final bool isActivelySpeaking = effectiveDb > gateDb ||
+          (hasMouthMotion && effectiveDb > (gateDb - 2.5));
+
+      if (isActivelySpeaking) {
+        _pcmVoiceActivityDetected = true;
+        _currentSilenceRunMs = 0;
+        if (_isSilenceWarningActive) {
+          _isSilenceWarningActive = false;
+          _safeNotifyListeners();
+        }
+        final double energyOverGate =
+            (effectiveDb - gateDb).clamp(0.0, 26.0).toDouble();
+        final double energyPaceMultiplier =
+            (0.92 + ((energyOverGate / 26.0) * 0.28)).clamp(0.88, 1.25).toDouble();
+        _pcmWordProgressMs += _kMonitorTickMs * energyPaceMultiplier;
+        final double wordIntervalMs =
+            _calibratedAutoPaceWordIntervalMs.toDouble();
+        while (_pcmWordProgressMs >= wordIntervalMs && !_isScriptCompleted) {
+          _pcmWordProgressMs -= wordIntervalMs;
+          _advanceOneTokenForVoiceActiveFallback();
+        }
+      } else {
+        _pcmWordProgressMs = math.max(0.0, _pcmWordProgressMs - 25.0);
+        _accumulateSilenceTick();
+      }
+      return;
+    }
+
+    // Legacy Android CameraController exclusive hardware mic lock detection
+    // (only applicable when video recording itself holds audio lock).
     _liveListenElapsedMs += _kMonitorTickMs;
     final bool isAndroidPlatform =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -718,41 +843,16 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       return;
     }
 
-    // Signal 2: Live microphone dB fused with calibrated VoiceBaseline / Forensic PCM16
-    final int nowMs = DateTime.now().millisecondsSinceEpoch;
-    final bool hasFreshPcmFrame =
-        _lastPcmFrameEpochMs > 0 && (nowMs - _lastPcmFrameEpochMs) <= 600;
-    final double? providerDb = _liveMicDbProvider?.call();
-    double effectiveDb = -60.0;
-    if (hasFreshPcmFrame) {
-      effectiveDb = _lastPcmLiveDbfs;
-      if (providerDb != null && providerDb.isFinite) {
-        effectiveDb = math.max(effectiveDb, providerDb);
-      }
-    } else if (providerDb != null && providerDb.isFinite) {
-      effectiveDb = _hasSttSoundLevel
-          ? math.max(providerDb, _lastSttSoundLevelDb)
-          : providerDb;
-    } else if (_hasSttSoundLevel) {
-      effectiveDb = _lastSttSoundLevelDb;
-    }
     final bool isMicAboveFloor = effectiveDb > _voiceThresholdDb;
+    final bool hasMouthMotion =
+        _liveMouthAperture >= 0.14 || (_mouthMotionProvider?.call() ?? false);
 
-    // Signal 3: Live FacialTelemetryEngine mouth-aperture cadence
-    final bool hasMouthMotion = _mouthMotionProvider?.call() ?? false;
-
-    // Voice-Activity Pacing Mode:
-    // Active whenever OS STT is unavailable OR when ForensicVocalEngine holds
-    // the mic and STT has not produced partials yet. Advances words smoothly at
-    // the actor's calibrated speech rate ONLY while real voice energy exceeds
-    // `(calibratedNoiseFloorDb + 7.5).clamp(-52, -24)`.
-    final bool usePcmVoiceActivityPacing =
-        !_isSpeechAvailable ||
+    // Voice-Activity Pacing Fallback when OS STT is unavailable (e.g. Safari/Firefox)
+    final bool usePcmVoiceActivityPacing = !_isSpeechAvailable ||
         (hasFreshPcmFrame && !_receivedAnySttResult && _autoPaceFallbackEnabled);
 
     if (usePcmVoiceActivityPacing) {
-      final bool isActivelyVocalizing =
-          isMicAboveFloor &&
+      final bool isActivelyVocalizing = isMicAboveFloor &&
           (hasFreshPcmFrame ||
               hasMouthMotion ||
               effectiveDb >= (_voiceThresholdDb + 2.0));
@@ -777,9 +877,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       return;
     }
 
-    // Primary Speech-Synced Mode:
-    // Signal 1 (ms since last matched script word) fused with Signal 2 (mic dB)
-    // and Signal 3 (mouth aperture). Never advance blindly while silent or off-script.
+    // Primary Speech-Synced Mode (Web Chrome/Edge & iOS STT):
     _accumulateSilenceTick(
       hasAcousticOrFacialActivity: isMicAboveFloor && hasMouthMotion,
     );

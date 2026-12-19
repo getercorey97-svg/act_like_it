@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -793,6 +794,10 @@ class TriModalJudgingEngine extends ChangeNotifier {
   AiTelemetricsReport? _aiReport;
   double? _lockedCompositeScore;
   VideoPlayerController? _loopController;
+  AudioPlayer? _pairedWavAudioPlayer;
+  Uint8List? _pairedWavAudioBytes;
+  bool _isReplayMuted = false;
+  bool _hasRealAudioSignal = true;
   String? _supabaseLoopUrl;
   bool _isEvaluatingAi = false;
   bool _isUploadingLoop = false;
@@ -1129,10 +1134,50 @@ class TriModalJudgingEngine extends ChangeNotifier {
   }
 
   ({String title, String subtitle, Color accent}) get showstopperArchetype {
-    final facial = _aiReport?.facialExpressionScore ?? 86.0;
-    final vocal = _aiReport?.vocalCadenceScore ?? 85.0;
-    final cue = _aiReport?.directorCueFidelity ?? 86.0;
+    final double overall = _aiReport?.overallAiScore ?? 0.0;
+    final double facial = _aiReport?.facialExpressionScore ?? 0.0;
+    final double vocal = _aiReport?.vocalCadenceScore ?? 0.0;
+    final double cue = _aiReport?.directorCueFidelity ?? 0.0;
+    final bool peerEnabled = GameSettingsModal.latestConfig.peerJudgingEnabled;
 
+    if (!_hasRealAudioSignal || overall < 40.0) {
+      return (
+        title: 'SILENT FILM EXTRA',
+        subtitle:
+            'Mic signal stayed below the studio floor — project louder or check mic access!',
+        accent: const Color(0xFFF59E0B),
+      );
+    }
+    if (overall < 65.0) {
+      if (facial >= vocal) {
+        return (
+          title: 'CALLBACK CONTENDER',
+          subtitle:
+              'Solid on-camera presence — tighten line cadence & projection for the callback!',
+          accent: const Color(0xFF0CB6D4),
+        );
+      }
+      return (
+        title: 'RAW REHEARSAL',
+        subtitle:
+            'Authentic vocal beats emerging — commit harder to the emotional arc!',
+        accent: const Color(0xFF94A3B8),
+      );
+    }
+    if (overall < 85.0) {
+      if (facial >= vocal) {
+        return (
+          title: 'SCENE STEALER',
+          subtitle: 'Compelling facial expression & undeniable screen charisma',
+          accent: const Color(0xFF06B6D4),
+        );
+      }
+      return (
+        title: 'RISING LEAD',
+        subtitle: 'Confident vocal delivery & poised dramatic rhythm',
+        accent: const Color(0xFF10B981),
+      );
+    }
     if (cue >= 92.0) {
       return (
         title: "DIRECTOR'S DARLING",
@@ -1140,7 +1185,7 @@ class TriModalJudgingEngine extends ChangeNotifier {
         accent: const Color(0xFFFFD700),
       );
     }
-    if (peerScore >= 90.0) {
+    if (peerEnabled && hasRealPeerVotes && peerScore >= 90.0) {
       return (
         title: 'BOX OFFICE CROWD-PLEASER',
         subtitle: '90+ Peer Approval · Instant Standing Ovation Magnetism',
@@ -1150,15 +1195,23 @@ class TriModalJudgingEngine extends ChangeNotifier {
     if (facial >= vocal) {
       return (
         title: 'THE METHOD CHAMELEON',
-        subtitle: 'Peak Facial Micro-Expression & Emotional Immersion',
+        subtitle: '85+ Peak Facial Micro-Expression & Emotional Immersion',
         accent: const Color(0xFFE11D48),
       );
     }
     return (
-      title: 'GOLDEN AGE ORATOR',
-      subtitle: 'Commanding Vocal Cadence & Soundstage Projection',
-      accent: const Color(0xFF06B6D4),
+      title: '24K ACADEMY TITAN',
+      subtitle: '85+ Commanding Vocal Cadence & Soundstage Projection',
+      accent: const Color(0xFFFFD700),
     );
+  }
+
+  static bool _isRiffWavHeader(Uint8List? bytes) {
+    if (bytes == null || bytes.length < 44) return false;
+    return bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46;
   }
 
   Future<AiTelemetricsReport> evaluatePerformanceWithGemini({
@@ -1203,6 +1256,27 @@ class TriModalJudgingEngine extends ChangeNotifier {
           : samples
               .map((s) => s.audioDecibels)
               .reduce((a, b) => a > b ? a : b);
+
+      // Determine factual real audio signal presence for honest archetype & verdict copy
+      final dynamic rawForensicMap =
+          biometricTakePayload?['forensicVocalSummary'];
+      final bool? forensicSignalFlag = rawForensicMap is Map
+          ? (rawForensicMap['hasRealAudioSignal'] as bool?)
+          : null;
+      final bool? prosodySignalFlag =
+          audioProsodySummary?['hasRealAudioSignal'] as bool?;
+      final double prosodyPeakDb =
+          (audioProsodySummary?['peakDb'] as num?)?.toDouble() ?? peakDecibels;
+      final double prosodySpeechRatio =
+          (audioProsodySummary?['activeSpeechRatio'] as num?)?.toDouble() ?? 0.0;
+      if (forensicSignalFlag != null) {
+        _hasRealAudioSignal = forensicSignalFlag;
+      } else if (prosodySignalFlag != null) {
+        _hasRealAudioSignal = prosodySignalFlag;
+      } else {
+        _hasRealAudioSignal =
+            prosodyPeakDb > -48.0 && (prosodySpeechRatio >= 0.03 || peakDecibels > -44.0);
+      }
 
       // Build exact millisecond frame & audio telemetry timeline for Gemini
       final baseEpochMs = samples.isNotEmpty
@@ -1969,16 +2043,21 @@ Return strict JSON matching this exact schema (preserving required top-level cam
   }
 
   /// Uploads the recorded MP4 take to Supabase Storage (when configured) AND
-  /// plays the looped video take directly on the S26 Ultra (`setLooping(true)`).
+  /// plays the looped video take directly on the S26 Ultra (`setLooping(true)`),
+  /// automatically pairing the recorded 16kHz WAV audio track in lockstep when
+  /// Android recorded the MP4 with `enableAudio: false`.
   Future<void> uploadAndStartSupabaseVideoLoop({
     required String roomCode,
     required String userId,
     required int roundNumber,
     String? localFilePath,
     Uint8List? recordedMp4Bytes,
+    Uint8List? pairedTakeAudioBytes,
   }) async {
     if (_isDisposed) return;
     _isUploadingLoop = true;
+    _pairedWavAudioBytes =
+        _isRiffWavHeader(pairedTakeAudioBytes) ? pairedTakeAudioBytes : null;
     _safeNotifyListeners();
 
     try {
@@ -2002,8 +2081,15 @@ Return strict JSON matching this exact schema (preserving required top-level cam
             return;
           }
           await fileCtrl.setLooping(true);
+          if (_pairedWavAudioBytes != null) {
+            // Mute the video container when paired WAV provides the crystal-clear track
+            await fileCtrl.setVolume(0.0);
+          } else {
+            await fileCtrl.setVolume(_isReplayMuted ? 0.0 : 1.0);
+          }
           await fileCtrl.play();
           _loopController = fileCtrl;
+          await _startPairedWavPlaybackIfPresent();
           _safeNotifyListeners();
         } catch (_) {
           try {
@@ -2046,8 +2132,12 @@ Return strict JSON matching this exact schema (preserving required top-level cam
               return;
             }
             await netCtrl.setLooping(true);
+            await netCtrl.setVolume(
+              _pairedWavAudioBytes != null ? 0.0 : (_isReplayMuted ? 0.0 : 1.0),
+            );
             await netCtrl.play();
             _loopController = netCtrl;
+            await _startPairedWavPlaybackIfPresent();
           } catch (_) {
             try {
               await netCtrl.dispose();
@@ -2061,6 +2151,79 @@ Return strict JSON matching this exact schema (preserving required top-level cam
       _isUploadingLoop = false;
       _safeNotifyListeners();
     }
+  }
+
+  Future<void> _startPairedWavPlaybackIfPresent() async {
+    final wavBytes = _pairedWavAudioBytes;
+    if (_isDisposed || wavBytes == null || wavBytes.isEmpty) return;
+    try {
+      final oldPlayer = _pairedWavAudioPlayer;
+      _pairedWavAudioPlayer = null;
+      await oldPlayer?.stop();
+      await oldPlayer?.dispose();
+      if (_isDisposed) return;
+
+      final player = AudioPlayer();
+      _pairedWavAudioPlayer = player;
+      await player.setReleaseMode(ReleaseMode.loop);
+      await player.setVolume(_isReplayMuted ? 0.0 : 1.0);
+      await player.play(BytesSource(wavBytes, mimeType: 'audio/wav'));
+    } catch (_) {}
+  }
+
+  Future<void> pauseReplayMedia() async {
+    final ctrl = _loopController;
+    if (ctrl != null && ctrl.value.isInitialized && ctrl.value.isPlaying) {
+      try {
+        await ctrl.pause();
+      } catch (_) {}
+    }
+    try {
+      await _pairedWavAudioPlayer?.pause();
+    } catch (_) {}
+  }
+
+  Future<void> playReplayMedia() async {
+    final ctrl = _loopController;
+    if (ctrl != null && ctrl.value.isInitialized) {
+      try {
+        await ctrl.play();
+      } catch (_) {}
+    }
+    try {
+      await _pairedWavAudioPlayer?.resume();
+    } catch (_) {}
+  }
+
+  Future<void> restartReplayMedia() async {
+    final ctrl = _loopController;
+    if (ctrl != null && ctrl.value.isInitialized) {
+      try {
+        await ctrl.seekTo(Duration.zero);
+        await ctrl.play();
+      } catch (_) {}
+    }
+    try {
+      if (_pairedWavAudioPlayer != null) {
+        await _pairedWavAudioPlayer!.seek(Duration.zero);
+        await _pairedWavAudioPlayer!.resume();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setReplayMuted(bool muted) async {
+    _isReplayMuted = muted;
+    final ctrl = _loopController;
+    if (ctrl != null && ctrl.value.isInitialized) {
+      try {
+        await ctrl.setVolume(
+          _pairedWavAudioBytes != null ? 0.0 : (muted ? 0.0 : 1.0),
+        );
+      } catch (_) {}
+    }
+    try {
+      await _pairedWavAudioPlayer?.setVolume(muted ? 0.0 : 1.0);
+    } catch (_) {}
   }
 
   void updateLivePeerPreview(double sliderScore) {
@@ -2424,6 +2587,11 @@ ${receipts.isNotEmpty ? '\n⏱️ MILLISECOND AI RECEIPTS:\n$receipts\n' : ''}
     final ctrl = _loopController;
     _loopController = null;
     ctrl?.dispose();
+    final wavPlayer = _pairedWavAudioPlayer;
+    _pairedWavAudioPlayer = null;
+    if (wavPlayer != null) {
+      unawaited(wavPlayer.stop().then((_) => wavPlayer.dispose()));
+    }
     super.dispose();
   }
 }
@@ -2520,12 +2688,9 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   bool _calibrationFeedbackSubmitted = false;
 
   void _pauseReplayVideo() {
-    final ctrl = _engine.loopController;
-    if (ctrl != null && ctrl.value.isInitialized && ctrl.value.isPlaying) {
-      unawaited(ctrl.pause());
-      if (mounted && _isPlaying) {
-        setState(() => _isPlaying = false);
-      }
+    unawaited(_engine.pauseReplayMedia());
+    if (mounted && _isPlaying) {
+      setState(() => _isPlaying = false);
     }
   }
 
@@ -2800,6 +2965,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         roundNumber: widget.lobbySession.roundNumber,
         localFilePath: widget.localRecordedVideoPath,
         recordedMp4Bytes: widget.recordedMp4Bytes,
+        pairedTakeAudioBytes: widget.takeAudioBytes,
       );
       final loopUrl = _engine.supabaseLoopUrl;
       if (mounted && loopUrl != null && loopUrl.isNotEmpty) {
@@ -3247,13 +3413,24 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                 ),
               ],
               TutorialOverlay(
-                tutorialKey: 'judging_peer_swipe_v1',
-                badgeLabel: 'TRI-MODAL JUDGING TIP',
-                title: 'Watch the Loop & Slide to Rate Peers',
-                message:
-                    'Your take replays continuously above while Gemini AI (${_engine.actualAiWeight.round()}%), Peer Voting (${_engine.actualPeerWeight.round()}%), and Social Shares (${_engine.actualSocialWeight.round()}%) combine into your final Composite Verdict.',
-                neonAccent: const Color(0xFFF59E0B),
-                icon: Icons.thumbs_up_down_rounded,
+                tutorialKey: GameSettingsModal.latestConfig.peerJudgingEnabled
+                    ? 'judging_peer_swipe_v2'
+                    : 'judging_ai_director_v2',
+                badgeLabel: GameSettingsModal.latestConfig.peerJudgingEnabled
+                    ? 'TRI-MODAL JUDGING TIP'
+                    : '100% AI DIRECTOR PANEL',
+                title: GameSettingsModal.latestConfig.peerJudgingEnabled
+                    ? 'Watch the Loop & Slide to Rate Peers'
+                    : 'AI Director Panel Active',
+                message: GameSettingsModal.latestConfig.peerJudgingEnabled
+                    ? 'Your take replays continuously below while Gemini AI (${_engine.actualAiWeight.round()}%), Peer Voting (${_engine.actualPeerWeight.round()}%), and Social Shares (${_engine.actualSocialWeight.round()}%) combine into your final Composite Verdict.'
+                    : 'AI DIRECTOR PANEL ACTIVE · Analyzing your live vocal delivery, line sync, and facial micro-expressions. Replay your take below once the verdict locks.',
+                neonAccent: GameSettingsModal.latestConfig.peerJudgingEnabled
+                    ? const Color(0xFFF59E0B)
+                    : const Color(0xFF0CB6D4),
+                icon: GameSettingsModal.latestConfig.peerJudgingEnabled
+                    ? Icons.thumbs_up_down_rounded
+                    : Icons.movie_filter_rounded,
               ),
               _buildAnimeFreezeFrameClimaxBanner(),
               const SizedBox(height: 14),
@@ -3362,17 +3539,12 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           GestureDetector(
                             onTap: () {
                               HapticFeedback.lightImpact();
-                              if (controller != null &&
-                                  controller.value.isInitialized) {
-                                if (controller.value.isPlaying) {
-                                  controller.pause();
-                                  setState(() => _isPlaying = false);
-                                } else {
-                                  controller.play();
-                                  setState(() => _isPlaying = true);
-                                }
+                              if (_isPlaying) {
+                                unawaited(_engine.pauseReplayMedia());
+                                setState(() => _isPlaying = false);
                               } else {
-                                setState(() => _isPlaying = !_isPlaying);
+                                unawaited(_engine.playReplayMedia());
+                                setState(() => _isPlaying = true);
                               }
                             },
                             child: Icon(
@@ -3387,8 +3559,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           GestureDetector(
                             onTap: () {
                               HapticFeedback.lightImpact();
-                              controller?.seekTo(Duration.zero);
-                              controller?.play();
+                              unawaited(_engine.restartReplayMedia());
                               setState(() => _isPlaying = true);
                             },
                             child: const Icon(
@@ -3402,7 +3573,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                             onTap: () {
                               HapticFeedback.lightImpact();
                               setState(() => _isMuted = !_isMuted);
-                              controller?.setVolume(_isMuted ? 0.0 : 1.0);
+                              unawaited(_engine.setReplayMuted(_isMuted));
                             },
                             child: Icon(
                               _isMuted

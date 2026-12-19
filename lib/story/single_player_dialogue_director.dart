@@ -85,6 +85,11 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
 
   String _activeSpeakerName = 'CO-STAR';
   String _activeSpokenLine = '';
+  bool _audioContextConfigured = false;
+
+  /// Optional phase guard supplied by the active Soundstage so Co-Star and
+  /// Director Intercom lines NEVER start outside `SoundstagePhase.rolling`.
+  bool Function()? canPlayStageDialogue;
 
   bool get isLoaded => _isLoaded;
   bool get isCoStarSpeaking => _isCoStarSpeaking;
@@ -98,9 +103,44 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
 
   SinglePlayerDialogueDirector() {
     SoundstageAudioController.instance.registerAuxiliaryPlayer(_dialoguePlayer);
+    unawaited(_ensureNonFocusStealingAudioContext());
     _completeSub = _dialoguePlayer.onPlayerComplete.listen((_) {
       _completeActivePlayback();
     });
+  }
+
+  /// Configures Android `AudioPlayer` with `AndroidAudioFocus.none` so Co-Star
+  /// & Director Intercom MP3 playback NEVER steals Android audio focus from the
+  /// single-owner live PCM16 `AudioRecorder` microphone stream.
+  Future<void> _ensureNonFocusStealingAudioContext() async {
+    if (_isDisposed || _audioContextConfigured) return;
+    _audioContextConfigured = true;
+    if (kIsWeb) return;
+    try {
+      await _dialoguePlayer.setAudioContext(
+        AudioContext(
+          android: const AudioContextAndroid(
+            isSpeakerphoneOn: true,
+            stayAwake: true,
+            contentType: AndroidContentType.speech,
+            usageType: AndroidUsageType.media,
+            audioFocus: AndroidAudioFocus.none,
+          ),
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.playAndRecord,
+            options: const <AVAudioSessionOptions>{
+              AVAudioSessionOptions.defaultToSpeaker,
+              AVAudioSessionOptions.mixWithOthers,
+              AVAudioSessionOptions.allowBluetooth,
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint(
+        'SinglePlayerDialogueDirector: audio context notice ($e)',
+      );
+    }
   }
 
   /// Loads `assets/audio/dialogue/dialogue_manifest.json` cleanly once and caches
@@ -414,7 +454,11 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     String? fallbackSpeakerName,
     String? fallbackSpokenLine,
   }) async {
+    if (_isDisposed) return;
+    if (canPlayStageDialogue != null && !canPlayStageDialogue!()) return;
     await ensureManifestLoaded();
+    if (_isDisposed) return;
+    if (canPlayStageDialogue != null && !canPlayStageDialogue!()) return;
     final spec = resolveCoStarOpeningLine(sceneId);
     if (spec == null) {
       // No pre-rendered opening MP3 mapped for this scene; hand stage to player immediately.
@@ -424,6 +468,12 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     }
 
     await aligner.pauseForCoStarAudio();
+    if (_isDisposed ||
+        (canPlayStageDialogue != null && !canPlayStageDialogue!())) {
+      _isCoStarSpeaking = false;
+      _safeNotifyListeners();
+      return;
+    }
     _isCoStarSpeaking = true;
     _isYourTurnCueVisible = false;
     _activeSpeakerName = spec.speakerName.isNotEmpty
@@ -438,12 +488,22 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
 
     await _playClipAndAwait(spec);
     if (_isDisposed) return;
+    if (canPlayStageDialogue != null && !canPlayStageDialogue!()) {
+      _isCoStarSpeaking = false;
+      _safeNotifyListeners();
+      return;
+    }
 
-    // 180 ms acoustic echo-tail buffer so speaker reverb never leaks into STT.
+    // 180 ms acoustic echo-tail buffer so speaker reverb never leaks into live mic.
     await Future<void>.delayed(
       const Duration(milliseconds: _kAcousticEchoTailMs),
     );
     if (_isDisposed) return;
+    if (canPlayStageDialogue != null && !canPlayStageDialogue!()) {
+      _isCoStarSpeaking = false;
+      _safeNotifyListeners();
+      return;
+    }
 
     _isCoStarSpeaking = false;
     HapticFeedback.lightImpact();
@@ -458,11 +518,21 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     required VoiceTeleprompterAligner aligner,
     String? fallbackLine,
   }) async {
+    if (_isDisposed) return;
+    if (canPlayStageDialogue != null && !canPlayStageDialogue!()) return;
     await ensureManifestLoaded();
+    if (_isDisposed) return;
+    if (canPlayStageDialogue != null && !canPlayStageDialogue!()) return;
     final spec = resolveCurveballIntercom(sceneId);
     if (spec == null) return;
 
     await aligner.pauseForCoStarAudio();
+    if (_isDisposed ||
+        (canPlayStageDialogue != null && !canPlayStageDialogue!())) {
+      _isIntercomSpeaking = false;
+      _safeNotifyListeners();
+      return;
+    }
     _isIntercomSpeaking = true;
     _activeSpeakerName = spec.speakerName.isNotEmpty
         ? spec.speakerName.toUpperCase()
@@ -473,11 +543,21 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
 
     await _playClipAndAwait(spec);
     if (_isDisposed) return;
+    if (canPlayStageDialogue != null && !canPlayStageDialogue!()) {
+      _isIntercomSpeaking = false;
+      _safeNotifyListeners();
+      return;
+    }
 
     await Future<void>.delayed(
       const Duration(milliseconds: _kAcousticEchoTailMs),
     );
     if (_isDisposed) return;
+    if (canPlayStageDialogue != null && !canPlayStageDialogue!()) {
+      _isIntercomSpeaking = false;
+      _safeNotifyListeners();
+      return;
+    }
 
     _isIntercomSpeaking = false;
     HapticFeedback.lightImpact();
@@ -514,6 +594,7 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     final double vol = SoundstageAudioController.instance.effectiveDialogueVolume;
     if (vol <= 0.005) return;
 
+    await _ensureNonFocusStealingAudioContext();
     _completeActivePlayback();
     final completer = Completer<void>();
     _activePlayCompleter = completer;

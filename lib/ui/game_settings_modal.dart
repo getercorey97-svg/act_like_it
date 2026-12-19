@@ -13,10 +13,12 @@ import '../legal/legal_documents_screen.dart';
 import '../main.dart';
 import '../qa/qa_overlay.dart';
 import '../services/hardware_profile_service.dart';
+import '../services/studio_permissions_service.dart';
 import '../biometrics/biometric_calibration_studio_sheet.dart';
 import '../biometrics/calibration_persistence_service.dart';
 import 'living_25d_animation_engine.dart';
 import 'soundstage_audio_controller.dart';
+import 'studio_permissions_gate_sheet.dart';
 
 /// Immutable configuration returned when the player taps "ROLL CAMERA"
 /// inside `GameSettingsModal`.
@@ -2102,8 +2104,20 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
   void initState() {
     super.initState();
     unawaited(HardwareProfileService.instance.ensureInitialized());
+    unawaited(StudioPermissionsService.instance.checkAllPermissions());
     unawaited(_loadBaselines());
     unawaited(_loadBetaOverlayOptIn());
+  }
+
+  Future<void> _openStudioPermissionsSheet() async {
+    HapticFeedback.mediumImpact();
+    await StudioPermissionsGateSheet.showIfNeeded(
+      context,
+      forceShow: true,
+      contextHeadline: 'STUDIO PERMISSIONS & ACCESS',
+    );
+    if (!mounted) return;
+    setState(() {});
   }
 
   Future<void> _loadBetaOverlayOptIn() async {
@@ -2304,6 +2318,41 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                   ),
                   const SizedBox(height: 10),
                   _buildHardwareProfileCard(hw),
+                  const SizedBox(height: 20),
+
+                  _buildSectionHeader(
+                    icon: Icons.verified_user_rounded,
+                    title: 'STUDIO PERMISSIONS',
+                    accent: const Color(0xFFFFD700),
+                  ),
+                  const SizedBox(height: 10),
+                  ListenableBuilder(
+                    listenable: StudioPermissionsService.instance,
+                    builder: (context, _) {
+                      final permSnap =
+                          StudioPermissionsService.instance.latestSnapshot;
+                      final bool allGranted = permSnap?.allGranted ?? false;
+                      final int granted = permSnap?.grantedCount ?? 0;
+                      final int total = permSnap?.applicableCount ?? 0;
+                      return _buildCalibrationStatusCard(
+                        icon: Icons.security_rounded,
+                        title: 'STUDIO PERMISSIONS (CAMERA · MIC · MEDIA · ALERTS)',
+                        calibrated: allGranted,
+                        statusLine: total > 0
+                            ? (allGranted
+                                ? 'ALL CLEAR ✓ · $granted/$total studio permissions granted'
+                                : '$granted/$total granted · Tap to review or grant remaining device permissions')
+                            : 'Tap to inspect Camera, Microphone, Media & Notification clearances',
+                        buttonLabel: allGranted
+                            ? 'REVIEW STUDIO PERMISSIONS'
+                            : 'GRANT STUDIO PERMISSIONS',
+                        accent: allGranted
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFFFFD700),
+                        onTap: _openStudioPermissionsSheet,
+                      );
+                    },
+                  ),
                   const SizedBox(height: 20),
 
                   _buildSectionHeader(

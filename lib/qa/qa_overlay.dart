@@ -489,8 +489,9 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
   bool _isSheetOpen = false;
   bool _isCapturingScreenshot = false;
   bool _isAutoDocked = false;
-  double _fabRightOffset = 14.0;
-  double _fabBottomOffset = 100.0;
+  bool _hasUserDraggedFab = false;
+  double _fabRightOffset = 8.0;
+  double _fabBottomOffset = 220.0;
 
   @override
   void initState() {
@@ -745,9 +746,16 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
         (screenSize.height - safePadding.top - safePadding.bottom - 96.0)
             .clamp(16.0, 2000.0)
             .toDouble();
-    final clampedRight = _fabRightOffset.clamp(8.0, maxRight).toDouble();
+    final clampedRight =
+        (_hasUserDraggedFab ? _fabRightOffset : 8.0)
+            .clamp(8.0, maxRight)
+            .toDouble();
+    final double defaultCenteredBottom =
+        (screenSize.height * 0.44).clamp(150.0, maxBottom).toDouble();
     final clampedBottom =
-        _fabBottomOffset.clamp(16.0, maxBottom).toDouble();
+        (_hasUserDraggedFab ? _fabBottomOffset : defaultCenteredBottom)
+            .clamp(16.0, maxBottom)
+            .toDouble();
 
     return RepaintBoundary(
       key: _repaintBoundaryKey,
@@ -778,6 +786,7 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
                   ),
                   onDragEnd: (DraggableDetails details) {
                     setState(() {
+                      _hasUserDraggedFab = true;
                       final newRight =
                           screenSize.width - details.offset.dx - 96.0;
                       final newBottom = screenSize.height -

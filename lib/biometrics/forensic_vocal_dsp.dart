@@ -127,13 +127,15 @@ class ForensicVocalSummary {
   }
 
   /// True when real hardware PCM frames captured genuine acoustic vocal energy
-  /// (rejecting dead-mic flatlines and pure silence while verifying voiced takes).
+  /// exceeding ambient floor + 6.0 dB (or -42.0 dBFS) with dynamic variance,
+  /// rejecting dead-mic flatlines (-54.2 dBFS) while verifying live takes.
   bool get hasRealAudioSignal =>
       hasRealPcmTelemetry &&
       totalFrames > 0 &&
-      peakDbfs > -56.0 &&
+      peakDbfs > -54.0 &&
+      (peakDbfs > (noiseFloorDbfs + 6.0) || peakDbfs > -42.0) &&
       (voicedFrameCount > 0 ||
-          (activeSpeechRatio >= 0.03 && audioSnrDb >= 4.0));
+          (dynamicRangeDb >= 2.0 && activeSpeechRatio >= 0.03));
 
   Map<String, dynamic> toJson({
     FusedVocalSuperTemplate? fusedVocal,
@@ -721,6 +723,14 @@ Map<String, dynamic> _analyzePcmBufferInIsolate(Map<String, dynamic> input) {
   return summary.toJson();
 }
 
+/// Top-level Isolate entry point for lightweight 16kHz Mono PCM16 -> WAV encoding
+/// so post-take audio export never stalls the 120Hz Flutter UI thread.
+Uint8List _encodePcm16ToWavInIsolate(Map<String, dynamic> payload) {
+  final Uint8List raw = payload['pcmBytes'] as Uint8List;
+  final int maxBytes = (payload['maxBytes'] as int?) ?? (1480 * 1024);
+  return ForensicVocalDsp.encodePcm16ToWav(raw, maxBytes: maxBytes);
+}
+
 /// Live Unified PCM16 Forensic Vocal Engine (`record: ^6.2.1` on Android/iOS,
 /// Web Audio API `AnalyserNode` parity on `kIsWeb`).
 ///
@@ -759,6 +769,12 @@ class ForensicVocalEngine extends ChangeNotifier {
   double _liveDbfs = -72.0;
   double? _liveF0Hz;
   double _liveHnrDb = 0.0;
+  double _peakLiveDbfs = -72.0;
+  double _minLiveDbfs = 0.0;
+  double _liveNoiseFloorDbfs = -56.0;
+  int _activeVoicedFrameCount = 0;
+  bool _enableVoiceProcessing = false;
+  bool _preferMicSource = false;
   String _activeSourceLabel = 'voiceRecognition';
   String? _lastError;
 
@@ -769,13 +785,38 @@ class ForensicVocalEngine extends ChangeNotifier {
     (source: AndroidAudioSource.unprocessed, label: 'unprocessed'),
   ];
 
+  static const List<({AndroidAudioSource source, String label})>
+      _kSoundstageMicFirstFailoverChain =
+      <({AndroidAudioSource source, String label})>[
+    (source: AndroidAudioSource.mic, label: 'mic'),
+    (source: AndroidAudioSource.voiceRecognition, label: 'voiceRecognition'),
+    (source: AndroidAudioSource.unprocessed, label: 'unprocessed'),
+  ];
+
+  List<({AndroidAudioSource source, String label})> get _activeFailoverChain =>
+      _preferMicSource
+          ? _kSoundstageMicFirstFailoverChain
+          : _kAndroidFailoverChain;
+
   bool get isStreaming => _isStreaming;
   bool get hasLiveAudioInput => _receivedNonZeroPcm && _frames.isNotEmpty;
   double get liveDbfs => _liveDbfs;
   double? get liveF0Hz => _liveF0Hz;
   double get liveHnrDb => _liveHnrDb;
+  double get liveNoiseFloorDbfs => _liveNoiseFloorDbfs;
+  bool get hasLiveRealAudioSignal {
+    if (!_receivedNonZeroPcm || _frames.isEmpty) return false;
+    final double dynamicVariance =
+        (_peakLiveDbfs - _minLiveDbfs).clamp(0.0, 72.0).toDouble();
+    final bool exceedsFloor =
+        _peakLiveDbfs > (_liveNoiseFloorDbfs + 6.0) || _peakLiveDbfs > -42.0;
+    return _peakLiveDbfs > -54.0 &&
+        exceedsFloor &&
+        (_activeVoicedFrameCount > 0 || dynamicVariance >= 2.0);
+  }
+
   int get frameCount => _frames.length;
-  int get voicedFrameCount => _frames.where((f) => f.isVoiced).length;
+  int get voicedFrameCount => _activeVoicedFrameCount;
   String get activeSourceLabel => _activeSourceLabel;
   String? get lastError => _lastError;
   List<double> get waveformBars => List<double>.unmodifiable(_waveformHistory);
@@ -784,9 +825,15 @@ class ForensicVocalEngine extends ChangeNotifier {
 
   /// Starts live 16kHz Mono PCM16 streaming with hardware settle delay and
   /// automatic Android AudioSource failover.
+  ///
+  /// Pass [enableVoiceProcessing: true] and [preferMicSource: true] during live
+  /// Soundstage takes so Android applies hardware AEC/AGC/NS cleanly while
+  /// Co-Star MP3 dialogue plays over speaker.
   Future<bool> startStreaming({
     bool captureWavBufferForGemini = false,
     bool resetFrames = true,
+    bool enableVoiceProcessing = false,
+    bool preferMicSource = false,
   }) async {
     if (_isDisposed) return false;
     await stopStreaming();
@@ -804,8 +851,14 @@ class ForensicVocalEngine extends ChangeNotifier {
       _pendingPcmSamples.clear();
       _capturedPcmBytes.clear();
       _capturedBytesLen = 0;
+      _peakLiveDbfs = -72.0;
+      _minLiveDbfs = 0.0;
+      _liveNoiseFloorDbfs = -56.0;
+      _activeVoicedFrameCount = 0;
     }
     _captureTakeBuffer = captureWavBufferForGemini;
+    _enableVoiceProcessing = enableVoiceProcessing;
+    _preferMicSource = preferMicSource;
     _receivedNonZeroPcm = false;
     _lastError = null;
     _liveDbfs = -72.0;
@@ -851,9 +904,19 @@ class ForensicVocalEngine extends ChangeNotifier {
               DateTime.now().millisecondsSinceEpoch - _streamStartEpochMs,
             );
             final bool pseudoVoiced = clamped > -44.0;
-            final double? estF0 = pseudoVoiced ? (155.0 + ((clamped + 44.0) * 2.2)) : null;
+            final double? estF0 =
+                pseudoVoiced ? (155.0 + ((clamped + 44.0) * 2.2)) : null;
             _liveF0Hz = estF0;
             _liveHnrDb = pseudoVoiced ? 14.5 : 0.0;
+            if (clamped > _peakLiveDbfs) _peakLiveDbfs = clamped;
+            if (clamped < _minLiveDbfs) _minLiveDbfs = clamped;
+            if (_frames.length < 15) {
+              _liveNoiseFloorDbfs =
+                  math.min(_liveNoiseFloorDbfs, clamped).clamp(-68.0, -36.0).toDouble();
+            }
+            if (pseudoVoiced) {
+              _activeVoicedFrameCount += 1;
+            }
             _frames.add(
               ForensicAudioFrameMetrics(
                 elapsedMs: elapsed,
@@ -891,9 +954,10 @@ class ForensicVocalEngine extends ChangeNotifier {
 
   Future<bool> _openNativePcmStreamAttempt(int attemptIdx) async {
     if (_isDisposed) return false;
-    if (attemptIdx >= _kAndroidFailoverChain.length) {
+    final chain = _activeFailoverChain;
+    if (attemptIdx >= chain.length) {
       _lastError =
-          'No live microphone PCM16 frames arrived across voiceRecognition, mic, or unprocessed sources. Check Android mic permission or close apps holding the microphone.';
+          'No live microphone PCM16 frames arrived across mic, voiceRecognition, or unprocessed sources. Check Android mic permission or close apps holding the microphone.';
       _isStreaming = false;
       notifyListeners();
       return false;
@@ -908,7 +972,7 @@ class ForensicVocalEngine extends ChangeNotifier {
       }
     } catch (_) {}
 
-    final entry = _kAndroidFailoverChain[attemptIdx];
+    final entry = chain[attemptIdx];
     _audioSourceAttemptIdx = attemptIdx;
     _activeSourceLabel = entry.label;
     _receivedNonZeroPcm = false;
@@ -918,9 +982,9 @@ class ForensicVocalEngine extends ChangeNotifier {
         encoder: AudioEncoder.pcm16bits,
         sampleRate: ForensicVocalDsp.kSampleRate,
         numChannels: 1,
-        autoGain: false,
-        echoCancel: false,
-        noiseSuppress: false,
+        autoGain: _enableVoiceProcessing,
+        echoCancel: _enableVoiceProcessing,
+        noiseSuppress: _enableVoiceProcessing,
         androidConfig: AndroidRecordConfig(
           audioSource: entry.source,
           manageBluetooth: false,
@@ -941,7 +1005,7 @@ class ForensicVocalEngine extends ChangeNotifier {
         onError: (Object err) {
           if (_isDisposed) return;
           if (!_receivedNonZeroPcm &&
-              _audioSourceAttemptIdx + 1 < _kAndroidFailoverChain.length) {
+              _audioSourceAttemptIdx + 1 < _activeFailoverChain.length) {
             unawaited(_openNativePcmStreamAttempt(_audioSourceAttemptIdx + 1));
           } else {
             _lastError = 'Audio stream interrupted: $err';
@@ -956,7 +1020,7 @@ class ForensicVocalEngine extends ChangeNotifier {
         const Duration(milliseconds: _kFailoverCheckMs),
         () {
           if (_isDisposed || !_isStreaming || _receivedNonZeroPcm) return;
-          if (_audioSourceAttemptIdx + 1 < _kAndroidFailoverChain.length) {
+          if (_audioSourceAttemptIdx + 1 < _activeFailoverChain.length) {
             unawaited(_openNativePcmStreamAttempt(_audioSourceAttemptIdx + 1));
           } else {
             _lastError =
@@ -969,7 +1033,7 @@ class ForensicVocalEngine extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      if (attemptIdx + 1 < _kAndroidFailoverChain.length) {
+      if (attemptIdx + 1 < _activeFailoverChain.length) {
         await Future<void>.delayed(const Duration(milliseconds: 120));
         return _openNativePcmStreamAttempt(attemptIdx + 1);
       }
@@ -1030,7 +1094,16 @@ class ForensicVocalEngine extends ChangeNotifier {
       );
       _frames.add(metrics);
       _liveDbfs = metrics.dbfs;
+      if (metrics.dbfs > _peakLiveDbfs) _peakLiveDbfs = metrics.dbfs;
+      if (metrics.dbfs < _minLiveDbfs) _minLiveDbfs = metrics.dbfs;
+      if (_frames.length <= 20) {
+        _liveNoiseFloorDbfs = math
+            .min(_liveNoiseFloorDbfs, metrics.dbfs)
+            .clamp(-68.0, -36.0)
+            .toDouble();
+      }
       if (metrics.isVoiced) {
+        _activeVoicedFrameCount += 1;
         _liveF0Hz = metrics.f0Hz;
         _liveHnrDb = metrics.hnrDb;
       } else if (metrics.dbfs < -52.0) {
@@ -1055,6 +1128,10 @@ class ForensicVocalEngine extends ChangeNotifier {
   /// underlying hardware microphone stream (zero audio glitches between stages).
   void clearCapturedFramesForNewStage() {
     _frames.clear();
+    _peakLiveDbfs = -72.0;
+    _minLiveDbfs = 0.0;
+    _liveNoiseFloorDbfs = -56.0;
+    _activeVoicedFrameCount = 0;
     _streamStartEpochMs = DateTime.now().millisecondsSinceEpoch;
   }
 
@@ -1095,6 +1172,25 @@ class ForensicVocalEngine extends ChangeNotifier {
     final raw = _capturedPcmBytes.toBytes();
     if (raw.isEmpty) return Uint8List(0);
     return ForensicVocalDsp.encodePcm16ToWav(raw, maxBytes: maxBytes);
+  }
+
+  /// Background-isolate (`compute()`) WAV encoder for smooth 120Hz transitions.
+  Future<Uint8List> exportCapturedTakeWavBytesAsync({
+    int maxBytes = 1480 * 1024,
+  }) async {
+    final raw = _capturedPcmBytes.toBytes();
+    if (raw.isEmpty) return Uint8List(0);
+    try {
+      return await compute<Map<String, dynamic>, Uint8List>(
+        _encodePcm16ToWavInIsolate,
+        <String, dynamic>{
+          'pcmBytes': raw,
+          'maxBytes': maxBytes,
+        },
+      );
+    } catch (_) {
+      return ForensicVocalDsp.encodePcm16ToWav(raw, maxBytes: maxBytes);
+    }
   }
 
   Future<void> stopStreaming() async {

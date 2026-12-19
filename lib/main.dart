@@ -18,6 +18,7 @@ import 'platform/cross_platform_runtime.dart';
 import 'multiplayer/challenge_overlay_banner.dart';
 import 'multiplayer/step_acknowledgment_overlay.dart';
 import 'biometrics/calibration_persistence_service.dart';
+import 'ui/studio_permissions_gate_sheet.dart';
 
 /// Captures startup, plugin, and widget build exceptions in Release APKs so the
 /// app never fails silently with a blank white screen on Android devices.
@@ -828,11 +829,39 @@ class _ActLikeItScrollBehavior extends MaterialScrollBehavior {
       };
 }
 
-class ActLikeItApp extends StatelessWidget {
+class ActLikeItApp extends StatefulWidget {
   const ActLikeItApp({super.key});
 
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
+
+  @override
+  State<ActLikeItApp> createState() => _ActLikeItAppState();
+}
+
+class _ActLikeItAppState extends State<ActLikeItApp> {
+  @override
+  void initState() {
+    super.initState();
+    // Trigger 1 (App Startup): Right after the first MaterialApp frame mounts,
+    // check every app permission upfront and open StudioPermissionsGateSheet
+    // once per cold boot if any permission is ungranted.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_runStartupStudioPermissionsCheck());
+    });
+  }
+
+  Future<void> _runStartupStudioPermissionsCheck() async {
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    if (!mounted) return;
+    final BuildContext? navCtx = ActLikeItApp.navigatorKey.currentContext;
+    if (navCtx == null || !navCtx.mounted) return;
+    await StudioPermissionsGateSheet.showIfNeeded(
+      navCtx,
+      isStartupTrigger: true,
+      contextHeadline: 'WELCOME TO ACT LIKE IT · STUDIO ACCESS',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -840,7 +869,7 @@ class ActLikeItApp extends StatelessWidget {
       title: 'Act Like It',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _ActLikeItScrollBehavior(),
-      navigatorKey: navigatorKey,
+      navigatorKey: ActLikeItApp.navigatorKey,
       navigatorObservers: <NavigatorObserver>[QaRouteObserver.instance],
       onGenerateRoute: (RouteSettings settings) {
         final uri = Uri.tryParse(settings.name ?? '');
@@ -879,9 +908,9 @@ class ActLikeItApp extends StatelessWidget {
           fit: StackFit.expand,
           children: <Widget>[
             GlobalChallengeBannerOverlay(
-              navigatorKey: navigatorKey,
+              navigatorKey: ActLikeItApp.navigatorKey,
               child: QaBugReporterOverlay(
-                navigatorKey: navigatorKey,
+                navigatorKey: ActLikeItApp.navigatorKey,
                 child: child ?? const SizedBox.shrink(),
               ),
             ),

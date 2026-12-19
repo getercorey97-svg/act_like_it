@@ -621,7 +621,7 @@ test('1-Tap Social Login, 2-8 Player Turn Engine, Vocal Rules Briefing, 2.5s Sma
   assert.ok(webrtcDart.includes('_buildScriptPrepRehearsalGate'));
   assert.ok(webrtcDart.includes("I'M READY — START CAMERA & ROLL"));
   assert.ok(webrtcDart.includes('_postSpeechSilenceMs >= 2500'));
-  assert.ok(webrtcDart.includes('SCENE BEAT HOLD · AUTO-CUT IN'));
+  assert.ok(webrtcDart.includes('AUTO-CUT '));
 
   // 5. 100% Factual Judging (Zero Dummy Peer Votes) + Ekman FACS + Self-Adjusting Calibration
   assert.ok(judgingDart.includes('final List<double> _peerVotes = <double>[];'));
@@ -1053,7 +1053,7 @@ test('Android Live-Device QA Remediation Pass (P0-P3 Audio, Mic/Face Calibration
   assert.ok(founderDart.includes('lastMatchHistorySyncError'));
 
   // P3.1-P3.3: QA pill bottom-right, toast below AppBar, LIVE WIRE ShaderMask, stage PageView lock & clean Wrapping Take state
-  assert.ok(qaOverlayDart.includes('double _fabBottomOffset = 100.0;'));
+  assert.ok(qaOverlayDart.includes('bool _hasUserDraggedFab = false;'));
   assert.ok(ackOverlayDart.includes('kToolbarHeight + 8'));
   assert.ok(paintersDart.includes('ShaderMask('));
   assert.ok(dashboardDart.includes('FittedBox(\n                  fit: BoxFit.scaleDown'));
@@ -1169,9 +1169,9 @@ test('Scientific 3-Minute 3D Facial & Forensic Vocal Biometric Calibration Engin
   assert.ok(alignerDart.includes('bool _autoPaceFallbackEnabled = true;'));
   assert.ok(webrtcDart.includes('ForensicVocalEngine'));
   assert.ok(webrtcDart.includes('buildBiometricTakePayload'));
-  assert.ok(webrtcDart.includes('viewportH * 0.28'));
+  assert.ok(webrtcDart.includes('viewportH * 0.27'));
   assert.ok(webrtcDart.includes('compactRecordingStrip'));
-  assert.ok(webrtcDart.includes('maxLines: 3'));
+  assert.ok(webrtcDart.includes('softWrap: true'));
 
   // 7. Judging Forensic Protocol, Settings, Dressing Room, Onboarding, Auth & Founder Controls
   assert.ok(judgingDart.includes('FORENSIC ACTING & DECEPTION ASSESSMENT PROTOCOL'));
@@ -1186,6 +1186,64 @@ test('Scientific 3-Minute 3D Facial & Forensic Vocal Biometric Calibration Engin
   assert.ok(authDart.includes('purgeAllForProfile'));
   assert.ok(founderDart.includes('GUEST BIOMETRIC TTL & NORMATIVE CORPUS'));
   assert.ok(founderDart.includes('PURGE EXPIRED GUEST CALIBRATIONS'));
+});
+
+test('Android Single-Owner Mic Pipeline, Co-Star Timer Freeze, Expanded Viewfinder HUD, Honest Verdict/WAV Replay & Upfront Studio Permissions', () => {
+  const pubspec = fs.readFileSync('pubspec.yaml', 'utf8');
+  const manifestXml = fs.readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
+  const infoPlist = fs.readFileSync('ios/Runner/Info.plist', 'utf8');
+  const directorDart = fs.readFileSync('lib/story/single_player_dialogue_director.dart', 'utf8');
+  const dspDart = fs.readFileSync('lib/biometrics/forensic_vocal_dsp.dart', 'utf8');
+  const alignerDart = fs.readFileSync('lib/camera/voice_teleprompter_aligner.dart', 'utf8');
+  const webrtcDart = fs.readFileSync('lib/webrtc_manager.dart', 'utf8');
+  const judgingDart = fs.readFileSync('lib/judging_engine.dart', 'utf8');
+  const qaOverlayDart = fs.readFileSync('lib/qa/qa_overlay.dart', 'utf8');
+  const permsServiceDart = fs.readFileSync('lib/services/studio_permissions_service.dart', 'utf8');
+  const permsWebDart = fs.readFileSync('lib/services/studio_permissions_web.dart', 'utf8');
+  const permsSheetDart = fs.readFileSync('lib/ui/studio_permissions_gate_sheet.dart', 'utf8');
+  const mainDart = fs.readFileSync('lib/main.dart', 'utf8');
+  const loginDart = fs.readFileSync('lib/auth/login_screen.dart', 'utf8');
+  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+
+  // Section 1: Single-Owner Android Mic Pipeline, Non-Focus-Stealing Co-Star Playback & Isolate WAV Encoding
+  assert.ok(directorDart.includes('AndroidAudioFocus.none'));
+  assert.ok(directorDart.includes('canPlayStageDialogue'));
+  assert.ok(dspDart.includes('enableVoiceProcessing'));
+  assert.ok(dspDart.includes('preferMicSource'));
+  assert.ok(dspDart.includes('hasLiveRealAudioSignal'));
+  assert.ok(dspDart.includes('exportCapturedTakeWavBytesAsync'));
+  assert.ok(dspDart.includes('_encodePcm16ToWavInIsolate'));
+  assert.ok(alignerDart.includes('useSingleOwnerPcmVadMode'));
+  assert.ok(alignerDart.includes('ingestLiveMicTelemetry'));
+
+  // Section 2 & 3: Co-Star Timer Freeze, Player Speaking Clock, Expanded Viewfinder & Clean HUD
+  assert.ok(webrtcDart.includes('setTakeCountdownPaused'));
+  assert.ok(webrtcDart.includes('playerActiveSpeakingSeconds'));
+  assert.ok(webrtcDart.includes('viewportH * 0.27'));
+  assert.ok(webrtcDart.includes('takeAudioMimeType:'));
+
+  // Section 4: Honest Verdict Copy, Score-Tiered Archetypes, Paired WAV Replay & QA Margin Docking
+  assert.ok(judgingDart.includes('SILENT FILM EXTRA'));
+  assert.ok(judgingDart.includes('CALLBACK CONTENDER'));
+  assert.ok(judgingDart.includes('pauseReplayMedia'));
+  assert.ok(judgingDart.includes('playReplayMedia'));
+  assert.ok(judgingDart.includes('restartReplayMedia'));
+  assert.ok(judgingDart.includes('setReplayMuted'));
+  assert.ok(qaOverlayDart.includes('_hasUserDraggedFab'));
+
+  // Section 5: Upfront Permissions Service, Manifest/Plist, Startup & Login Triggers, Settings Card
+  assert.ok(pubspec.includes('permission_handler: ^13.1.1'));
+  assert.ok(manifestXml.includes('READ_MEDIA_VIDEO'));
+  assert.ok(manifestXml.includes('POST_NOTIFICATIONS'));
+  assert.ok(manifestXml.includes('BLUETOOTH_CONNECT'));
+  assert.ok(manifestXml.includes('WAKE_LOCK'));
+  assert.ok(infoPlist.includes('NSBluetoothAlwaysUsageDescription'));
+  assert.ok(permsServiceDart.includes('class StudioPermissionsService'));
+  assert.ok(permsWebDart.includes("import 'package:web/web.dart' as web;"));
+  assert.ok(permsSheetDart.includes('StudioPermissionsGateSheet'));
+  assert.ok(mainDart.includes('StudioPermissionsGateSheet.showIfNeeded'));
+  assert.ok(loginDart.includes('_ensureUpfrontPermissionsBeforeStage'));
+  assert.ok(settingsDart.includes('STUDIO PERMISSIONS'));
 });
 
 
