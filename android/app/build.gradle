@@ -22,9 +22,90 @@ if (flutterVersionName == null) {
     flutterVersionName = '1.0.0'
 }
 
+// =========================================================================
+// Production Android Release Signing Resolution (Zero Secrets in Repo)
+// Priority 1: CI Environment Variables (ANDROID_KEYSTORE_PATH / PASSWORD / ALIAS / KEY_PASSWORD)
+// Priority 2: Git-ignored local android/key.properties (storeFile / storePassword / keyAlias / keyPassword)
+// =========================================================================
+def envKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')?.trim()
+def envKeystorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')?.trim()
+def envKeyAlias = System.getenv('ANDROID_KEY_ALIAS')?.trim()
+def envKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')?.trim()
+
+def hasAnyEnvSigning = [envKeystorePath, envKeystorePassword, envKeyAlias, envKeyPassword].any { it != null && !it.isEmpty() }
+
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+def hasLocalKeyProperties = keystorePropertiesFile.exists()
+if (hasLocalKeyProperties) {
+    keystorePropertiesFile.withInputStream { stream ->
+        keystoreProperties.load(stream)
+    }
+}
+
+def resolvedStoreFilePath = hasAnyEnvSigning
+    ? envKeystorePath
+    : keystoreProperties.getProperty('storeFile')?.trim()
+def resolvedStorePassword = hasAnyEnvSigning
+    ? envKeystorePassword
+    : keystoreProperties.getProperty('storePassword')?.trim()
+def resolvedKeyAlias = hasAnyEnvSigning
+    ? envKeyAlias
+    : keystoreProperties.getProperty('keyAlias')?.trim()
+def resolvedKeyPassword = hasAnyEnvSigning
+    ? envKeyPassword
+    : keystoreProperties.getProperty('keyPassword')?.trim()
+
+def signingFields = [resolvedStoreFilePath, resolvedStorePassword, resolvedKeyAlias, resolvedKeyPassword]
+def hasAnySigningConfig = signingFields.any { it != null && !it.isEmpty() }
+def hasCompleteSigningConfig = signingFields.every { it != null && !it.isEmpty() }
+
+if (hasAnySigningConfig && !hasCompleteSigningConfig) {
+    throw new GradleException(
+        'Incomplete Android release signing configuration detected. ' +
+        'Provide ALL four credentials via env vars (ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ' +
+        'ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) or ignored android/key.properties.'
+    )
+}
+
+File resolvedKeystoreFile = null
+if (hasCompleteSigningConfig) {
+    def candidate = new File(resolvedStoreFilePath)
+    resolvedKeystoreFile = candidate.isAbsolute() ? candidate : rootProject.file(resolvedStoreFilePath)
+    if (!resolvedKeystoreFile.exists() || !resolvedKeystoreFile.isFile()) {
+        throw new GradleException(
+            "Configured Android release keystore file was not found at: ${resolvedKeystoreFile.absolutePath}"
+        )
+    }
+}
+
+def allowDebugReleaseSigning = (System.getenv('ALLOW_DEBUG_RELEASE_SIGNING')?.trim()?.toLowerCase() == 'true')
+def useProductionReleaseSigning = (hasCompleteSigningConfig && resolvedKeystoreFile != null)
+
+if (!useProductionReleaseSigning) {
+    if (allowDebugReleaseSigning) {
+        logger.warn('====================================================================')
+        logger.warn('WARNING: ALLOW_DEBUG_RELEASE_SIGNING=true is active for preview CI.')
+        logger.warn('Building release APK with debug signing config (NOT Play-Store-ready).')
+        logger.warn('Configure GitHub Secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,')
+        logger.warn('ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD for production signing.')
+        logger.warn('====================================================================')
+    } else {
+        def requestedTasks = gradle.startParameter.taskNames.collect { it.toLowerCase() }
+        def isReleaseBuildRequested = requestedTasks.any { it.contains('release') || it.contains('bundle') }
+        if (isReleaseBuildRequested) {
+            throw new GradleException(
+                'Release signing keystore is not configured. Set ANDROID_KEYSTORE_PATH, ' +
+                'ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD (or ' +
+                'ALLOW_DEBUG_RELEASE_SIGNING=true explicitly for non-production preview dry-runs).'
+            )
+        }
+    }
+}
+
 android {
     namespace = "com.actlikeit.act_like_it"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -44,9 +125,22 @@ android {
         versionName = flutterVersionName
     }
 
+    signingConfigs {
+        if (useProductionReleaseSigning) {
+            release {
+                storeFile = resolvedKeystoreFile
+                storePassword = resolvedStorePassword
+                keyAlias = resolvedKeyAlias
+                keyPassword = resolvedKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.debug
+            signingConfig = useProductionReleaseSigning ? signingConfigs.release : signingConfigs.debug
             minifyEnabled = false
             shrinkResources = false
         }

@@ -248,6 +248,7 @@ jobs:
           GEMINI_API_KEY_BACKUP: ${{ secrets.GEMINI_API_KEY_BACKUP }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SESSION_SIGNING_SECRET: ${{ secrets.SESSION_SIGNING_SECRET }}
         run: |
           set -euo pipefail
           secret_args=()
@@ -260,7 +261,8 @@ jobs:
             GEMINI_API_KEY \
             GEMINI_API_KEY_BACKUP \
             GROQ_API_KEY \
-            OPENROUTER_API_KEY
+            OPENROUTER_API_KEY \
+            SESSION_SIGNING_SECRET
           do
             val="${!key:-}"
             if [ -n "$val" ]; then
@@ -290,7 +292,8 @@ jobs:
           deployed=()
           deploy_help="$(supabase functions deploy --help 2>&1 || true)"
 
-          deploy_base_flags=(--project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt)
+          # Per-function JWT verification policy is governed strictly by supabase/config.toml.
+          deploy_base_flags=(--project-ref "$SUPABASE_PROJECT_REF")
           if grep -q -- '--yes' <<< "$deploy_help"; then
             deploy_base_flags+=(--yes)
           fi

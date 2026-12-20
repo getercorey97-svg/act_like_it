@@ -58,15 +58,33 @@ class NeutralFaceCalibrationSheet extends StatefulWidget {
 
 class _NeutralFaceCalibrationSheetState
     extends State<NeutralFaceCalibrationSheet> with WidgetsBindingObserver {
-  static const int _kRequiredLockedMs = 5000;
+  static const int _kMinDynamicValidSamples = 12;
+  static const int _kDimRoomFallbackSamples = 8;
+  static const int _kMinHoldMs = 2000;
+  static const int _kDimRoomFallbackMs = 8000;
+  static const double _kMinAcceptableLuma = 0.16;
+  static const double _kMinAcceptableContrast = 0.045;
+  static const double _kMaxRestingAuStdDev = 0.055;
 
   final FacialTelemetryEngine _telemetryEngine = FacialTelemetryEngine();
   hw_cam.CameraController? _cameraController;
   hw_cam.CameraDescription? _frontCamera;
 
   Timer? _tickTimer;
-  int _accumulatedLockedMs = 0;
   int _scanElapsedMs = 0;
+  double _dynamicProgress = 0.0;
+  double _ambientLuma = 0.55;
+  double _ambientContrast = 0.18;
+  bool _lightingAcceptable = true;
+  bool _auVarianceStabilized = false;
+  bool _microBlinkOrPoseVerified = false;
+  bool _wasEyeClosedForBlink = false;
+  double _minSeenYaw = 999.0;
+  double _maxSeenYaw = -999.0;
+  double _latestAuVariance = 0.0;
+  bool _showFaceLockedFlash = false;
+  final List<FacialCueSample> _recentStableSamples = <FacialCueSample>[];
+  String _dynamicStageGuidance = 'CENTER FACE & HOLD RELAXED NEUTRAL';
 
   bool _isInitializingCamera = false;
   bool _isScanning = false;
@@ -200,6 +218,66 @@ class _NeutralFaceCalibrationSheetState
     }
   }
 
+  void _estimateFrameLighting(hw_cam.CameraImage image) {
+    try {
+      if (image.planes.isEmpty) return;
+      final bytes = image.planes.first.bytes;
+      if (bytes.isEmpty) return;
+      final int stride = math.max(64, bytes.length ~/ 256);
+      double sum = 0.0;
+      double sqSum = 0.0;
+      int count = 0;
+      for (int i = 0; i < bytes.length; i += stride) {
+        final double lum = bytes[i] / 255.0;
+        sum += lum;
+        sqSum += lum * lum;
+        count += 1;
+      }
+      if (count < 8) return;
+      final double mean = sum / count;
+      final double variance = math.max(0.0, (sqSum / count) - (mean * mean));
+      final double stdDev = math.sqrt(variance);
+      _ambientLuma = mean.clamp(0.0, 1.0).toDouble();
+      _ambientContrast = stdDev.clamp(0.0, 1.0).toDouble();
+      _lightingAcceptable =
+          _ambientLuma >= _kMinAcceptableLuma &&
+          _ambientContrast >= _kMinAcceptableContrast;
+    } catch (_) {}
+  }
+
+  double _computeRecentAuStdDev() {
+    if (_recentStableSamples.length < 4) return 0.12;
+    double meanOf(Iterable<double> values) {
+      int n = 0;
+      double s = 0.0;
+      for (final v in values) {
+        s += v;
+        n += 1;
+      }
+      return n == 0 ? 0.0 : s / n;
+    }
+
+    double stdDevOf(Iterable<double> values) {
+      final m = meanOf(values);
+      int n = 0;
+      double sq = 0.0;
+      for (final v in values) {
+        final d = v - m;
+        sq += d * d;
+        n += 1;
+      }
+      return n <= 1 ? 0.0 : math.sqrt(sq / n);
+    }
+
+    final double smileSd =
+        stdDevOf(_recentStableSamples.map((s) => s.smileProb));
+    final double browSd =
+        stdDevOf(_recentStableSamples.map((s) => s.browGapRatio));
+    final double mouthSd =
+        stdDevOf(_recentStableSamples.map((s) => s.mouthAperture));
+    return ((smileSd + browSd + mouthSd) / 3.0).clamp(0.0, 1.0).toDouble();
+  }
+
   Future<void> _beginFiveSecondScan() async {
     final controller = _cameraController;
     final camDesc = _frontCamera;
@@ -208,8 +286,20 @@ class _NeutralFaceCalibrationSheetState
     }
 
     _tickTimer?.cancel();
-    _accumulatedLockedMs = 0;
     _scanElapsedMs = 0;
+    _dynamicProgress = 0.0;
+    _ambientLuma = 0.55;
+    _ambientContrast = 0.18;
+    _lightingAcceptable = true;
+    _auVarianceStabilized = false;
+    _microBlinkOrPoseVerified = false;
+    _wasEyeClosedForBlink = false;
+    _minSeenYaw = 999.0;
+    _maxSeenYaw = -999.0;
+    _latestAuVariance = 0.0;
+    _showFaceLockedFlash = false;
+    _recentStableSamples.clear();
+    _dynamicStageGuidance = 'CENTER FACE & HOLD RELAXED NEUTRAL';
     _completedBaseline = null;
     _telemetryEngine.startCalibration();
 
@@ -228,6 +318,7 @@ class _NeutralFaceCalibrationSheetState
         }
         await controller.startImageStream((hw_cam.CameraImage image) {
           if (!_isScanning || _isComplete) return;
+          _estimateFrameLighting(image);
           unawaited(
             _telemetryEngine.analyzeCameraImage(
               image,
@@ -251,18 +342,81 @@ class _NeutralFaceCalibrationSheetState
       if (!mounted || !_isScanning || _isComplete) return;
       _scanElapsedMs += 100;
       final status = _telemetryEngine.calibrationStatusNotifier.value;
-      // P1.5: Strictly advance calibration progress ONLY while a verified
-      // neutral, properly framed face is actively locked by ML Kit / MediaPipe.
-      if (status.faceLocked && _telemetryEngine.calibrationSampleCount > 0) {
-        _accumulatedLockedMs =
-            (_accumulatedLockedMs + 100).clamp(0, _kRequiredLockedMs).toInt();
+      final latest = _telemetryEngine.latestFrameSampleNotifier.value;
+      final int validCount = _telemetryEngine.calibrationSampleCount;
+
+      if (latest != null && latest.faceDetected) {
+        // Track subtle natural micro-blink or micro head-settle liveness check
+        final double eyeAvg = (latest.leftEyeOpen + latest.rightEyeOpen) * 0.5;
+        if (eyeAvg < 0.38) {
+          _wasEyeClosedForBlink = true;
+        } else if (_wasEyeClosedForBlink && eyeAvg > 0.62) {
+          _microBlinkOrPoseVerified = true;
+        }
+        _minSeenYaw = math.min(_minSeenYaw, latest.headYaw);
+        _maxSeenYaw = math.max(_maxSeenYaw, latest.headYaw);
+        if ((_maxSeenYaw - _minSeenYaw) >= 1.2 &&
+            (_maxSeenYaw - _minSeenYaw) <= 18.0) {
+          _microBlinkOrPoseVerified = true;
+        }
+
+        if (status.faceLocked) {
+          _recentStableSamples.add(latest);
+          if (_recentStableSamples.length > 16) {
+            _recentStableSamples.removeAt(0);
+          }
+          _latestAuVariance = _computeRecentAuStdDev();
+          _auVarianceStabilized =
+              _recentStableSamples.length >= 6 &&
+              _latestAuVariance <= _kMaxRestingAuStdDev;
+        }
+      }
+
+      // Dynamic lock progress based on real biometric quality thresholds rather
+      // than a blind countdown timer.
+      final double sampleRatio =
+          (validCount / _kMinDynamicValidSamples).clamp(0.0, 1.0).toDouble();
+      final double stabilityBonus = _auVarianceStabilized ? 0.18 : 0.0;
+      final double lightBonus = _lightingAcceptable ? 0.12 : 0.04;
+      final double livenessBonus = _microBlinkOrPoseVerified ? 0.12 : 0.0;
+      _dynamicProgress = ((sampleRatio * 0.58) +
+              stabilityBonus +
+              lightBonus +
+              livenessBonus)
+          .clamp(0.0, 0.99)
+          .toDouble();
+
+      final bool dimFallbackReached = _scanElapsedMs >= _kDimRoomFallbackMs &&
+          validCount >= _kDimRoomFallbackSamples;
+      final bool dynamicCriteriaMet = _scanElapsedMs >= _kMinHoldMs &&
+          status.faceLocked &&
+          validCount >= _kMinDynamicValidSamples &&
+          _auVarianceStabilized &&
+          (_lightingAcceptable || dimFallbackReached) &&
+          (_microBlinkOrPoseVerified || _scanElapsedMs >= 4200);
+
+      if (!_lightingAcceptable && !dimFallbackReached) {
+        _dynamicStageGuidance =
+            'LOW LIGHT DETECTED · FACE LIGHT SOURCE (AUTO-LOCK AT 8s)';
+      } else if (!status.faceLocked) {
+        _dynamicStageGuidance = status.guidanceText;
+      } else if (validCount < _kMinDynamicValidSamples) {
+        _dynamicStageGuidance =
+            'STEADY NEUTRAL LOCK · $validCount/$_kMinDynamicValidSamples BIOMETRIC FRAMES';
+      } else if (!_auVarianceStabilized) {
+        _dynamicStageGuidance = 'STABILIZING RESTING FACIAL ACTION UNITS...';
+      } else if (!_microBlinkOrPoseVerified && _scanElapsedMs < 4200) {
+        _dynamicStageGuidance = 'BLINK NATURALLY ONCE TO VERIFY LIVE FACE LOCK';
+      } else {
+        _dynamicStageGuidance = 'BIOMETRIC FACE LOCK ACQUIRED!';
+      }
+
+      if (dynamicCriteriaMet || dimFallbackReached) {
+        _dynamicProgress = 1.0;
+        unawaited(_finalizeCalibration());
+        return;
       }
       setState(() {});
-
-      if (_accumulatedLockedMs >= _kRequiredLockedMs &&
-          _telemetryEngine.calibrationSampleCount >= 8) {
-        unawaited(_finalizeCalibration());
-      }
     });
   }
 
@@ -288,15 +442,20 @@ class _NeutralFaceCalibrationSheetState
 
     await NeutralFaceBaselineStore.saveForProfile(widget.profileKey, baseline);
 
-    HapticFeedback.mediumImpact();
-    try {
-      unawaited(
-        SoundstageAudioController.instance.playSfx(SoundstageSfx.clapperSnap),
-      );
-    } catch (_) {}
+    // Distinct Face Lock audio cue (~35% bundled chime + medium haptic) +
+    // brief vibrant green "FACE LOCKED" visual flash.
+    unawaited(SoundstageAudioController.instance.playCalibrationFaceLocked());
 
     if (!mounted) return;
     setState(() {
+      _showFaceLockedFlash = true;
+      _dynamicProgress = 1.0;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 520));
+
+    if (!mounted) return;
+    setState(() {
+      _showFaceLockedFlash = false;
       _completedBaseline = baseline;
       _isComplete = true;
     });
@@ -345,11 +504,10 @@ class _NeutralFaceCalibrationSheetState
 
   @override
   Widget build(BuildContext context) {
-    final double progress =
-        (_accumulatedLockedMs / _kRequiredLockedMs).clamp(0.0, 1.0).toDouble();
+    final double progress = _dynamicProgress.clamp(0.0, 1.0).toDouble();
     final double remainingSec =
-        ((_kRequiredLockedMs - _accumulatedLockedMs) / 1000.0)
-            .clamp(0.0, 5.0)
+        ((_kDimRoomFallbackMs - _scanElapsedMs) / 1000.0)
+            .clamp(0.0, 8.0)
             .toDouble();
 
     return SafeArea(
@@ -634,18 +792,51 @@ class _NeutralFaceCalibrationSheetState
                           ),
                   ),
                 ),
-                // Subtle center-alignment silhouette guide
+                // Subtle center-alignment silhouette guide + green FACE LOCKED flash
                 IgnorePointer(
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
                     width: 146,
                     height: 178,
                     decoration: BoxDecoration(
+                      color: _showFaceLockedFlash
+                          ? const Color(0x4410B981)
+                          : Colors.transparent,
                       borderRadius: BorderRadius.circular(90),
                       border: Border.all(
-                        color: const Color(0x55F5DEB3),
-                        width: 1.4,
+                        color: _showFaceLockedFlash
+                            ? const Color(0xFF10B981)
+                            : const Color(0x55F5DEB3),
+                        width: _showFaceLockedFlash ? 3.2 : 1.4,
                       ),
                     ),
+                    alignment: Alignment.center,
+                    child: _showFaceLockedFlash
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xE6052E16),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: const Color(0xFF10B981),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: const Text(
+                              'FACE LOCKED ✓',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.0,
+                                color: Color(0xFF34D399),
+                              ),
+                            ),
+                          )
+                        : null,
                   ),
                 ),
               ],
@@ -654,20 +845,22 @@ class _NeutralFaceCalibrationSheetState
         ),
         const SizedBox(height: 18),
 
-        // Live framing & neutral-expression guidance pill
+        // Live framing & dynamic biometric readiness guidance pill
         ValueListenableBuilder<CalibrationFrameStatus>(
           valueListenable: _telemetryEngine.calibrationStatusNotifier,
           builder: (context, status, _) {
             final bool isRelaxCue =
                 !status.faceLocked && status.guidanceText.contains('RELAX');
-            final pillColor = status.faceLocked
-                ? const Color(0xFFFFD700)
-                : (isRelaxCue
-                    ? const Color(0xFFF59E0B)
-                    : const Color(0xFF0CB6D4));
-            final displayLabel = status.faceLocked
-                ? 'HOLD A RELAXED, NEUTRAL EXPRESSION · ${remainingSec.toStringAsFixed(1)}s'
-                : status.guidanceText;
+            final pillColor = _showFaceLockedFlash
+                ? const Color(0xFF10B981)
+                : (status.faceLocked
+                    ? const Color(0xFFFFD700)
+                    : (isRelaxCue || !_lightingAcceptable
+                        ? const Color(0xFFF59E0B)
+                        : const Color(0xFF0CB6D4)));
+            final displayLabel = _showFaceLockedFlash
+                ? 'FACE LOCKED · BIOMETRIC BASELINE SAVED'
+                : _dynamicStageGuidance;
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
@@ -715,7 +908,7 @@ class _NeutralFaceCalibrationSheetState
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'PROGRESS: ${(progress * 100).round()}%',
+              'LOCK: ${(progress * 100).round()}% · AU σ ${_latestAuVariance.toStringAsFixed(3)}',
               style: const TextStyle(
                 fontFamily: 'monospace',
                 fontSize: 10.5,
@@ -724,12 +917,14 @@ class _NeutralFaceCalibrationSheetState
               ),
             ),
             Text(
-              'SAMPLES LOCKED: ${_telemetryEngine.calibrationSampleCount}',
-              style: const TextStyle(
+              'FRAMES: ${_telemetryEngine.calibrationSampleCount}/$_kMinDynamicValidSamples · ${_lightingAcceptable ? "LIGHT OK" : "DIM (${remainingSec.toStringAsFixed(0)}s)"}',
+              style: TextStyle(
                 fontFamily: 'monospace',
                 fontSize: 10.5,
                 fontWeight: FontWeight.w800,
-                color: Color(0xFF0CB6D4),
+                color: _lightingAcceptable
+                    ? const Color(0xFF0CB6D4)
+                    : const Color(0xFFF59E0B),
               ),
             ),
           ],

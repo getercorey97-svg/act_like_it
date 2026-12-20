@@ -8,15 +8,17 @@
 //   Tier 2: Groq Cloud (whisper-large-v3-turbo/v3 + qwen/qwen3.8-27b -> openai/gpt-oss-120b -> openai/gpt-oss-20b)
 //   Tier 3: OpenRouter :free (google/gemma-4-26b-a4b-it:free -> google/gemma-4-31b-it:free -> openrouter/free)
 
+import {
+  ALLOWED_WEB_ORIGIN,
+  buildStrictCorsHeaders,
+  enforceEdgeAuthAndRateLimit,
+  jsonEdgeResponse,
+} from '../_shared/auth_guard.ts';
+
 declare const Deno: {
   env: { get(key: string): string | undefined };
   serve(handler: (req: Request) => Response | Promise<Response>): void;
 };
-
-const ALLOWED_WEB_ORIGIN = 'https://act-like-it.vercel.app';
-const VERCEL_PREVIEW_ORIGIN_RE =
-  /^https:\/\/act-like-it(?:-[a-z0-9-]+)?\.vercel\.app$/i;
-const LOCALHOST_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
 
 const UPSTREAM_TIMEOUT_MS = 30000;
 const WHISPER_TIMEOUT_MS = 12000;
@@ -26,6 +28,12 @@ const MAX_SYSTEM_CHARS = 20000;
 const MAX_KEYFRAME_COUNT = 6;
 const MAX_KEYFRAME_BASE64_CHARS = 2_000_000;
 const MAX_AUDIO_BASE64_CHARS = 12_000_000;
+
+const AI_JUDGE_RATE_LIMIT = {
+  bucket: 'ai-judge-proxy',
+  maxRequests: 20,
+  windowMs: 10 * 60 * 1000,
+} as const;
 
 const GEMINI_MODELS = [
   'gemini-3.8-flash',
@@ -57,39 +65,24 @@ const OPENROUTER_TEXT_MODELS = [
   'google/gemma-4-31b-it:free',
 ] as const;
 
-function resolveAllowedOrigin(origin: string): string {
-  const trimmed = origin.trim();
-  if (
-    trimmed === ALLOWED_WEB_ORIGIN ||
-    VERCEL_PREVIEW_ORIGIN_RE.test(trimmed) ||
-    LOCALHOST_ORIGIN_RE.test(trimmed)
-  ) {
-    return trimmed;
-  }
-  return ALLOWED_WEB_ORIGIN;
-}
-
-function buildCorsHeaders(req: Request): Record<string, string> {
-  const allowOrigin = resolveAllowedOrigin(req.headers.get('origin') ?? '');
-
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Headers':
-      'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    Vary: 'Origin',
-  };
-}
+const RESEARCH_RUBRIC_SYSTEM_PREFIX =
+  'ACT LIKE IT™ VIRTUAL ACADEMY PANEL — EMPIRICAL FACS (EKMAN & FRIESEN / 52 ARKIT BLENDSHAPES) & ' +
+  'eGeMAPS/RAVDESS VOCAL PROSODY PROTOCOL. Evaluate strictly against calibrated neutral face & voice ' +
+  'baselines: Duchenne AU6+AU12 vs stiff AU12, anger AU4+AU5+AU7+AU23, grief AU1+AU4+AU15, surprise ' +
+  'AU1+AU2+AU5+AU26, fear AU4+AU20, disgust AU9+AU10, unilateral R14 contempt, micro-expression ' +
+  '<500ms onset/offset, blink kinetics (>25 BPM nervous vs <10 BPM commanding), proxemic lean-in, ' +
+  'F0 delta from actor baseline, dB dynamic range (14-22 dB contrast), intentional 0.4s-1.8s beats vs ' +
+  '>3.0s dead air, and 150ms-450ms AV-sync coupling. Enforce Evidence-First millisecond receipts ([00:XX.Xs]), ' +
+  'strict BARS anchors (90-100, 75-89, 60-74, 40-59, 0-39), anti-repetition across recent takes, ' +
+  'and return structured JSON with virtualPanel (3 distinct specialist judges), nuancedCritique, and ' +
+  'actionableTips (exact 2 tips: 1 Voice + 1 Face/Camera).';
 
 function jsonResponse(
   status: number,
   body: Record<string, unknown>,
   corsHeaders: Record<string, string>,
 ): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-  });
+  return jsonEdgeResponse(status, body, corsHeaders);
 }
 
 async function fetchWithTimeout(
@@ -524,7 +517,7 @@ async function tryOpenRouterTier(
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
-  const corsHeaders = buildCorsHeaders(req);
+  const corsHeaders = buildStrictCorsHeaders(req);
 
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 204, headers: corsHeaders });
@@ -549,6 +542,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       {
         ok: true,
         function: 'ai-judge-proxy',
+        authEnforced: true,
+        rateLimitPer10m: AI_JUDGE_RATE_LIMIT.maxRequests,
         thinkingFloor: 'MEDIUM',
         configuredProviders,
       },
@@ -562,6 +557,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       { error: 'Method not allowed. Use POST.' },
       corsHeaders,
     );
+  }
+
+  const guardResult = await enforceEdgeAuthAndRateLimit(
+    req,
+    corsHeaders,
+    AI_JUDGE_RATE_LIMIT,
+  );
+  if ('errorResponse' in guardResult) {
+    return guardResult.errorResponse;
   }
 
   try {
@@ -594,10 +598,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const systemInstruction =
+    const rawSystemInstruction =
       typeof rawBody.systemInstruction === 'string'
-        ? rawBody.systemInstruction.trim().slice(0, MAX_SYSTEM_CHARS)
+        ? rawBody.systemInstruction.trim()
         : '';
+    const systemInstruction = (
+      rawSystemInstruction.length > 0
+        ? `${RESEARCH_RUBRIC_SYSTEM_PREFIX}\n\n${rawSystemInstruction}`
+        : RESEARCH_RUBRIC_SYSTEM_PREFIX
+    ).slice(0, MAX_SYSTEM_CHARS);
 
     // Strictly enforce minimum MEDIUM thinking floor (never LOW or OFF)
     const thinkingLevel: 'MEDIUM' | 'HIGH' =

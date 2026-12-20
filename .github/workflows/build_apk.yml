@@ -3,11 +3,12 @@ name: Build Release APK
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*" ]
   workflow_dispatch:
 
 jobs:
   build_apk:
-    name: Build Release APK (Android SDK 36)
+    name: Build Release APK (Android SDK 37 Compile / Target 36)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -16,6 +17,19 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Keystore Leak Preflight Guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          LEAKED_FILES="$(git ls-files '*.jks' '*.keystore' 'android/key.properties' 'android/app/*.jks' 'android/app/*.keystore' || true)"
+          if [ -n "$LEAKED_FILES" ]; then
+            echo "::error::SECURITY BLOCK: Tracked keystore or signing properties file detected in repository:"
+            echo "$LEAKED_FILES"
+            echo "::error::Remove signing artifacts from git history immediately and store them exclusively in GitHub Actions Secrets."
+            exit 1
+          fi
+          echo "✅ Keystore Leak Preflight Guard passed (0 signing files tracked in git)."
 
       - name: Setup Java 17
         uses: actions/setup-java@v6
@@ -48,7 +62,7 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Verify & Install Android SDK 36 (Explicit & SIGPIPE-Safe)
+      - name: Verify & Install Android SDK 37 (Explicit, SIGPIPE-Safe & Symlinked)
         shell: bash
         run: |
           set -euo pipefail
@@ -58,17 +72,17 @@ jobs:
             echo "::error::Android sdkmanager not found at $SDKMANAGER"
             exit 1
           fi
-          set +o pipefail
-          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null
-          LICENSE_STATUS=${PIPESTATUS[1]}
-          set -o pipefail
-          if [ "$LICENSE_STATUS" -ne 0 ]; then
-            echo "::error::Failed to accept Android SDK licenses (exit $LICENSE_STATUS)"
-            exit "$LICENSE_STATUS"
+          (set +o pipefail; yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null)
+          if ! "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-37.0" "build-tools;37.0.0"; then
+            echo "⚠️ platforms;android-37.0 unavailable; falling back to platforms;android-37"
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-37" "build-tools;37.0.0"
           fi
-          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36" "build-tools;36.0.0"
-          test -d "$SDK_DIR/platforms/android-36" || { echo "::error::android-36 platform missing after install"; exit 1; }
-          test -d "$SDK_DIR/build-tools/36.0.0" || { echo "::error::build-tools 36.0.0 missing after install"; exit 1; }
+          if [ -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -e "$SDK_DIR/platforms/android-37" ]; then
+            ln -s "$SDK_DIR/platforms/android-37.0" "$SDK_DIR/platforms/android-37"
+          fi
+          test -e "$SDK_DIR/platforms/android-37" || { echo "::error::android-37 platform missing after install"; exit 1; }
+          test -d "$SDK_DIR/build-tools/37.0.0" || { echo "::error::build-tools 37.0.0 missing after install"; exit 1; }
+          echo "✅ Android SDK 37 (platforms/android-37 + build-tools 37.0.0) verified."
 
       - name: Fetch Dependencies
         run: flutter pub get
@@ -106,7 +120,7 @@ jobs:
 
       - name: Upload Static Analysis Report (APK)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: act-like-it-analyze-apk
           path: analyze_output.txt
@@ -132,7 +146,44 @@ jobs:
             echo "Public runtime config preflight passed (all required keys present)."
           fi
 
+      - name: Configure Release Signing Keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is configured, but one or more companion secrets (ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are missing."
+              exit 1
+            fi
+            KEYSTORE_FILE="${RUNNER_TEMP}/upload-keystore.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            if [ ! -s "$KEYSTORE_FILE" ]; then
+              echo "::error::Decoded Android release keystore file is empty."
+              exit 1
+            fi
+            echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+            echo "ALLOW_DEBUG_RELEASE_SIGNING=false" >> "$GITHUB_ENV"
+            echo "✅ Production Android release keystore decoded cleanly to \$RUNNER_TEMP with 0600 permissions."
+          else
+            if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+              echo "::error::Tagged release builds (${GITHUB_REF}) require ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD GitHub Secrets."
+              exit 1
+            fi
+            echo "::warning::Production Android keystore secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are not yet configured. Enabling ALLOW_DEBUG_RELEASE_SIGNING=true for non-tag preview build ONLY."
+            echo "ALLOW_DEBUG_RELEASE_SIGNING=true" >> "$GITHUB_ENV"
+          fi
+
       - name: Build Release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           flutter build apk --release \
             --obfuscate \
@@ -141,6 +192,23 @@ jobs:
             --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}" \
             --dart-define=LIVEKIT_URL="${{ secrets.LIVEKIT_URL }}" \
             --dart-define=USE_AI_EDGE_PROXY=true
+
+      - name: Shred & Cleanup Temporary Keystore
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          for TARGET in "${RUNNER_TEMP}/upload-keystore.jks" "android/key.properties"; do
+            if [ -f "$TARGET" ]; then
+              if command -v shred >/dev/null 2>&1; then
+                shred -fuz -n 3 "$TARGET" || rm -f "$TARGET"
+              else
+                dd if=/dev/urandom of="$TARGET" bs=4096 count=2 conv=notrunc status=none 2>/dev/null || true
+                rm -f "$TARGET"
+              fi
+              echo "🧹 Securely shredded temporary signing file: $TARGET"
+            fi
+          done
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7
@@ -215,7 +283,7 @@ jobs:
 
       - name: Upload Static Analysis Report (Web)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: act-like-it-analyze-web
           path: analyze_output.txt

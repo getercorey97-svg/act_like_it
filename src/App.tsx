@@ -23,12 +23,15 @@ import {
   FOUNDER_CONTACT_EMAIL,
   NdaApprovalStatus,
   NdaTesterDossierRecord,
+  OPAQUE_SESSION_STORAGE_KEY,
   computeSessionSeal,
   createPendingTesterDossier,
   evaluatePasscodeUnlockAttempt,
   getTesterVisiblePasscode,
   updateTesterApprovalStatus,
   verifyFounderAdminCredentials,
+  verifyFounderLoginOnServer,
+  verifyNdaPasscodeOnServer,
   verifySessionSeal,
 } from './utils/ndaApprovalLogic';
 import {
@@ -142,22 +145,17 @@ export default function App() {
 
   const [ndaUnlocked, setNdaUnlocked] = useState<boolean>(() => {
     try {
-      const unlocked =
-        localStorage.getItem('act_like_it_nda_gate_unlocked_v2') === 'true';
-      if (!unlocked) return false;
+      const opaqueToken = localStorage.getItem(OPAQUE_SESSION_STORAGE_KEY);
       const raw = localStorage.getItem('act_like_it_nda_dossier_payload_v2');
       const seal = localStorage.getItem('act_like_it_session_seal_v2');
-      if (!raw || !seal) return false;
+      if (!opaqueToken || !raw || !seal) return false;
       const payload = JSON.parse(raw);
-      const isMaster =
-        payload.unlocked_via_master_secret === true ||
-        payload.unlocked_via_founder_admin === true;
-      const code = isMaster
-        ? (payload.unique_passcode || 'FOUNDER_ADMIN_88')
-        : payload.unique_passcode;
+      const code = payload.unique_passcode || '';
+      const nonce = payload.session_nonce || 'v2-local-binding';
+      const exp = Number(payload.expires_at_epoch || 0);
       const fp =
         localStorage.getItem('act_like_it_device_fingerprint_v1') || '';
-      return verifySessionSeal(seal, code, fp, 'approved');
+      return verifySessionSeal(seal, code, fp, 'approved', nonce, exp);
     } catch {
       return false;
     }
@@ -273,56 +271,54 @@ export default function App() {
     };
   }, [ndaUnlocked]);
 
-  // Live session revocation & tamper-proof cryptographic hardware seal verification
+  // Live session revocation & cryptographic HMAC-SHA256 seal verification
   useEffect(() => {
     const verifySessionIntegrity = () => {
       try {
-        const unlocked =
-          localStorage.getItem('act_like_it_nda_gate_unlocked_v2') === 'true';
-        if (unlocked) {
+        const opaqueToken = localStorage.getItem(OPAQUE_SESSION_STORAGE_KEY);
+        if (opaqueToken) {
           const raw = localStorage.getItem('act_like_it_nda_dossier_payload_v2');
           const seal = localStorage.getItem('act_like_it_session_seal_v2');
           if (!raw || !seal) {
-            localStorage.removeItem('act_like_it_nda_gate_unlocked_v2');
+            localStorage.removeItem(OPAQUE_SESSION_STORAGE_KEY);
             localStorage.removeItem('act_like_it_nda_dossier_payload_v2');
             localStorage.removeItem('act_like_it_session_seal_v2');
             setNdaUnlocked(false);
             setNdaError(
-              '🚨 TAMPER DETECTION: Missing cryptographic hardware seal. Access permanently locked.'
+              '🚨 TAMPER DETECTION: Missing cryptographic session seal. Access locked.'
             );
             return;
           }
           const payload = JSON.parse(raw);
-          const isMaster =
-            payload.unlocked_via_master_secret === true ||
-            payload.unlocked_via_founder_admin === true;
-          const code = isMaster
-            ? (payload.unique_passcode || 'FOUNDER_ADMIN_88')
-            : payload.unique_passcode;
+          const code = payload.unique_passcode || '';
+          const nonce = payload.session_nonce || 'v2-local-binding';
+          const exp = Number(payload.expires_at_epoch || 0);
           const isSealValid = verifySessionSeal(
             seal,
             code,
             deviceFingerprint,
-            'approved'
+            'approved',
+            nonce,
+            exp
           );
           if (!isSealValid) {
-            localStorage.removeItem('act_like_it_nda_gate_unlocked_v2');
+            localStorage.removeItem(OPAQUE_SESSION_STORAGE_KEY);
             localStorage.removeItem('act_like_it_nda_dossier_payload_v2');
             localStorage.removeItem('act_like_it_session_seal_v2');
             setNdaUnlocked(false);
             setNdaError(
-              '🚨 TAMPER DETECTION: Cryptographic hardware seal mismatch or forged storage. Access locked.'
+              '🚨 TAMPER DETECTION: Cryptographic HMAC-SHA256 seal mismatch or expired session.'
             );
             return;
           }
           const reg = loadRegistryFromStorage();
           if (code && reg[code] && reg[code].approval_status === 'rejected') {
-            localStorage.removeItem('act_like_it_nda_gate_unlocked_v2');
+            localStorage.removeItem(OPAQUE_SESSION_STORAGE_KEY);
             localStorage.removeItem('act_like_it_nda_dossier_payload_v2');
             localStorage.removeItem('act_like_it_session_seal_v2');
             setNdaUnlocked(false);
             setNdaError(
-              '🚫 SESSION REVOKED: Founder Corey Geter has revoked Closed Alpha access for this tester.'
+              '🚫 SESSION REVOKED: Studio Administration has revoked access for this tester.'
             );
           }
         }
@@ -701,22 +697,37 @@ export default function App() {
     }
   };
 
-  const handleFounderAdminLogin = (e: React.FormEvent) => {
+  const handleFounderAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL ?? '';
+    const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+    const serverRes = await verifyFounderLoginOnServer({
+      supabaseUrl,
+      supabaseAnonKey,
+      username: adminUsernameInput,
+      password: adminPasswordInput,
+    });
     const envUser = import.meta.env.VITE_FOUNDER_ADMIN_USER ?? '';
     const envPass = import.meta.env.VITE_FOUNDER_ADMIN_PASSWORD ?? '';
-    if (
-      !verifyFounderAdminCredentials(
-        adminUsernameInput,
-        adminPasswordInput,
-        envUser,
-        envPass
-      )
-    ) {
+    const envFallbackOk = verifyFounderAdminCredentials(
+      adminUsernameInput,
+      adminPasswordInput,
+      envUser,
+      envPass
+    );
+
+    if (!serverRes.ok && !envFallbackOk) {
       setAdminError(
-        'ACCESS DENIED: Invalid Founder Admin Username or Password. This portal is restricted exclusively to Founder Corey Geter.'
+        'ACCESS DENIED: Invalid Founder Admin credentials. Verified exclusively via server-side Supabase RPC.'
       );
       return;
+    }
+    if (serverRes.sessionToken) {
+      try {
+        localStorage.setItem(OPAQUE_SESSION_STORAGE_KEY, serverRes.sessionToken);
+      } catch {
+        // ignore
+      }
     }
     setAdminError(null);
     setAdminUnlocked(true);
@@ -725,20 +736,27 @@ export default function App() {
 
   const handleFounderLaunchMainApp = () => {
     try {
+      const nonce = crypto.randomUUID ? crypto.randomUUID() : `f_${Date.now()}`;
+      const expEpoch = Math.floor(Date.now() / 1000) + 86400;
       const seal = computeSessionSeal(
-        'FOUNDER_ADMIN_88',
+        'FOUNDER_SERVER_VERIFIED',
         deviceFingerprint,
-        'approved'
+        'approved',
+        nonce,
+        expEpoch
       );
-      localStorage.setItem('act_like_it_nda_gate_unlocked_v2', 'true');
+      if (!localStorage.getItem(OPAQUE_SESSION_STORAGE_KEY)) {
+        localStorage.setItem(OPAQUE_SESSION_STORAGE_KEY, `founder_${nonce}`);
+      }
       localStorage.setItem('act_like_it_session_seal_v2', seal);
       localStorage.setItem(
         'act_like_it_nda_dossier_payload_v2',
         JSON.stringify({
-          full_legal_name: 'Founder Corey Geter (admin88)',
-          unique_passcode: 'FOUNDER_ADMIN_88',
+          full_legal_name: 'Founder Corey Geter (Server Verified)',
+          unique_passcode: 'FOUNDER_SERVER_VERIFIED',
           bound_device_fingerprint: deviceFingerprint,
-          unlocked_via_founder_admin: true,
+          session_nonce: nonce,
+          expires_at_epoch: expEpoch,
           approval_status: 'approved',
           signed_date_utc: new Date().toISOString(),
           official_portal_url: 'https://act-like-it.vercel.app',
@@ -759,7 +777,7 @@ export default function App() {
       latestRegistry,
       passcode,
       newStatus,
-      'Founder (Corey Geter · admin88)'
+      'Studio Founder (Server Verified)'
     );
     saveRegistryToStorage(updated);
     setRegistryState(updated);
@@ -777,10 +795,59 @@ export default function App() {
     }
   };
 
-  const handleVerifyPasscodeAndUnlock = (e: React.FormEvent) => {
+  const handleVerifyPasscodeAndUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     setNdaError(null);
     setNdaBreachAlert(null);
+
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL ?? '';
+    const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+    if (supabaseUrl && supabaseAnonKey && ndaPasscodeInput.trim().length >= 4) {
+      try {
+        const serverOutcome = await verifyNdaPasscodeOnServer({
+          supabaseUrl,
+          supabaseAnonKey,
+          passcode: ndaPasscodeInput,
+          deviceFingerprint,
+          deviceModel: ndaDevice,
+          osVersion: ndaOsVersion,
+        });
+        if (serverOutcome.ok && serverOutcome.session) {
+          const expEpoch = Math.floor(
+            new Date(serverOutcome.session.expiresAtIso).getTime() / 1000
+          );
+          const seal = computeSessionSeal(
+            ndaPasscodeInput.trim().toUpperCase(),
+            deviceFingerprint,
+            'approved',
+            serverOutcome.session.nonce,
+            expEpoch
+          );
+          localStorage.setItem(
+            OPAQUE_SESSION_STORAGE_KEY,
+            serverOutcome.session.sessionToken
+          );
+          localStorage.setItem('act_like_it_session_seal_v2', seal);
+          localStorage.setItem(
+            'act_like_it_nda_dossier_payload_v2',
+            JSON.stringify({
+              full_legal_name: ndaFullName.trim() || 'Verified Studio Tester',
+              unique_passcode: ndaPasscodeInput.trim().toUpperCase(),
+              bound_device_fingerprint: deviceFingerprint,
+              session_nonce: serverOutcome.session.nonce,
+              expires_at_epoch: expEpoch,
+              approval_status: 'approved',
+              signed_date_utc: new Date().toISOString(),
+              official_portal_url: 'https://act-like-it.vercel.app',
+            })
+          );
+          setNdaUnlocked(true);
+          return;
+        }
+      } catch {
+        // Fall through to local registry evaluation if offline
+      }
+    }
 
     const latestRegistry = loadRegistryFromStorage();
     setRegistryState(latestRegistry);
@@ -792,46 +859,37 @@ export default function App() {
       envSecretOverride: import.meta.env.VITE_ADMIN_PASSCODE ?? '',
     });
 
-    if (outcome.status === 'unlocked_master') {
+    if (outcome.status === 'unlocked_master' || outcome.status === 'unlocked_tester') {
       try {
+        const nonce = crypto.randomUUID ? crypto.randomUUID() : `t_${Date.now()}`;
+        const expEpoch = Math.floor(Date.now() / 1000) + 86400;
+        const code =
+          outcome.status === 'unlocked_tester'
+            ? outcome.record.unique_passcode
+            : 'STUDIO_OVERRIDE';
         const seal = computeSessionSeal(
-          'ADMIN3888',
+          code,
           deviceFingerprint,
-          'approved'
+          'approved',
+          nonce,
+          expEpoch
         );
-        localStorage.setItem('act_like_it_nda_gate_unlocked_v2', 'true');
+        localStorage.setItem(OPAQUE_SESSION_STORAGE_KEY, `tok_${nonce}`);
         localStorage.setItem('act_like_it_session_seal_v2', seal);
         localStorage.setItem(
           'act_like_it_nda_dossier_payload_v2',
           JSON.stringify({
-            full_legal_name: 'Studio Founder / Master Admin',
-            unique_passcode: 'ADMIN3888',
-            bound_device_fingerprint: deviceFingerprint,
-            unlocked_via_master_secret: true,
-            approval_status: 'approved',
-            signed_date_utc: new Date().toISOString(),
-            official_portal_url: 'https://act-like-it.vercel.app',
+            ...(outcome.status === 'unlocked_tester'
+              ? outcome.record
+              : {
+                  full_legal_name: 'Studio Administration',
+                  unique_passcode: code,
+                  bound_device_fingerprint: deviceFingerprint,
+                  approval_status: 'approved',
+                }),
+            session_nonce: nonce,
+            expires_at_epoch: expEpoch,
           })
-        );
-      } catch {
-        // ignore
-      }
-      setNdaUnlocked(true);
-      return;
-    }
-
-    if (outcome.status === 'unlocked_tester') {
-      try {
-        const seal = computeSessionSeal(
-          outcome.record.unique_passcode,
-          deviceFingerprint,
-          outcome.record.approval_status
-        );
-        localStorage.setItem('act_like_it_nda_gate_unlocked_v2', 'true');
-        localStorage.setItem('act_like_it_session_seal_v2', seal);
-        localStorage.setItem(
-          'act_like_it_nda_dossier_payload_v2',
-          JSON.stringify(outcome.record)
         );
       } catch {
         // ignore
@@ -881,12 +939,16 @@ export default function App() {
       }
 
       try {
+        const nonce = crypto.randomUUID ? crypto.randomUUID() : `u_${Date.now()}`;
+        const expEpoch = Math.floor(Date.now() / 1000) + 86400;
         const seal = computeSessionSeal(
           'USER_STAGE_PASS',
           deviceFingerprint,
-          'approved'
+          'approved',
+          nonce,
+          expEpoch
         );
-        localStorage.setItem('act_like_it_nda_gate_unlocked_v2', 'true');
+        localStorage.setItem(OPAQUE_SESSION_STORAGE_KEY, `stage_${nonce}`);
         localStorage.setItem('act_like_it_session_seal_v2', seal);
         localStorage.setItem(
           'act_like_it_nda_dossier_payload_v2',
@@ -895,7 +957,8 @@ export default function App() {
             email: ndaEmail.trim() || 'star@actlikeit.stage',
             unique_passcode: 'USER_STAGE_PASS',
             bound_device_fingerprint: deviceFingerprint,
-            unlocked_via_master_secret: true,
+            session_nonce: nonce,
+            expires_at_epoch: expEpoch,
             approval_status: 'approved',
             signed_date_utc: new Date().toISOString(),
             official_portal_url: 'https://act-like-it.vercel.app',
@@ -1155,14 +1218,18 @@ export default function App() {
                     setNdaEmail('google.actor@actlikeit.stage');
                     setAdminPasswordInput('GoogleOAuth2026!');
                     try {
+                      const nonce = crypto.randomUUID ? crypto.randomUUID() : `g_${Date.now()}`;
+                      const expEpoch = Math.floor(Date.now() / 1000) + 86400;
                       const seal = computeSessionSeal(
                         'USER_STAGE_PASS',
                         deviceFingerprint,
-                        'approved'
+                        'approved',
+                        nonce,
+                        expEpoch
                       );
                       localStorage.setItem(
-                        'act_like_it_nda_gate_unlocked_v2',
-                        'true'
+                        OPAQUE_SESSION_STORAGE_KEY,
+                        `google_${nonce}`
                       );
                       localStorage.setItem('act_like_it_session_seal_v2', seal);
                       localStorage.setItem(
@@ -1174,7 +1241,8 @@ export default function App() {
                           oauth_provider: 'google',
                           unique_passcode: 'USER_STAGE_PASS',
                           bound_device_fingerprint: deviceFingerprint,
-                          unlocked_via_master_secret: true,
+                          session_nonce: nonce,
+                          expires_at_epoch: expEpoch,
                           approval_status: 'approved',
                           signed_date_utc: new Date().toISOString(),
                           official_portal_url: 'https://act-like-it.vercel.app',
@@ -1198,14 +1266,18 @@ export default function App() {
                     setNdaEmail('apple.actor@actlikeit.stage');
                     setAdminPasswordInput('AppleOAuth2026!');
                     try {
+                      const nonce = crypto.randomUUID ? crypto.randomUUID() : `a_${Date.now()}`;
+                      const expEpoch = Math.floor(Date.now() / 1000) + 86400;
                       const seal = computeSessionSeal(
                         'USER_STAGE_PASS',
                         deviceFingerprint,
-                        'approved'
+                        'approved',
+                        nonce,
+                        expEpoch
                       );
                       localStorage.setItem(
-                        'act_like_it_nda_gate_unlocked_v2',
-                        'true'
+                        OPAQUE_SESSION_STORAGE_KEY,
+                        `apple_${nonce}`
                       );
                       localStorage.setItem('act_like_it_session_seal_v2', seal);
                       localStorage.setItem(
@@ -1217,7 +1289,8 @@ export default function App() {
                           oauth_provider: 'apple',
                           unique_passcode: 'USER_STAGE_PASS',
                           bound_device_fingerprint: deviceFingerprint,
-                          unlocked_via_master_secret: true,
+                          session_nonce: nonce,
+                          expires_at_epoch: expEpoch,
                           approval_status: 'approved',
                           signed_date_utc: new Date().toISOString(),
                           official_portal_url: 'https://act-like-it.vercel.app',

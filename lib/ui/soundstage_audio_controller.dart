@@ -119,6 +119,7 @@ class SoundstageAudioController extends ChangeNotifier
   bool _isCrossfading = false;
   bool _isBackgrounded = false;
   bool _isDialogueDucked = false;
+  bool _isLiveActingTakeActive = false;
   int _transitionToken = 0;
 
   Timer? _paparazziTimer;
@@ -151,7 +152,17 @@ class SoundstageAudioController extends ChangeNotifier
   SoundstageZone get activeZone => _activeZone;
   bool get isMusicPlaying => _musicPlaying;
   bool get isSilentZoneActive => isSilentZone(_activeZone);
+  bool get isLiveActingTakeActive => _isLiveActingTakeActive;
   int get paparazziBurstCount => _paparazziBurstCount;
+
+  /// Marks whether a live acting take is actively recording so calibration lock
+  /// cues can never fire or bleed into a live performance microphone capture.
+  void setLiveActingTakeActive(bool active) {
+    _isLiveActingTakeActive = active;
+    if (active) {
+      unawaited(stopAllMusicAndSfx(markSilentLiveStage: true));
+    }
+  }
 
   static bool isSilentZone(SoundstageZone zone) {
     return zone == SoundstageZone.greenRoomLobby ||
@@ -649,6 +660,52 @@ class SoundstageAudioController extends ChangeNotifier
       volumeMultiplier: 0.52,
       bypassSfxToggle: true,
     );
+  }
+
+  /// Distinct Calibration Audio Cue #1 — Face Capture Lock:
+  /// Plays a crisp, low-latency bundled studio focus chime (`camclick.mp3` at
+  /// ~35% subtle volume) plus a medium haptic tick the instant dynamic facial
+  /// calibration locks. Strictly blocked during live acting takes.
+  Future<void> playCalibrationFaceLocked() async {
+    await initialize();
+    notifyUserGestureUnlocked();
+    if (_isLiveActingTakeActive || _isBackgrounded) return;
+    HapticFeedback.mediumImpact();
+    if (!_masterEnabled || !_sfxEnabled) return;
+    final double vol =
+        (_masterVolume * _sfxVolume * 0.35).clamp(0.0, 0.45).toDouble();
+    if (vol <= 0.005) return;
+    try {
+      await _sfxPlayer.stop();
+      await _sfxPlayer.setReleaseMode(ReleaseMode.stop);
+      await _sfxPlayer.setVolume(vol);
+      await _sfxPlayer.play(AssetSource(_kCamClickAsset));
+    } catch (e) {
+      debugPrint('Calibration Face Lock cue fallback: $e');
+    }
+  }
+
+  /// Distinct Calibration Audio Cue #2 — Voice Capture Lock:
+  /// Plays an audibly distinct warm studio chord (`premiere_stinger.mp3` at
+  /// ~38% subtle volume) plus a heavy haptic pulse the instant dynamic voice
+  /// calibration locks. Strictly blocked during live acting takes.
+  Future<void> playCalibrationVoiceLocked() async {
+    await initialize();
+    notifyUserGestureUnlocked();
+    if (_isLiveActingTakeActive || _isBackgrounded) return;
+    HapticFeedback.heavyImpact();
+    if (!_masterEnabled || !_sfxEnabled) return;
+    final double vol =
+        (_masterVolume * _sfxVolume * 0.38).clamp(0.0, 0.48).toDouble();
+    if (vol <= 0.005) return;
+    try {
+      await _stingerPlayer.stop();
+      await _stingerPlayer.setReleaseMode(ReleaseMode.stop);
+      await _stingerPlayer.setVolume(vol);
+      await _stingerPlayer.play(AssetSource(_kPremiereStingerAsset));
+    } catch (e) {
+      debugPrint('Calibration Voice Lock cue fallback: $e');
+    }
   }
 
   /// Plays single DSLR shutter pop for camera/flash transitions.

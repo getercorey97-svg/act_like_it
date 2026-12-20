@@ -2,54 +2,28 @@
 // Deployed automatically by `.github/workflows/deploy_supabase.yml`
 // Required Supabase Edge Function Secrets (100% server-side):
 //   LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
+// Protected by shared `auth_guard.ts` (strict CORS + verified Supabase JWT or
+// server-issued HMAC-SHA256 `X-ActLikeIt-Session` + 15 req/10m rate limit).
+
+import {
+  buildStrictCorsHeaders,
+  enforceEdgeAuthAndRateLimit,
+  jsonEdgeResponse,
+} from '../_shared/auth_guard.ts';
 
 declare const Deno: {
   env: { get(key: string): string | undefined };
   serve(handler: (req: Request) => Response | Promise<Response>): void;
 };
 
-const ALLOWED_WEB_ORIGIN = 'https://act-like-it.vercel.app';
-const VERCEL_PREVIEW_ORIGIN_RE =
-  /^https:\/\/act-like-it(?:-[a-z0-9-]+)?\.vercel\.app$/i;
-const LOCALHOST_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
-
 const MAX_FIELD_LEN = 128;
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
 
-function resolveAllowedOrigin(origin: string): string {
-  const trimmed = origin.trim();
-  if (
-    trimmed === ALLOWED_WEB_ORIGIN ||
-    VERCEL_PREVIEW_ORIGIN_RE.test(trimmed) ||
-    LOCALHOST_ORIGIN_RE.test(trimmed)
-  ) {
-    return trimmed;
-  }
-  return ALLOWED_WEB_ORIGIN;
-}
-
-function buildCorsHeaders(req: Request): Record<string, string> {
-  const allowOrigin = resolveAllowedOrigin(req.headers.get('origin') ?? '');
-
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Headers':
-      'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    Vary: 'Origin',
-  };
-}
-
-function jsonResponse(
-  status: number,
-  body: Record<string, unknown>,
-  corsHeaders: Record<string, string>,
-): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-  });
-}
+const LIVEKIT_RATE_LIMIT = {
+  bucket: 'livekit-token',
+  maxRequests: 15,
+  windowMs: 10 * 60 * 1000,
+} as const;
 
 function sanitizeField(raw: unknown): string {
   if (typeof raw !== 'string') return '';
@@ -100,7 +74,7 @@ async function signLiveKitJwt(
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
-  const corsHeaders = buildCorsHeaders(req);
+  const corsHeaders = buildStrictCorsHeaders(req);
 
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 204, headers: corsHeaders });
@@ -111,11 +85,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const apiSecret = (Deno.env.get('LIVEKIT_API_SECRET') ?? '').trim();
 
   if (req.method === 'GET') {
-    return jsonResponse(
+    return jsonEdgeResponse(
       200,
       {
         ok: true,
         function: 'livekit-token',
+        authEnforced: true,
+        rateLimitPer10m: LIVEKIT_RATE_LIMIT.maxRequests,
         livekitConfigured: Boolean(apiKey && apiSecret),
         hasLivekitUrl: Boolean(livekitUrl),
       },
@@ -124,16 +100,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse(
+    return jsonEdgeResponse(
       405,
       { error: 'Method not allowed. Use POST.' },
       corsHeaders,
     );
   }
 
+  const guardResult = await enforceEdgeAuthAndRateLimit(
+    req,
+    corsHeaders,
+    LIVEKIT_RATE_LIMIT,
+  );
+  if ('errorResponse' in guardResult) {
+    return guardResult.errorResponse;
+  }
+
   try {
     if (!apiKey || !apiSecret) {
-      return jsonResponse(
+      return jsonEdgeResponse(
         500,
         {
           error:
@@ -157,7 +142,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     try {
       const parsed = await req.json();
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        return jsonResponse(
+        return jsonEdgeResponse(
           400,
           { error: 'Request body must be a JSON object.' },
           corsHeaders,
@@ -165,7 +150,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       body = parsed as typeof body;
     } catch {
-      return jsonResponse(
+      return jsonEdgeResponse(
         400,
         { error: 'Malformed JSON request body.' },
         corsHeaders,
@@ -189,7 +174,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       CONTROL_CHARS_RE.test(identity) ||
       CONTROL_CHARS_RE.test(displayName)
     ) {
-      return jsonResponse(
+      return jsonEdgeResponse(
         400,
         {
           error:
@@ -209,6 +194,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       name: displayName,
       nbf: nowSec - 10,
       exp: nowSec + 7200,
+      metadata: JSON.stringify({
+        authMode: guardResult.caller.authMode,
+        callerId: guardResult.caller.callerId,
+      }),
       video: {
         room: roomName,
         roomJoin: true,
@@ -220,7 +209,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const token = await signLiveKitJwt(apiKey, apiSecret, claims);
 
-    return jsonResponse(
+    return jsonEdgeResponse(
       200,
       {
         token,
@@ -232,7 +221,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       corsHeaders,
     );
   } catch (err) {
-    return jsonResponse(
+    return jsonEdgeResponse(
       500,
       {
         error: err instanceof Error ? err.message : 'Failed to mint token.',

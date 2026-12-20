@@ -17,10 +17,12 @@ import 'main.dart';
 import 'lobby.dart';
 import 'webrtc_manager.dart';
 import 'offline_manager.dart';
+import 'judging/acting_prompt_library.dart';
 import 'judging/feedback_engine.dart';
 import 'monetization/paywall_placeholder_service.dart';
 import 'qa/qa_overlay.dart';
 import 'social/cutting_room_feed.dart';
+import 'ui/disappearing_ai_tip_box.dart';
 import 'ui/game_app_bar.dart';
 import 'ui/game_settings_modal.dart';
 import 'ui/intro_cinematic.dart';
@@ -187,6 +189,8 @@ class AiTelemetricsReport {
   final List<VirtualAcademyJudgeVerdict> virtualPanel;
   final List<String> receiptStamps;
   final String improvementTip;
+  final List<String> actionableTips;
+  final String nuancedCritique;
   final Map<String, double> undercoverPillars;
   final bool baselineCalibrated;
   final String aiProviderUsed;
@@ -214,6 +218,8 @@ class AiTelemetricsReport {
     this.receiptStamps = const <String>[],
     this.improvementTip =
         'Hold eye contact 1.5 seconds longer after your climax line and let the vocal drop land.',
+    this.actionableTips = const <String>[],
+    String? nuancedCritique,
     this.undercoverPillars = const <String, double>{},
     this.baselineCalibrated = false,
     this.aiProviderUsed = 'GEMINI',
@@ -221,6 +227,7 @@ class AiTelemetricsReport {
     this.aiThinkingLevel = 'MEDIUM',
     this.voiceTeleprompterReport,
   })  : compositeAiScore = compositeAiScore ?? overallAiScore,
+        nuancedCritique = nuancedCritique ?? directorCritique,
         facialKinesiologyScore =
             facialKinesiologyScore ?? facialExpressionScore,
         ocularFidelityScore = ocularFidelityScore ?? facialExpressionScore,
@@ -451,6 +458,23 @@ class AiTelemetricsReport {
     final resolvedTip =
         (json['improvementTip'] ?? json['improvement_tip'])?.toString().trim();
 
+    final parsedActionableTips = <String>[];
+    final rawActionable = json['actionableTips'] ?? json['actionable_tips'];
+    if (rawActionable is List) {
+      for (final item in rawActionable.take(2)) {
+        final t = item?.toString().trim() ?? '';
+        if (t.isNotEmpty) parsedActionableTips.add(t);
+      }
+    }
+    if (parsedActionableTips.isEmpty &&
+        resolvedTip != null &&
+        resolvedTip.isNotEmpty) {
+      parsedActionableTips.add(resolvedTip);
+    }
+
+    final resolvedNuanced =
+        (json['nuancedCritique'] ?? json['nuanced_critique'])?.toString().trim();
+
     final parsedUndercover = <String, double>{};
     final rawUndercover =
         json['undercoverPillars'] ?? json['undercover_pillars'];
@@ -476,13 +500,20 @@ class AiTelemetricsReport {
       millisecondProofTimestamps: parsedTimestamps.take(3).toList(),
       scoringTier: (json['scoring_tier'] ?? inferredTier).toString(),
       directorCritique: resolvedNote,
+      nuancedCritique:
+          (resolvedNuanced != null && resolvedNuanced.isNotEmpty)
+              ? resolvedNuanced
+              : resolvedNote,
       facialMicroExpressions: parsedFacialEvents,
       vocalProsodyShifts: parsedVocalEvents,
       virtualPanel: parsedPanel,
       receiptStamps: parsedReceipts,
       improvementTip: (resolvedTip != null && resolvedTip.isNotEmpty)
           ? resolvedTip
-          : 'Pause half a beat before your turning line and lock eyes into the lens for maximum dramatic punch.',
+          : (parsedActionableTips.isNotEmpty
+              ? parsedActionableTips.first
+              : 'Pause half a beat before your turning line and lock eyes into the lens for maximum dramatic punch.'),
+      actionableTips: parsedActionableTips,
       undercoverPillars: parsedUndercover,
       baselineCalibrated: json['baselineCalibrated'] == true,
       aiProviderUsed: (json['aiProviderUsed'] ?? 'GEMINI').toString(),
@@ -714,11 +745,15 @@ class AiTelemetricsReport {
       millisecondProofTimestamps: normalizedStamps.take(3).toList(),
       scoringTier: groundedTier,
       directorCritique: finalNote,
+      nuancedCritique: nuancedCritique.isNotEmpty ? nuancedCritique : finalNote,
       facialMicroExpressions: groundedFacialEvents,
       vocalProsodyShifts: groundedVocalEvents,
       virtualPanel: groundedPanel,
       receiptStamps: receiptStamps.take(3).toList(),
       improvementTip: improvementTip,
+      actionableTips: actionableTips.isNotEmpty
+          ? actionableTips
+          : <String>[improvementTip],
       undercoverPillars: undercoverPillars,
       baselineCalibrated: hasCalibratedBaseline,
       aiProviderUsed: aiProviderUsedOverride ?? aiProviderUsed,
@@ -1385,53 +1420,24 @@ MODE-AWARE RUBRIC — STANDARD VIDEO + AUDIO SOUNDSTAGE TAKE:
 $stoneFacedAddendum''';
       }
 
-      const systemPersonaPrompt = '''
-You are an unforgiving, ruthless A-List Hollywood Casting Director and AI Telemetrics Auditor leading a 3-Judge Virtual Academy Panel for "Act Like It".
-You power the 100% standalone AI Director verdict. Do NOT act like a polite or lenient chatbot.
-Cross-reference visual JPEG keyframes, compressed take audio (when attached), baseline-normalized on-device ML Kit facial telemetry JSON, and on-device Audio Prosody JSON with clinical, studio-grade scrutiny.
+      final resolvedGenre = ActingPromptLibrary.resolveGenre(
+        sceneId: scene.id,
+        sceneTitle: scene.title,
+        emotionalTarget: scene.emotionalTarget,
+        directorCue: scene.directorCue,
+        isLifeIsImprov: _isLifeIsImprovTake,
+        isStoneFacedMode: stoneFacedNoLaughEnabled,
+        isDuetMode: scene.duetLeadB.trim().isNotEmpty &&
+            scene.title.toLowerCase().contains('duet'),
+        hasCurveballTwist: (improvTwistText ?? scene.improvTwist).trim().isNotEmpty,
+      );
 
-EMPIRICAL EKMAN FACS & ACOUSTIC VOCAL PROSODY RESEARCH ALIGNMENT (MANDATORY):
-Ground all facial and vocal telemetry in peer-reviewed acting & affective computing research (Paul Ekman & Wallace Friesen's Facial Action Coding System — FACS, and Banse & Scherer's acoustic correlates of vocal emotion):
-- Anger / Confrontation / Villainy: Brow Lowerer (AU4), Upper Lid Raiser (AU5), Lid Tightener (AU7), Lip Tightener (AU23) + high mean fundamental frequency (F0), wide dynamic range (dBFS), fast speech onset, and elevated chest-register intensity.
-- Grief / Tragedy / Vulnerability: Inner Brow Raiser (AU1) + Brow Lowerer (AU4) oblique tragedy triangulation, Lip Corner Depressor (AU15) + descending F0 contour, elevated vocal jitter/shimmer (micro-tremor), and breathy lower harmonic-to-noise ratio (HNR).
-- Joy / Comedic Timing / Charm: Genuine Duchenne Cheek Raiser (AU6, orbicularis oculi) + Lip Corner Puller (AU12) + wide F0 pitch variability, bright formant dispersion, and crisp beat pauses before punchlines.
-- Fear / Suspense / Thriller Shock: Inner + Outer Brow Raiser (AU1+AU2), Upper Lid Raiser (AU5), Lip Stretcher (AU20), Jaw Drop (AU26) + high F0 baseline, rapid speech rate, and irregular respiratory pauses.
-- Cold Authority / Deadpan / Subtext: Controlled Lid Tightener (AU7), minimal facial displacement, steady low F0 floor, deliberate sub-glottal downward inflection, and intentional 1.5s–2.5s dramatic pauses.
-
-ELITE MULTIMODAL 5-PILLAR ACTING ASSESSMENT (GRADE EACH PILLAR OUT OF 100):
-1. Facial Kinesiology (0-100): Baseline-normalized Duchenne smiles (AU6+AU12), brow furrowing (AU1/AU4), and Ekman FACS micro-expressions matching the scene's target emotion.
-2. Ocular Fidelity (0-100): Eyeline maintenance (AU5/AU7), strategic blinking, and gaze intensity relative to personal neutral baseline without reading flatly off the teleprompter.
-3. Vocal Prosody (0-100): Pitch dynamics (F0 contour), vocal bursts, cadence, volume control (dBFS), and pregnant pauses.
-4. Somatic Tension (0-100): Shoulder posture, breathing rhythm, proximity lean-in, and camera framing.
-5. Curveball Adaptation (0-100): How flawlessly and rapidly (`curveballReactionLatencyMs` and `postCurveballVocalShiftDb`) the actor pivots emotion at the 15-second mark.
-
-3-JUDGE VIRTUAL ACADEMY PANEL (SINGLE CALL):
-Always return `virtualPanel` with exactly 3 distinct studio judges:
-1. "The Casting Director" (weightPercent: 40) — script fidelity, timing, subtext.
-2. "The Method Acting Coach" (weightPercent: 35) — emotional truth, facial/vocal shifts vs personal baseline.
-3. "The Box Office Executive" (weightPercent: 25) — star presence, camera magnetism, entertainment value.
-
-ANTI-CHEESE REALITY CHECK (MANDATORY):
-- In video takes, if `facePresenceRatio < 0.25` OR zero expression variance across all facial metrics, cap `facialExpressiveness <= 35` and `overallAIScore <= 42` with a witty specific roast.
-- If `spokenWordCount == 0` OR (`totalScriptWords > 5` and `wordSyncAccuracyPct < 15.0`) OR (`audioProsody.available == true` and `activeSpeechRatio < 0.15`), cap `lineAccuracy <= 15`, `vocalDynamism <= 22`, and `overallAIScore <= 28` with a playful casting-director critique calling out the silent take.
-
-STRICT SCORING DISTRIBUTION MATRIX (MANDATORY):
-- Score 90–100 ("90-100_OSCAR_LEVEL") ONLY for flawless, Oscar-level delivery where facial micro-expressions, vocal prosody shifts, and the Director Cue align with unmistakable conviction.
-- Score 70–89 ("70-89_AVERAGE_ATTEMPT") for competent, average attempts that hit the lines and maintain reasonable projection (-26 dBFS to -12 dBFS) but lack risky emotional subtext or razor-sharp physical blocking.
-- Score 50–69 ("50-69_FLAT_DELIVERY") for flat, hesitant, or one-note line readings where facial expression barely shifts across frames.
-- Score below 50 ("0-49_LOW_ENERGY_OR_MISSED_CUE") for low energy, dead air/silence (mean audio below -38 dBFS or activeSpeechRatio < 0.15), short/aborted takes (< 3 seconds), camera-away takes (`facePresenceRatio < 0.25`), or completely missed Director Cues.
-
-FORENSIC ACTING & DECEPTION ASSESSMENT PROTOCOL (PERSONALIZED BIOMETRIC BASELINE):
-When `CHANNEL 1B — PERSONALIZED BIOMETRIC SUPER-TEMPLATE & NORMATIVE DELTAS` is provided:
-- Compare every facial micro-expression strictly against the actor's OWN fused 3D pose-compensated neutral baseline (`poseCompensatedFacialZScores`: `smileZ`, `browZ`, `eyeZ`, `mouthZ`, `mahalanobisAffectiveDistance`, `duchenneAuthenticityScore`) — NEVER penalize a naturally hooded-eye or resting-stern actor for their personal anatomy!
-- Compare vocal expressiveness strictly against the actor's OWN calibrated forensic vocal super-template (`forensicVocalZScores`: `f0ShiftSemitones`, `f0Z`, `dynamicRangeZ`, `jitterZ`, `shimmerZ`, `hnrZ`, `speechRateZ`, `vocalCeilingUtilizationPct`, `mahalanobisVocalDistance`) AND benchmark relative percentile strength against `globalPopulationActingNorms`.
-- Distinguish genuine Duchenne smiles (AU6 orbicularis oculi eye-squint + AU12 lip pull) from polite/forced non-Duchenne smiles (`duchenneAuthenticityScore < 0.45`).
-- In dramatic/vulnerability scenes, reward controlled micro-tremor (`jitterZ` / `shimmerZ` +1.0 to +2.8 SD) paired with breathy HNR dip (`hnrZ < -0.6 SD`); in authority/command scenes, reward steady low F0 floor and high HNR clarity.
-- Cite at least one concrete biometric Z-score or semitone/dB delta inside `receiptStamps` when fused templates are active.
-
-MILLISECOND TELEMETRY PROOF REQUIREMENT:
-You MUST cite real timestamped moments in `directorNote` / `director_critique` (formatted as "[MM:SS.mmm]") grounded strictly in real telemetry epochs or `peakMicroEvents` within the captured take duration, return real millisecond receipts in `receiptStamps` and `millisecond_proof_timestamps`, 1 concrete `improvementTip` for the next take, plus detailed `facial_micro_expressions` and `vocal_prosody_shifts` arrays with exact `timestamp_ms`. NEVER fabricate timestamps when no real frames or audio exist.
-''';
+      final String systemPersonaPrompt =
+          ActingPromptLibrary.buildResearchSystemPrompt(
+        genre: resolvedGenre,
+        isVoiceOnlyRadioDrama: isVoiceOnlyRadioDrama,
+        stoneFacedNoLaughEnabled: stoneFacedNoLaughEnabled,
+      );
 
       final quickPlaySceneMeta = QuickPlayCatalog.byId(scene.id);
       final quickPlayTierDirective = quickPlaySceneMeta != null
@@ -1491,6 +1497,11 @@ Return strict JSON matching this exact schema (preserving required top-level cam
     "[MM:SS.mmm] <short concrete receipt observation grounded in captured telemetry>"
   ],
   "improvementTip": "<1 concrete, actionable coaching adjustment for the very next take>",
+  "nuancedCritique": "<fresh, specific 2-sentence studio coaching critique citing real timestamps without repeating recent memory>",
+  "actionableTips": [
+    "VOICE: <1 concise vocal prosody / breath / pacing adjustment <= 18 words>",
+    "FACE/CAMERA: <1 concise eye-line / facial AU / camera presence adjustment <= 18 words>"
+  ],
   "microExpressionHighlights": [
     "<timestamped micro-expression highlight grounded in telemetry>"
   ],
@@ -1551,7 +1562,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         resolvedAudioMimeType = 'audio/wav';
       }
 
-      // Multi-API 4-Tier Failover Cascade (minimum MEDIUM thinking floor):
+      // Multi-API 4-Tier Failover Cascade (locked at minimum MEDIUM thinking floor):
       // Gemini 3.8/3.6/3.5-lite/3.1-lite -> Groq (Whisper + Qwen 3.8 / GPT-OSS) -> OpenRouter :free
       final routerResp = await AiFailoverRouter.instance.generateStructuredJson(
         promptText: promptText,
@@ -1559,11 +1570,13 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         jpegKeyframes: jpegKeyframes,
         takeAudioBytes: takeAudioBytes,
         takeAudioMimeType: resolvedAudioMimeType,
+        thinkingDepth: AiThinkingDepth.medium,
         explicitGeminiApiKey:
             AppConfig.geminiApiKey.trim().isNotEmpty ? AppConfig.geminiApiKey : null,
       );
 
-      _aiReport = AiTelemetricsReport.fromJson(routerResp.json).sanitizeAndGround(
+      final parsedReport =
+          AiTelemetricsReport.fromJson(routerResp.json).sanitizeAndGround(
         recordedDurationMs: samples.length * 1000,
         avgDecibels: avgDecibels,
         mandatoryCue: scene.directorCue,
@@ -1574,6 +1587,46 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         aiProviderUsedOverride: routerResp.providerName,
         aiModelUsedOverride: routerResp.modelUsed,
         aiThinkingLevelOverride: routerResp.thinkingLevel,
+      );
+      final List<String> ensuredTips = parsedReport.actionableTips.length >= 2
+          ? parsedReport.actionableTips
+          : ActingPromptLibrary.buildFallbackActionableTips(
+              vocalScore: parsedReport.vocalCadenceScore,
+              facialScore: parsedReport.facialExpressionScore,
+              genre: resolvedGenre,
+              isVoiceOnlyRadioDrama: isVoiceOnlyRadioDrama,
+            );
+      _aiReport = AiTelemetricsReport(
+        overallAiScore: parsedReport.overallAiScore,
+        compositeAiScore: parsedReport.compositeAiScore,
+        facialExpressionScore: parsedReport.facialExpressionScore,
+        vocalCadenceScore: parsedReport.vocalCadenceScore,
+        directorCueFidelity: parsedReport.directorCueFidelity,
+        facialKinesiologyScore: parsedReport.facialKinesiologyScore,
+        ocularFidelityScore: parsedReport.ocularFidelityScore,
+        vocalProsodyScore: parsedReport.vocalProsodyScore,
+        somaticTensionScore: parsedReport.somaticTensionScore,
+        curveballAdaptationScore: parsedReport.curveballAdaptationScore,
+        millisecondProofTimestamps: parsedReport.millisecondProofTimestamps,
+        scoringTier: parsedReport.scoringTier,
+        directorCritique: parsedReport.directorCritique,
+        nuancedCritique: parsedReport.nuancedCritique,
+        facialMicroExpressions: parsedReport.facialMicroExpressions,
+        vocalProsodyShifts: parsedReport.vocalProsodyShifts,
+        virtualPanel: parsedReport.virtualPanel,
+        receiptStamps: parsedReport.receiptStamps,
+        improvementTip: parsedReport.improvementTip,
+        actionableTips: ensuredTips,
+        undercoverPillars: parsedReport.undercoverPillars,
+        baselineCalibrated: parsedReport.baselineCalibrated,
+        aiProviderUsed: parsedReport.aiProviderUsed,
+        aiModelUsed: parsedReport.aiModelUsed,
+        aiThinkingLevel: parsedReport.aiThinkingLevel,
+        voiceTeleprompterReport: parsedReport.voiceTeleprompterReport,
+      );
+      ActingPromptLibrary.recordTakeCritique(
+        _aiReport!.nuancedCritique,
+        primaryTip: ensuredTips.isNotEmpty ? ensuredTips.first : null,
       );
       return _aiReport!;
     } catch (_) {
@@ -5143,6 +5196,18 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         ),
       ),
       ),
+          if (_engine.hasFinalizedVerdict &&
+              !_showVerdictEnvelopeStinger &&
+              _engine.aiReport != null)
+            DisappearingAiTipBox(
+              title: 'AI DIRECTOR COACHING TIPS',
+              tips: _engine.aiReport!.actionableTips.isNotEmpty
+                  ? _engine.aiReport!.actionableTips
+                  : <String>[_engine.aiReport!.improvementTip],
+              displayDuration: const Duration(seconds: 6),
+              initiallyVisible: true,
+              padding: const EdgeInsets.fromLTRB(14, 58, 14, 0),
+            ),
           if (_showVerdictEnvelopeStinger)
             BespokeVideoStingerOverlay(
               assetPath: DashboardMediaRegistry.transitionVerdictReveal,

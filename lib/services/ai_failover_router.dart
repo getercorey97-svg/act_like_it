@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../main.dart';
+import 'edge_session_auth.dart';
 
 /// Configurable thinking depth for ACT LIKE IT™ AI judging and script synthesis.
 ///
@@ -815,14 +816,12 @@ class AiFailoverRouter extends ChangeNotifier {
         'takeAudioMimeType': takeAudioMimeType,
     };
 
+    final authHeaders =
+        await EdgeSessionAuth.instance.buildAuthorizedEdgeHeaders();
     final response = await http
         .post(
           uri,
-          headers: <String, String>{
-            'Content-Type': 'application/json; charset=utf-8',
-            'apikey': anonKey,
-            'Authorization': 'Bearer $anonKey',
-          },
+          headers: authHeaders,
           body: jsonEncode(payload),
         )
         .timeout(kUpstreamHttpTimeout);

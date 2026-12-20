@@ -788,7 +788,7 @@ class _BiometricCalibrationStudioSheetState
       isGuest: widget.resolvedIsGuest,
     );
 
-    HapticFeedback.heavyImpact();
+    unawaited(SoundstageAudioController.instance.playCalibrationFaceLocked());
     if (!mounted) return;
     setState(() {
       _facialProfile = updated;
@@ -1080,7 +1080,7 @@ class _BiometricCalibrationStudioSheetState
       isGuest: widget.resolvedIsGuest,
     );
 
-    HapticFeedback.heavyImpact();
+    unawaited(SoundstageAudioController.instance.playCalibrationVoiceLocked());
     if (!mounted) return;
     setState(() {
       _vocalProfile = updated;

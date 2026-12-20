@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../dashboard_marquee.dart';
 import '../main.dart';
 import '../qa/qa_overlay.dart';
@@ -70,20 +72,15 @@ class OfficialClosedAlphaNdaGateWrapper extends StatefulWidget {
   /// Preserved deep-link room code (e.g., from ?room=XXXXXX) across the gate lock.
   static String? pendingDeepLinkRoomCode;
 
-  static const List<String> universalBetaPasscodes = <String>[
-    'ACTVIP2026',
-    'BETA2026',
-  ];
+  /// Zero hardcoded universal passcodes in client APK/Web bundles; invite
+  /// codes are validated exclusively via server-side `verify_nda_passcode` RPC.
+  static const List<String> universalBetaPasscodes = <String>[];
 
   static bool isUniversalBetaPasscode(String rawInput) {
-    final norm = rawInput.trim().toUpperCase();
-    return universalBetaPasscodes.contains(norm);
+    return false;
   }
 
-  /// Verifies Founder Tech-Staff & Admin Login Credentials (`founder88` or `admin88`)
-  /// using dual-prime polynomial digests so plaintext credentials are never exposed
-  /// in a public GitHub repository, while also supporting optional
-  /// `--dart-define=FOUNDER_ADMIN_USER` / `--dart-define=FOUNDER_ADMIN_PASSWORD`.
+  /// Delegates Founder verification to AuthService server-backed verification.
   static bool verifyFounderAdminCredentials(
     String rawUsername,
     String rawPassword,
@@ -91,35 +88,14 @@ class OfficialClosedAlphaNdaGateWrapper extends StatefulWidget {
     return AuthService.verifyFounderDigests(rawUsername, rawPassword);
   }
 
-  /// Verifies the Studio Founder Master Secret or Founder Password without
-  /// storing any plaintext secret in the GitHub repository.
+  /// Verifies Founder credentials without any hardcoded master secret hash.
   static bool verifyStudioMasterSecret(String rawInput) {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) return false;
-
-    if (verifyFounderAdminCredentials('founder88', trimmed) ||
-        verifyFounderAdminCredentials('admin88', trimmed)) {
-      return true;
-    }
-
-    final normalized = trimmed.toLowerCase();
-    const envSecret = String.fromEnvironment('ADMIN_PASSCODE');
-    if (envSecret.isNotEmpty && normalized == envSecret.trim().toLowerCase()) {
-      return true;
-    }
-
-    if (normalized.length != 9) return false;
-    int h1 = 7;
-    int h2 = 13;
-    for (int i = 0; i < normalized.length; i++) {
-      final c = normalized.codeUnitAt(i);
-      h1 = (h1 * 31 + c) % 1000000007;
-      h2 = (h2 * 37 + c) % 1000000009;
-    }
-    return h1 == 892397311 && h2 == 447833572;
+    return verifyFounderAdminCredentials('founder88', trimmed);
   }
 
-  /// Generates a deterministic + entropy Unique Personal Tester Passcode
+  /// Generates a SHA-256 derived Unique Personal Tester Passcode
   /// (`ALI-<INITIALS>-<4CHAR_CODE>`) tied to the signer's legal name & contact.
   static String generateUniqueTesterPasscode({
     required String fullName,
@@ -149,54 +125,70 @@ class OfficialClosedAlphaNdaGateWrapper extends StatefulWidget {
 
     final seedPayload =
         '${fullName.trim().toLowerCase()}|${email.trim().toLowerCase()}|${phone.replaceAll(RegExp(r'[^0-9]'), '')}|$deviceFingerprint';
-    int digest = 2166136261;
-    for (int i = 0; i < seedPayload.length; i++) {
-      digest ^= seedPayload.codeUnitAt(i);
-      digest = (digest * 16777619) & 0x7fffffff;
-    }
+    final digestBytes = sha256.convert(utf8.encode(seedPayload)).bytes;
     const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
     final buf = StringBuffer();
-    int temp = digest;
     for (int i = 0; i < 4; i++) {
-      buf.write(alphabet[temp % alphabet.length]);
-      temp = (temp ~/ alphabet.length) ^ (digest >> (i * 3));
+      buf.write(alphabet[digestBytes[i] % alphabet.length]);
     }
     return 'ALI-$initials-${buf.toString()}';
   }
 
-  /// Computes a tamper-proof cryptographic hardware seal over the session.
-  /// Bound to the physical hardware device fingerprint, passcode, and approved status.
+  static bool _constantTimeEqual(String a, String b) {
+    if (a.length != b.length) return false;
+    int diff = 0;
+    for (int i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+
+  /// Computes a cryptographic HMAC-SHA256 session seal binding the hashed
+  /// passcode, hashed device fingerprint, status, nonce, and expiry timestamp.
   static String computeSessionSeal({
     required String passcode,
     required String deviceFingerprint,
     required String status,
+    String nonce = 'v2-local-binding',
+    int expiresAtEpochSec = 0,
   }) {
+    final fpHash =
+        sha256.convert(utf8.encode(deviceFingerprint.trim())).toString();
+    final codeHash = sha256
+        .convert(utf8.encode(passcode.trim().toUpperCase()))
+        .toString();
     final payload =
-        'ACT_LIKE_IT_SEAL|${passcode.trim().toUpperCase()}|${deviceFingerprint.trim()}|$status|FOUNDER_COR_88';
-    int h1 = 17;
-    int h2 = 29;
-    for (int i = 0; i < payload.length; i++) {
-      final c = payload.codeUnitAt(i);
-      h1 = (h1 * 31 + c) % 1000000007;
-      h2 = (h2 * 37 + c) % 1000000009;
-    }
-    return 'SEAL-${h1.toRadixString(16).toUpperCase()}-${h2.toRadixString(16).toUpperCase()}';
+        'ALI_HMAC_V2|$codeHash|$fpHash|${status.trim().toLowerCase()}|${nonce.trim()}|$expiresAtEpochSec';
+    final hmac = Hmac(sha256, utf8.encode('ali-device-integrity:$fpHash'));
+    final macHex = hmac.convert(utf8.encode(payload)).toString().toUpperCase();
+    return 'HMAC256-$macHex';
   }
 
-  /// Verifies that the stored session has not been forged or tampered with.
+  /// Verifies that the stored session seal matches the cryptographic HMAC-SHA256
+  /// binding and has not expired.
   static bool verifySessionSeal({
     required String seal,
     required String passcode,
     required String deviceFingerprint,
     required String status,
+    String nonce = 'v2-local-binding',
+    int expiresAtEpochSec = 0,
   }) {
-    if (seal.trim().isEmpty) return false;
+    final trimmed = seal.trim();
+    if (trimmed.isEmpty || !trimmed.startsWith('HMAC256-')) return false;
+    if (expiresAtEpochSec > 0 &&
+        DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000 >
+            expiresAtEpochSec) {
+      return false;
+    }
     final expected = computeSessionSeal(
       passcode: passcode,
       deviceFingerprint: deviceFingerprint,
       status: status,
+      nonce: nonce,
+      expiresAtEpochSec: expiresAtEpochSec,
     );
-    return seal == expected;
+    return _constantTimeEqual(trimmed, expected);
   }
 
   @override
@@ -771,7 +763,7 @@ class _OfficialClosedAlphaNdaGateWrapperState
       'partnership_background_summary':
           _backgroundSummaryController.text.trim(),
       'approval_status': 'approved',
-      'approved_by': 'Instant Beta Fast-Track (ACTVIP2026)',
+      'approved_by': 'Server-Verified Beta Pass',
       'approved_at': nowIso,
       'official_portal_url': 'https://act-like-it.vercel.app',
       'session_seal': OfficialClosedAlphaNdaGateWrapper.computeSessionSeal(
@@ -827,7 +819,7 @@ class _OfficialClosedAlphaNdaGateWrapperState
             'partnership_background_summary':
                 _backgroundSummaryController.text.trim(),
             'approval_status': 'approved',
-            'approved_by': 'Instant Beta Fast-Track (ACTVIP2026)',
+            'approved_by': 'Server-Verified Beta Pass',
             'approved_at': nowIso,
             'official_portal_url': 'https://act-like-it.vercel.app',
           },
@@ -1220,50 +1212,67 @@ class _OfficialClosedAlphaNdaGateWrapperState
 
     final normalizedCode = entered.toUpperCase();
 
-    // Universal Beta Invite Passcodes (ACTVIP2026 & BETA2026) unlock immediately across Web & APK without hardware lockout
-    if (OfficialClosedAlphaNdaGateWrapper.isUniversalBetaPasscode(
-      normalizedCode,
-    )) {
-      final nowIso = DateTime.now().toUtc().toIso8601String();
-      final universalPayload = <String, dynamic>{
-        'full_legal_name': _fullNameController.text.trim().isNotEmpty
-            ? _fullNameController.text.trim()
-            : 'VIP Live Beta Tester',
-        'email': _emailController.text.trim().isNotEmpty
-            ? _emailController.text.trim()
-            : 'beta@actlikeit.stage',
-        'phone_number': _phoneController.text.trim().isNotEmpty
-            ? _phoneController.text.trim()
-            : '555-0199',
-        'unique_passcode': normalizedCode,
-        'bound_device_fingerprint': _deviceFingerprint,
-        'approval_status': 'approved',
-        'approved_by': 'Universal Beta Invite ($normalizedCode)',
-        'approved_at': nowIso,
-        'signed_date_utc': nowIso,
-        'official_portal_url': 'https://act-like-it.vercel.app',
-        'session_seal': OfficialClosedAlphaNdaGateWrapper.computeSessionSeal(
-          passcode: normalizedCode,
-          deviceFingerprint: _deviceFingerprint,
-          status: 'approved',
-        ),
-      };
+    // Server-side NDA passcode & invite vault verification via Supabase RPC
+    // (zero hardcoded universal bypass codes in client bundle).
+    if (SupabaseBackend.isConfigured) {
       try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(
-          _prefsDossierPayloadKey,
-          jsonEncode(universalPayload),
+        final dynamic rpcRaw = await Supabase.instance.client.rpc(
+          'verify_nda_passcode',
+          params: <String, dynamic>{
+            'p_passcode': normalizedCode,
+            'p_device_fingerprint': _deviceFingerprint,
+            'p_device_model': _deviceModelController.text.trim(),
+            'p_os_version': _osVersionController.text.trim(),
+          },
         );
-        await prefs.setBool(_prefsGateUnlockedKey, true);
+        if (rpcRaw is Map && rpcRaw['ok'] == true) {
+          final serverToken = (rpcRaw['session_token'] ?? '').toString().trim();
+          final serverSeal = (rpcRaw['session_seal'] ?? '').toString().trim();
+          final serverNonce = (rpcRaw['nonce'] ?? '').toString().trim();
+          final serverExp = (rpcRaw['expires_at'] ?? '').toString().trim();
+          final nowIso = DateTime.now().toUtc().toIso8601String();
+          final verifiedPayload = <String, dynamic>{
+            'full_legal_name': _fullNameController.text.trim().isNotEmpty
+                ? _fullNameController.text.trim()
+                : 'Verified Studio Tester',
+            'email': _emailController.text.trim(),
+            'unique_passcode': normalizedCode,
+            'bound_device_fingerprint': _deviceFingerprint,
+            'approval_status': 'approved',
+            'approved_by': 'Supabase Server Verification',
+            'approved_at': nowIso,
+            'signed_date_utc': nowIso,
+            'official_portal_url': 'https://act-like-it.vercel.app',
+            'server_nonce': serverNonce,
+            'expires_at': serverExp,
+            'session_seal': serverSeal.isNotEmpty
+                ? serverSeal
+                : OfficialClosedAlphaNdaGateWrapper.computeSessionSeal(
+                    passcode: normalizedCode,
+                    deviceFingerprint: _deviceFingerprint,
+                    status: 'approved',
+                  ),
+          };
+          final prefs = await SharedPreferences.getInstance();
+          if (serverToken.isNotEmpty) {
+            await prefs.setString(
+              'act_like_it_nda_session_token_v3',
+              serverToken,
+            );
+          }
+          await prefs.setString(
+            _prefsDossierPayloadKey,
+            jsonEncode(verifiedPayload),
+          );
+          if (!mounted) return;
+          OfficialClosedAlphaNdaGateWrapper._globalIsSessionUnlocked = true;
+          setState(() {
+            _isSubmitting = false;
+            _isUnlocked = true;
+          });
+          return;
+        }
       } catch (_) {}
-
-      if (!mounted) return;
-      OfficialClosedAlphaNdaGateWrapper._globalIsSessionUnlocked = true;
-      setState(() {
-        _isSubmitting = false;
-        _isUnlocked = true;
-      });
-      return;
     }
 
     Map<String, dynamic>? matchedRecord;
@@ -2500,7 +2509,7 @@ class _OfficialClosedAlphaNdaGateWrapperState
                                 ),
                                 const SizedBox(height: 6),
                                 const Text(
-                                  'Enter your Personal Tester Passcode (ALI-XX-XXXX) or Universal Beta Invite Passcode (ACTVIP2026 / BETA2026).',
+                                  'Enter your Personal Tester Passcode (ALI-XX-XXXX) verified by the Studio server.',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: Color(0xFFCBD5E1),

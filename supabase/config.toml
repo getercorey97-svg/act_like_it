@@ -19,10 +19,16 @@ major_version = 15
 enabled = true
 policy = "per_worker"
 
-# Allow CORS preflight OPTIONS and beta guest invocations without gateway 401s;
-# each Edge Function validates CORS headers and credentials inside TypeScript.
+# Managed explicitly per function (never blanket --no-verify-jwt in CI).
+# These three functions disable the gateway JWT check ONLY so CORS preflight
+# OPTIONS and our stricter TypeScript `auth_guard.ts` (which verifies either
+# a real Supabase Auth user JWT or an HMAC-SHA256 `X-ActLikeIt-Session` token
+# + sliding-window rate limits) execute cleanly.
 [functions.livekit-token]
 verify_jwt = false
 
 [functions.ai-judge-proxy]
+verify_jwt = false
+
+[functions.guest-session]
 verify_jwt = false

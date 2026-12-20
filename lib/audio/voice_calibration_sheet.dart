@@ -54,19 +54,28 @@ class VoiceCalibrationSheet extends StatefulWidget {
 
 class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const int _kSilencePhaseMs = 2000;
-  static const int _kTotalCalibrationMs = 5000;
+  static const int _kMinStageAMs = 1200;
+  static const int _kMaxStageAMs = 3200;
+  static const int _kMaxStageBMs = 7500;
   static const int _kTickIntervalMs = 80;
   static const int _kNoSampleTimeoutMs = 3800;
+  static const double _kStageASpeechMarginDb = 12.0;
 
   final ForensicVocalEngine _vocalEngine = ForensicVocalEngine();
   final AudioProsodySampler _prosodySampler = AudioProsodySampler();
   final List<double> _silenceSamplesDb = <double>[];
   final List<double> _speechSamplesDb = <double>[];
+  final List<double> _activeSpeechSamplesDb = <double>[];
+  final List<double> _capturedF0SamplesHz = <double>[];
 
   Timer? _sampleTimer;
   int _elapsedMs = 0;
+  int _stageBElapsedMs = 0;
+  bool _stageALocked = false;
+  double _lockedAmbientDb = -52.0;
   double _liveDb = -72.0;
+  double _dynamicProgress = 0.0;
+  bool _showVoiceLockedBadge = false;
   int _hardwareSampleCount = 0;
   bool _hardwareMicActive = false;
   bool _isScanning = false;
@@ -172,13 +181,31 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
     _startFiveSecondMicScan();
   }
 
+  double _stdDev(List<double> values) {
+    if (values.length < 2) return 99.0;
+    final double mean =
+        values.fold<double>(0.0, (a, b) => a + b) / values.length;
+    final double sq = values.fold<double>(0.0, (a, b) {
+      final d = b - mean;
+      return a + (d * d);
+    });
+    return math.sqrt(sq / values.length);
+  }
+
   void _startFiveSecondMicScan() {
     _sampleTimer?.cancel();
     _silenceSamplesDb.clear();
     _speechSamplesDb.clear();
+    _activeSpeechSamplesDb.clear();
+    _capturedF0SamplesHz.clear();
     _prosodySampler.startTake();
     _elapsedMs = 0;
+    _stageBElapsedMs = 0;
+    _stageALocked = false;
+    _lockedAmbientDb = -52.0;
     _liveDb = -72.0;
+    _dynamicProgress = 0.0;
+    _showVoiceLockedBadge = false;
     _hardwareSampleCount = 0;
     _completedBaseline = null;
     setState(() {
@@ -204,13 +231,24 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
             sampleDb,
             isHardwareSample: true,
           );
-          if (_elapsedMs <= _kSilencePhaseMs) {
+          if (!_stageALocked) {
             _silenceSamplesDb.add(sampleDb);
           } else {
+            _stageBElapsedMs += _kTickIntervalMs;
             _speechSamplesDb.add(sampleDb);
+            if (sampleDb >= (_lockedAmbientDb + _kStageASpeechMarginDb)) {
+              _activeSpeechSamplesDb.add(sampleDb);
+            }
+            final double? f0 = _vocalEngine.liveF0Hz;
+            if (f0 != null && f0 >= 65.0 && f0 <= 520.0) {
+              _capturedF0SamplesHz.add(f0);
+            }
           }
         } else {
           _liveDb = -72.0;
+          if (_stageALocked) {
+            _stageBElapsedMs += _kTickIntervalMs;
+          }
         }
 
         if (_elapsedMs >= _kNoSampleTimeoutMs && _hardwareSampleCount == 0) {
@@ -218,11 +256,56 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
           return;
         }
 
-        if (_elapsedMs == _kSilencePhaseMs) {
-          HapticFeedback.selectionClick();
+        // Stage A: Lock room noise floor dynamically after >= 1.2s of stable
+        // ambient signal (std-dev < 3.8 dB across >= 12 frames), or at 3.2s max.
+        if (!_stageALocked) {
+          final List<double> recentWindow = _silenceSamplesDb.length > 15
+              ? _silenceSamplesDb.sublist(_silenceSamplesDb.length - 15)
+              : _silenceSamplesDb;
+          final bool floorStable = _elapsedMs >= _kMinStageAMs &&
+              recentWindow.length >= 12 &&
+              _stdDev(recentWindow) <= 3.8;
+          final bool floorFallback =
+              _elapsedMs >= _kMaxStageAMs && _silenceSamplesDb.length >= 6;
+          if (floorStable || floorFallback) {
+            _stageALocked = true;
+            _lockedAmbientDb = _trimmedMean(
+              _silenceSamplesDb,
+              fallback: -48.5,
+            ).clamp(-70.0, -24.0).toDouble();
+            _stageBElapsedMs = 0;
+            HapticFeedback.selectionClick();
+          }
+          _dynamicProgress =
+              ((_elapsedMs / _kMinStageAMs).clamp(0.0, 1.0) * 0.42).toDouble();
+          setState(() {});
+          return;
         }
 
-        if (_elapsedMs >= _kTotalCalibrationMs) {
+        // Stage B: Lock dynamically the instant active speech exceeds
+        // noiseFloor + 12 dB across >= 8 active frames, captures fundamental
+        // pitch band (F0), and captures dynamic peak range (>= 14 dB).
+        final double peakSeen = _speechSamplesDb.isEmpty
+            ? _lockedAmbientDb
+            : _speechSamplesDb.reduce(math.max);
+        final double seenRangeDb = peakSeen - _lockedAmbientDb;
+        final double activeRatio =
+            (_activeSpeechSamplesDb.length / 8.0).clamp(0.0, 1.0).toDouble();
+        final double f0Bonus = _capturedF0SamplesHz.length >= 3 ? 0.14 : 0.0;
+        final double rangeBonus = seenRangeDb >= 14.0 ? 0.14 : 0.0;
+        _dynamicProgress = (0.42 + (activeRatio * 0.30) + f0Bonus + rangeBonus)
+            .clamp(0.42, 0.99)
+            .toDouble();
+
+        final bool dynamicVoiceCriteriaMet =
+            _activeSpeechSamplesDb.length >= 8 &&
+            (_capturedF0SamplesHz.length >= 3 || _stageBElapsedMs >= 2600) &&
+            seenRangeDb >= 14.0;
+        final bool stageBFallback =
+            _stageBElapsedMs >= _kMaxStageBMs && _speechSamplesDb.length >= 6;
+
+        if (dynamicVoiceCriteriaMet || stageBFallback) {
+          _dynamicProgress = 1.0;
           unawaited(_finalizeCalibration());
         } else {
           setState(() {});
@@ -313,16 +396,19 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
 
     await VoiceBaselineStore.saveForProfile(widget.profileKey, baseline);
 
-    HapticFeedback.mediumImpact();
-    try {
-      final audio = SoundstageAudioController.instance;
-      if (audio.masterEnabled && audio.sfxEnabled) {
-        unawaited(audio.playSfx(SoundstageSfx.clapperSnap));
-      }
-    } catch (_) {}
+    // Distinct Voice Lock warm studio chord + heavy haptic + visual badge
+    unawaited(SoundstageAudioController.instance.playCalibrationVoiceLocked());
 
     if (!mounted) return;
     setState(() {
+      _showVoiceLockedBadge = true;
+      _dynamicProgress = 1.0;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 520));
+
+    if (!mounted) return;
+    setState(() {
+      _showVoiceLockedBadge = false;
       _completedBaseline = baseline;
       _isComplete = true;
     });
@@ -362,11 +448,13 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
 
   @override
   Widget build(BuildContext context) {
-    final double progress =
-        (_elapsedMs / _kTotalCalibrationMs).clamp(0.0, 1.0).toDouble();
-    final bool isSilencePhase = _elapsedMs <= _kSilencePhaseMs;
-    final double remainingSec =
-        ((_kTotalCalibrationMs - _elapsedMs) / 1000.0).clamp(0.0, 5.0).toDouble();
+    final double progress = _dynamicProgress.clamp(0.0, 1.0).toDouble();
+    final bool isSilencePhase = !_stageALocked;
+    final double remainingSec = isSilencePhase
+        ? ((_kMinStageAMs - _elapsedMs) / 1000.0).clamp(0.0, 3.2).toDouble()
+        : ((_kMaxStageBMs - _stageBElapsedMs) / 1000.0)
+            .clamp(0.0, 7.5)
+            .toDouble();
     final double normalizedLevel =
         ((_liveDb + 72.0) / 68.0).clamp(0.04, 1.0).toDouble();
 
@@ -501,14 +589,21 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
     required double remainingSec,
     required double normalizedLevel,
   }) {
-    final Color phaseAccent =
-        isSilencePhase ? const Color(0xFF0CB6D4) : const Color(0xFFFFD700);
-    final String phaseTitle = isSilencePhase
-        ? 'PHASE 1 (2s) · HOLD SILENCE'
-        : 'PHASE 2 (3s) · SPEAK NATURALLY, THEN PROJECT LOUDLY';
-    final String phaseHint = isSilencePhase
-        ? 'Measuring your real ambient room noise floor via 16kHz PCM16...'
-        : 'Try: "You can\'t handle the truth — ROLL THE CAMERAS!"';
+    final Color phaseAccent = _showVoiceLockedBadge
+        ? const Color(0xFF10B981)
+        : (isSilencePhase
+            ? const Color(0xFF0CB6D4)
+            : const Color(0xFFFFD700));
+    final String phaseTitle = _showVoiceLockedBadge
+        ? 'VOICE LOCKED · ACOUSTIC PROFILE SAVED ✓'
+        : (isSilencePhase
+            ? 'STAGE A · HOLD ROOM SILENCE (1.2s NOISE FLOOR)'
+            : 'STAGE B · SPEAK 1 NATURAL LINE (+12 dB ABOVE FLOOR)');
+    final String phaseHint = _showVoiceLockedBadge
+        ? 'Room floor, vocal pitch band & dynamic peak range locked!'
+        : (isSilencePhase
+            ? 'Locking stable ambient noise floor automatically via 16kHz PCM16...'
+            : 'Say naturally: "Action — every lens on set is watching me right now!"');
     final double? liveF0 = _vocalEngine.liveF0Hz;
 
     return Column(
@@ -605,7 +700,11 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
                         ),
                       const SizedBox(height: 4),
                       Text(
-                        '${remainingSec.toStringAsFixed(1)}s LEFT',
+                        _showVoiceLockedBadge
+                            ? 'VOICE LOCKED ✓'
+                            : (isSilencePhase
+                                ? 'LOCKING FLOOR...'
+                                : '${_activeSpeechSamplesDb.length}/8 ACTIVE · ${remainingSec.toStringAsFixed(0)}s'),
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 10.5,

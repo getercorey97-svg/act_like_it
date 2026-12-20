@@ -234,7 +234,7 @@ test('All 17 Viral, Gameplay, Progression & LiveOps Fixtures (#1-#5, #7-#18, ski
 
   // Fixture #4: Break Character / No-Laugh Stone-Faced Hazard
   assert.ok(settingsDart.includes('stoneFacedNoLaughHazard'));
-  assert.ok(webrtcDart.includes('CHARACTER BROKEN (-15 PTS)'));
+  assert.ok(webrtcDart.includes('BROKEN (-15)'));
 
   // Fixture #5: Persona Archetype HUD Trim & Cut-In
   assert.ok(webrtcDart.includes('METHOD STREAK'));
@@ -433,7 +433,7 @@ test('Samsung Galaxy S26 Ultra 5-Part Audit Upgrade (De-Cluttered Dashboard, Rel
   assert.ok(introDart.includes('if (!_isVideoReady)'));
   assert.ok(lobbyDart.includes("'GREEN ROOM · #${activeSession.roomCode}'"));
   assert.ok(webrtcDart.includes('_initializeStageAfterPermissions'));
-  assert.ok(webrtcDart.includes('CUT & JUDGE'));
+  assert.ok(webrtcDart.includes('CUT ('));
   assert.ok(judgingDart.includes('formattedScoringTierBadge'));
   assert.ok(matchHistoryDart.includes('FACIAL'));
   assert.ok(matchHistoryDart.includes('VOCAL'));
@@ -475,10 +475,12 @@ test('7 Surgical Production Upgrades (Vercel Camera Headers, Founder Admin God-M
   assert.ok(dashboardDart.includes('FOUNDER ADMIN'));
   assert.ok(profileDart.includes('👑 FOUNDER'));
 
-  // 3. Universal Beta Passcodes & Instant Beta Tester Access + 50 Free AI Tokens
+  // 3. Hardened Server-Side NDA Passcode Verification & Starter AI Tokens (zero hardcoded client passcodes)
   assert.ok(authDart.includes('const int kDefaultStarterAiTokens = 50;'));
-  assert.ok(ndaGateDart.includes('ACTVIP2026'));
-  assert.ok(ndaGateDart.includes('BETA2026'));
+  assert.equal(ndaGateDart.includes('ACTVIP2026'), false);
+  assert.equal(ndaGateDart.includes('BETA2026'), false);
+  assert.ok(ndaGateDart.includes("verify_nda_passcode"));
+  assert.ok(ndaGateDart.includes('Hmac(sha256'));
   assert.ok(
     ndaGateDart.includes('INSTANT BETA TESTER ACCESS (SIGN & PLAY NOW)')
   );
@@ -568,11 +570,12 @@ test('Gameplay Video Audit Upgrades: UI Collision Resolution, Universal Multi-Pr
   assert.equal(viteConfigTs.includes('SUPABASE_SERVICE_ROLE_KEY'), false);
   assert.equal(viteConfigTs.includes('LIVEKIT_API_SECRET'), false);
   assert.ok(lobbyRealtimeDart.includes('_ensurePersistentDeviceUuid()'));
-  assert.ok(judgingDart.includes('Facial Kinesiology'));
-  assert.ok(judgingDart.includes('Ocular Fidelity'));
-  assert.ok(judgingDart.includes('Vocal Prosody'));
-  assert.ok(judgingDart.includes('Somatic Tension'));
-  assert.ok(judgingDart.includes('Curveball Adaptation'));
+  const actingPromptLibDart = fs.readFileSync('lib/judging/acting_prompt_library.dart', 'utf8');
+  assert.ok(actingPromptLibDart.includes('Facial Kinesiology'));
+  assert.ok(actingPromptLibDart.includes('Ocular Fidelity'));
+  assert.ok(actingPromptLibDart.includes('Vocal Prosody'));
+  assert.ok(actingPromptLibDart.includes('Somatic Tension'));
+  assert.ok(actingPromptLibDart.includes('Curveball Adaptation'));
   assert.ok(judgingDart.includes('facial_kinesiology_score'));
   assert.ok(judgingDart.includes('ocular_fidelity_score'));
   assert.ok(judgingDart.includes('vocal_prosody_score'));
@@ -621,12 +624,13 @@ test('1-Tap Social Login, 2-8 Player Turn Engine, Vocal Rules Briefing, 2.5s Sma
   assert.ok(webrtcDart.includes('_buildScriptPrepRehearsalGate'));
   assert.ok(webrtcDart.includes("I'M READY — START CAMERA & ROLL"));
   assert.ok(webrtcDart.includes('_postSpeechSilenceMs >= 2500'));
-  assert.ok(webrtcDart.includes('AUTO-CUT '));
+  assert.ok(webrtcDart.includes('AUTO ${((2500 - _postSpeechSilenceMs)'));
 
   // 5. 100% Factual Judging (Zero Dummy Peer Votes) + Ekman FACS + Self-Adjusting Calibration
   assert.ok(judgingDart.includes('final List<double> _peerVotes = <double>[];'));
   assert.ok(judgingDart.includes('final List<int> _passAndPlayRatings1To10 = <int>[];'));
-  assert.ok(judgingDart.includes('EMPIRICAL EKMAN FACS & ACOUSTIC VOCAL PROSODY RESEARCH ALIGNMENT'));
+  const actingPromptLibDart = fs.readFileSync('lib/judging/acting_prompt_library.dart', 'utf8');
+  assert.ok(actingPromptLibDart.includes('EMPIRICAL EKMAN FACS & ACOUSTIC VOCAL PROSODY RESEARCH ALIGNMENT'));
   assert.ok(judgingDart.includes('applyCalibrationFeedbackAdjustment'));
 
   // 6. +10 Scenes per Category & Mode (180 general + 70 Late-Night + 30 Life Is Improv)
@@ -793,10 +797,12 @@ test('Soundstage Speech Recognition, Untimed Script Prep Gate, Podcast MP3 Co-St
   assert.ok(webrtcDart.includes('enum SoundstagePhase'));
   assert.ok(webrtcDart.includes('_buildScriptPrepRehearsalGate'));
   assert.ok(webrtcDart.includes("I'M READY — START CAMERA & ROLL"));
-  assert.ok(webrtcDart.includes('SILENCE DETECTED — SPEAK LINE TO ADVANCE'));
-  assert.ok(webrtcDart.includes('YOUR LINE — SPEAK NOW'));
-  assert.ok(webrtcDart.includes('SKIP LINE'));
-  assert.ok(webrtcDart.includes('Scrollable.ensureVisible'));
+  const zeroLagTeleprompterDart = fs.readFileSync('lib/ui/zero_lag_teleprompter.dart', 'utf8');
+  assert.ok(webrtcDart.includes('ZeroLagTeleprompter('));
+  assert.ok(webrtcDart.includes('onSkipCoStarLine:'));
+  assert.ok(zeroLagTeleprompterDart.includes('YOUR LINE — SPEAK NOW'));
+  assert.ok(zeroLagTeleprompterDart.includes("'SKIP'"));
+  assert.ok(zeroLagTeleprompterDart.includes('Scrollable.ensureVisible'));
 
   // 6. Judging Engine Spoken-Word & Dead-Air Anti-Cheese + Scorecard Receipt Chip
   assert.ok(judgingDart.includes('voiceTeleprompterReport'));
@@ -980,7 +986,7 @@ test('Android Live-Device QA Remediation Pass (P0-P3 Audio, Mic/Face Calibration
   assert.ok(alignerDart.includes('bool get isAndroidMicLockAutoPace'));
   assert.ok(alignerDart.includes('void advanceWordManually('));
   assert.ok(webrtcDart.includes('isRecordingVideoWithAudio:'));
-  assert.ok(webrtcDart.includes('AUTO-PACE (RECORDING AUDIO)'));
+  assert.ok(webrtcDart.includes('ZeroLagTeleprompter('));
   assert.ok(webrtcDart.includes('_voiceAligner.advanceWordManually()'));
 
   // P1.1-P1.5: Strict verdict lock, zero pre-verdict Standing Ovation flicker, immutable calibration math, truthful receipts, face neutral gating
@@ -1169,12 +1175,14 @@ test('Scientific 3-Minute 3D Facial & Forensic Vocal Biometric Calibration Engin
   assert.ok(alignerDart.includes('bool _autoPaceFallbackEnabled = true;'));
   assert.ok(webrtcDart.includes('ForensicVocalEngine'));
   assert.ok(webrtcDart.includes('buildBiometricTakePayload'));
-  assert.ok(webrtcDart.includes('viewportH * 0.27'));
-  assert.ok(webrtcDart.includes('compactRecordingStrip'));
-  assert.ok(webrtcDart.includes('softWrap: true'));
+  const zeroLagTeleprompterDart = fs.readFileSync('lib/ui/zero_lag_teleprompter.dart', 'utf8');
+  assert.ok(webrtcDart.includes('ZeroLagTeleprompter('));
+  assert.ok(webrtcDart.includes('_buildFloatingStageControlsPopover'));
+  assert.ok(zeroLagTeleprompterDart.includes('Wrap('));
 
   // 7. Judging Forensic Protocol, Settings, Dressing Room, Onboarding, Auth & Founder Controls
-  assert.ok(judgingDart.includes('FORENSIC ACTING & DECEPTION ASSESSMENT PROTOCOL'));
+  const actingPromptLibDart = fs.readFileSync('lib/judging/acting_prompt_library.dart', 'utf8');
+  assert.ok(actingPromptLibDart.includes('FORENSIC ACTING & DECEPTION ASSESSMENT PROTOCOL'));
   assert.ok(judgingDart.includes('biometricTakePayload'));
   assert.ok(judgingDart.includes("resolvedAudioMimeType = 'audio/wav'"));
   assert.ok(judgingDart.includes('mahalanobisAffectiveDistance'));
@@ -1219,7 +1227,7 @@ test('Android Single-Owner Mic Pipeline, Co-Star Timer Freeze, Expanded Viewfind
   // Section 2 & 3: Co-Star Timer Freeze, Player Speaking Clock, Expanded Viewfinder & Clean HUD
   assert.ok(webrtcDart.includes('setTakeCountdownPaused'));
   assert.ok(webrtcDart.includes('playerActiveSpeakingSeconds'));
-  assert.ok(webrtcDart.includes('viewportH * 0.27'));
+  assert.ok(webrtcDart.includes('ZeroLagTeleprompter('));
   assert.ok(webrtcDart.includes('takeAudioMimeType:'));
 
   // Section 4: Honest Verdict Copy, Score-Tiered Archetypes, Paired WAV Replay & QA Margin Docking
