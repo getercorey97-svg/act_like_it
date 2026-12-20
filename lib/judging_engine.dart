@@ -1623,7 +1623,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         jpegKeyframes: jpegKeyframes,
         takeAudioBytes: takeAudioBytes,
         takeAudioMimeType: resolvedAudioMimeType,
-        thinkingDepth: AiThinkingDepth.medium,
+        thinkingDepthOverride: AiThinkingDepth.medium,
         explicitGeminiApiKey:
             AppConfig.geminiApiKey.trim().isNotEmpty ? AppConfig.geminiApiKey : null,
       );

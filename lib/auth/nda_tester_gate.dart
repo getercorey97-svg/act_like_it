@@ -1214,7 +1214,7 @@ class _OfficialClosedAlphaNdaGateWrapperState
 
     // Server-side NDA passcode & invite vault verification via Supabase RPC
     // (zero hardcoded universal bypass codes in client bundle).
-    if (SupabaseBackend.isConfigured) {
+    if (AppConfig.hasCloudSupabase) {
       try {
         final dynamic rpcRaw = await Supabase.instance.client.rpc(
           'verify_nda_passcode',

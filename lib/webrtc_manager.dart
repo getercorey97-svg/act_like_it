@@ -1822,10 +1822,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _initializeStageAfterPermissions();
     _bindSpectatorHypeRealtimeChannel();
     _startVuMeterModulation();
-    _audioRouteMonitor.start(onRouteChanged: _onHardwareAudioRouteChanged);
+    _audioRouteMonitor.start(
+      isGuardEnabled: () =>
+          SoundstageAudioController.instance.bluetoothRouteGuardEnabled,
+      onAudioRouteChanged: _onHardwareAudioRouteChanged,
+    );
   }
 
-  Future<void> _onHardwareAudioRouteChanged() async {
+  Future<void> _onHardwareAudioRouteChanged(String routeSummary) async {
     if (!mounted) return;
     if (!SoundstageAudioController.instance.bluetoothRouteGuardEnabled) {
       return;
@@ -5702,7 +5706,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           valueListenable: faceEngine.frameLumaNotifier,
           builder: (context, luma, _) {
             final bool facePresent =
-                framingStatus == FacialFramingStatus.lockedReady;
+                framingStatus == FacialFramingStatus.faceLocked;
             final bool faceLitOk =
                 isVoiceOnly || (facePresent && luma >= 0.24);
             final Color faceAccent =
@@ -6874,7 +6878,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
   }
 
-  Widget _buildFloatingAudienceFxPopover(GameRulesConfig cfg) {
+  Widget _buildFloatingAudienceFxPopover(GameSettingsConfig cfg) {
     return Align(
       alignment: Alignment.topRight,
       child: Container(

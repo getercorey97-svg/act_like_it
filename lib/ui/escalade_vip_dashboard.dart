@@ -17,6 +17,7 @@ import '../profile/actor_profile_screen.dart';
 import '../services/hardware_profile_service.dart';
 import '../services/system_health_service.dart';
 import '../story/living_media_card.dart';
+import '../story/story_asset_registry.dart';
 import 'brand_logo.dart';
 import 'founder_command_dashboard.dart';
 import 'lobby_models_and_realtime.dart';

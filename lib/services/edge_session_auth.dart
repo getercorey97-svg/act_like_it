@@ -45,7 +45,7 @@ class EdgeSessionAuth {
 
     // 1. Prefer verified Supabase Auth user access token (never bare anon key)
     try {
-      if (SupabaseBackend.isConfigured) {
+      if (AppConfig.hasCloudSupabase) {
         final session = Supabase.instance.client.auth.currentSession;
         final accessToken = session?.accessToken.trim() ?? '';
         if (accessToken.isNotEmpty &&

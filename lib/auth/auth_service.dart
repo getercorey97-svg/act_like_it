@@ -242,6 +242,8 @@ class ActorProfileState {
   int get aiTokens => aiTokenBalance;
   String get avatarId => avatarArchetypeId;
   String get stageHandle => username;
+  String get profileId =>
+      userId.trim().isNotEmpty ? userId.trim() : AuthService.instance.activeProfileId;
 }
 
 /// Global authentication, multi-profile switcher, and persistent profile state manager.
@@ -303,6 +305,7 @@ class AuthService extends ChangeNotifier {
   StreamSubscription<AuthState>? _authSubscription;
 
   ActorProfileState? get currentProfile => _currentProfile;
+  String get activeProfileId => _currentProfile?.userId.trim() ?? '';
   String get currentUserAvatar =>
       (_currentProfile?.avatarArchetypeId.trim().isNotEmpty == true)
           ? _currentProfile!.avatarArchetypeId.trim()
@@ -381,6 +384,7 @@ class AuthService extends ChangeNotifier {
   bool get simulateStandardPaywall => _adminSimulatePaywall;
   bool get isGodModeActive => _isFounderAdmin && !_adminSimulatePaywall;
   bool get isVipTesterBypass => _isVipTesterBypass;
+  bool get isVipTester => _isVipTesterBypass;
   int? get vipTesterSlotNumber => _vipTesterSlotNumber;
   String get vipTesterLabel => _vipTesterLabel;
   bool get isPromoVipActive => _promoVipActive || _lifetimePass;
