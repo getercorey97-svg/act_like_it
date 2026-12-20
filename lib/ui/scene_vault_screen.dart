@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../late_night_vault.dart';
 import '../lobby.dart';
 import '../auth/auth_service.dart';
 import '../monetization/payment_dashboard_screen.dart';
@@ -9,6 +10,9 @@ import 'premiere_red_carpet_painters.dart';
 import 'parody_scenes_catalog.dart';
 import 'game_app_bar.dart';
 import 'game_settings_modal.dart';
+import 'studio_quick_jump_bar.dart';
+import 'custom_scene_studio_screen.dart';
+import 'transitions.dart';
 import '../multiplayer/universal_step_ack_engine.dart';
 
 /// Descriptor for each oversized vintage Movie Ticket inside `SceneVaultScreen`.
@@ -320,6 +324,72 @@ class _SceneVaultScreenState extends State<SceneVaultScreen> {
                               fontWeight: FontWeight.w900,
                             ),
                           ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    StudioQuickJumpBar(
+                      compact: true,
+                      activeId: 'era_tickets',
+                      items: <StudioQuickJumpItem>[
+                        StudioQuickJumpItem(
+                          id: 'era_tickets',
+                          label: 'Era Tickets',
+                          icon: Icons.confirmation_num_rounded,
+                          accentColor: const Color(0xFFFFD700),
+                          onTap: () {
+                            if (_ticketController.hasClients) {
+                              _ticketController.animateToPage(
+                                0,
+                                duration: const Duration(milliseconds: 320),
+                                curve: Curves.easeOutCubic,
+                              );
+                            }
+                          },
+                        ),
+                        StudioQuickJumpItem(
+                          id: 'write_script',
+                          label: 'Write Script',
+                          icon: Icons.edit_note_rounded,
+                          accentColor: const Color(0xFF0CB6D4),
+                          onTap: () {
+                            BespokeTransitionEngine.navigate<void>(
+                              context: context,
+                              type: BespokeTransitionType.toWritersRoom,
+                              destination: const CustomSceneStudioScreen(
+                                initialTabIndex: 0,
+                              ),
+                            );
+                          },
+                        ),
+                        StudioQuickJumpItem(
+                          id: 'my_scripts',
+                          label: 'My Scripts',
+                          icon: Icons.auto_stories_rounded,
+                          accentColor: const Color(0xFF10B981),
+                          onTap: () {
+                            BespokeTransitionEngine.navigate<void>(
+                              context: context,
+                              type: BespokeTransitionType.toWritersRoom,
+                              destination: const CustomSceneStudioScreen(
+                                initialTabIndex: 1,
+                              ),
+                            );
+                          },
+                        ),
+                        StudioQuickJumpItem(
+                          id: 'vault_18',
+                          label: '18+ Vault',
+                          icon: Icons.local_bar_rounded,
+                          accentColor: const Color(0xFFE11342),
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    const LateNightAfterHoursScreen(),
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),

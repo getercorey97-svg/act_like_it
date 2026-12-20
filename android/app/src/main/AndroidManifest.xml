@@ -60,7 +60,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="act-like-it.vercel.app" />
+                    android:host="act-like-it.vercel.app"
+                    android:pathPrefix="/room/" />
+                <data
+                    android:scheme="https"
+                    android:host="act-like-it.vercel.app"
+                    android:pathPrefix="/" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

@@ -207,7 +207,7 @@ class _CellShadedIntroCinematicScreenState
     await BespokeTransitionEngine.navigateReplacement<void>(
       context: context,
       type: BespokeTransitionType.crimsonVelvetCurtain,
-      destination: const LivingMarqueeDashboardScreen(),
+      destination: const EscaladeVipDashboardScreen(),
     );
   }
 

@@ -244,7 +244,7 @@ class _OnboardingQuestionnaireScreenState
         MaterialPageRoute(
           builder: (_) => showOnboardingPaywall
               ? const OnboardingPaywallScreen()
-              : const LivingMarqueeDashboardScreen(),
+              : const EscaladeVipDashboardScreen(),
         ),
       );
     } catch (e) {

@@ -3,12 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../late_night_vault.dart';
+import '../dojo/acting_warmup_dojo_screen.dart';
 import '../lobby.dart';
-import '../social/cutting_room_feed.dart';
+import '../story/daily_call_sheet_screen.dart';
+import '../story/story_hub_screen.dart';
+import 'custom_scene_studio_screen.dart';
 import 'game_settings_modal.dart';
 import 'living_25d_animation_engine.dart';
 import 'soundstage_audio_controller.dart';
+import 'studio_quick_jump_bar.dart';
+import 'studio_settings_screen.dart';
 
 /// Preference key used to track whether the user has seen the onboarding
 /// Story Reel at least once.
@@ -70,392 +74,392 @@ class InstructionStorySlide {
   });
 }
 
-/// Canonical 7-mode interactive rulebook for "ACT LIKE IT" (Director's Editing Bay).
+/// Canonical 7-tab interactive rulebook for "ACT LIKE IT" (Director's Editing Bay).
 const List<InstructionStorySlide> kInstructionStorySlides = [
   InstructionStorySlide(
     stepNumber: 1,
-    tabPillLabel: '🎬 CORE SOUNDSTAGE',
-    badgeLabel: 'MODE 01 · SOLO & MULTIPLAYER CORE LOOP',
-    title: 'Core Soundstage & Tri-Modal Judging',
+    tabPillLabel: '🚘 ESCALADE & LOT',
+    badgeLabel: 'TAB 01 · 2-TIER DASHBOARD & UNIFIED SETTINGS',
+    title: 'Escalade Arrival, Red Carpet Lot & Quick-Jump Icons',
     subtitle:
-        'Step onto the 35mm soundstage, calibrate your 5-second Neutral Face Baseline, deliver a 30-second take, and get scored by our 100% AI Director (or blend 50/35/15 Tri-Modal).',
+        'Start inside the 2027 Escalade VIP Arrival with Ricky "The Closer" Banks, pick one of 4 animated cards, step onto the Red Carpet Premiere Lot, and jump anywhere with cel-shaded medallions.',
+    heroIcon: Icons.directions_car_filled_rounded,
+    neonAccent: Color(0xFFFFD700),
+    points: [
+      InstructionHighlightPoint(
+        icon: Icons.dashboard_customize_rounded,
+        heading: 'Dashboard 1: Exactly 4 Dynamic Arrival Cards',
+        detail:
+            'Single Player, Multiplayer, and Invites play the Limo Door Step-Out transition directly into the matching Red Carpet Lot zone. Settings slides the Privacy Partition into the Unified Settings Command Dashboard.',
+      ),
+      InstructionHighlightPoint(
+        icon: Icons.tune_rounded,
+        heading: '100% Centralized Unified Settings Dashboard',
+        detail:
+            'Every audio mix, Face/Voice calibration, Bluetooth/AirPods safeguard toggle, default timer, 18+ Speakeasy gate, VIP/Promo status, and System Health table lives exclusively inside Unified Settings.',
+      ),
+      InstructionHighlightPoint(
+        icon: Icons.touch_app_rounded,
+        heading: 'App-Wide 3–4 Icon Quick-Jump Studio Rails',
+        detail:
+            'Every heavy screen displays beveled 24K Gold & Obsidian Quick-Jump medallions wrapped for zero clipping so you jump straight to Daily Call, Warm-Up Dojo, Dressing Room, Writer\'s Room, or Verdict in one tap.',
+      ),
+    ],
+    rulesTable: [
+      ModeRulebookTableRow(
+        phaseOrMetric: 'Dashboard 1 (VIP Limo)',
+        mechanicsAndCue: '4 Animated Cards + Ricky "The Closer" Banks POV',
+        multiplierOrWeight: 'Step-Out Transition',
+      ),
+      ModeRulebookTableRow(
+        phaseOrMetric: 'Dashboard 2 (Red Carpet)',
+        mechanicsAndCue: 'Daily Call Banner, Story, Quick Play, Dojo, Vault & More',
+        multiplierOrWeight: 'BACK TO ESCALADE',
+      ),
+      ModeRulebookTableRow(
+        phaseOrMetric: 'Unified Settings Hub',
+        mechanicsAndCue: 'Audio · Cam & Calib · Gameplay & 18+ · Account & Health',
+        multiplierOrWeight: '4 Sticky Jump Tabs',
+      ),
+      ModeRulebookTableRow(
+        phaseOrMetric: 'Quick-Jump Medallions',
+        mechanicsAndCue: 'Haptic + camclick.mp3 feedback on all 7 heavy screens',
+        multiplierOrWeight: '1-Tap Navigation',
+      ),
+    ],
+    interactiveTip:
+        'Tap the preview clapperboard below to step through the Escalade -> Red Carpet -> Settings loop.',
+    tryModeButtonLabel: '⚙️ OPEN UNIFIED SETTINGS HUB',
+  ),
+  InstructionStorySlide(
+    stepNumber: 2,
+    tabPillLabel: '🎬 SOUNDSTAGE & AI',
+    badgeLabel: 'TAB 02 · PRE-TAKE CHECK, RE-TAKE DELTA & JUDGING',
+    title: 'Soundstage, Pre-Take Check, Re-Take Delta & Tri-Modal AI',
+    subtitle:
+        'Check your Face Lighting and PCM Mic before ACTION, react to pre-buffered Co-Star lines, get scored by our 100% AI Director, and tap Re-Take for a glowing improvement delta.',
     heroIcon: Icons.movie_filter_rounded,
     neonAccent: Color(0xFFF59E0B),
     points: [
       InstructionHighlightPoint(
-        icon: Icons.timer_outlined,
-        heading: '10s Pre-Roll Slate, 5s Baseline & 30s Take',
+        icon: Icons.videocam_rounded,
+        heading: 'Pre-Take 2s [● FACE LIT] & [● MIC LIVE] Check',
         detail:
-            'Calibrate your 5-Second Neutral Face Baseline in the Dressing Room so resting expressions are never misjudged. Study your script during Pre-Roll, then nail the 15s Director Curveball (+5.0 Bonus) — Academy Winner threshold is 85.0+.',
+            'On Script Prep before rolling starts, check both cinema-monitor pills plus the live 5-bar dBFS meter. The probe releases cleanly before recording begins so Android mic hardware never contends.',
       ),
       InstructionHighlightPoint(
         icon: Icons.equalizer_rounded,
-        heading: '100% AI Director Default (Dynamic 50/35/15 Normalization)',
+        heading: '100% AI Director Default & Offline Recovery Banner',
         detail:
-            'Every Call Sheet defaults to 100% Standalone AI Director (3-Judge Virtual Academy Panel: Casting Director 40%, Method Coach 35%, Box Office Exec 25%). Toggle Peer (35) or Social (15) ON and active weights dynamically normalize to 100%.',
+            'Every take defaults to 100% Standalone AI Director (3-Judge Virtual Academy Panel). Toggle Peer (35) or Social (15) ON and weights normalize to 100%. Offline takes queue safely in offline_gemini_ai_queue_v1 and auto-score when reconnected.',
       ),
       InstructionHighlightPoint(
-        icon: Icons.auto_stories_rounded,
-        heading: '15-Scene Quick Play & 35-Episode Story Mode',
+        icon: Icons.trending_up_rounded,
+        heading: '1-Tap "RE-TAKE FOR HIGHER SCORE" + Delta Badge',
         detail:
-            '1-Tap Quick Play offers 15 tiered parodies (SHUFFLE | EASY 1.0x | MEDIUM 1.1x | HARD 1.25x · 2 Free/day, then 1 AI Token) and "HOLLYWOOD RISE — SEASON 1" spans 35 branching episodes (Act I [Eps 1–3] 100% Free; Acts II–V 1 Free Daily Call Sheet or 1 AI Token; VIP & Founder Unlimited).',
+            'Right beside your 2 disappearing AI Coaching Tips on the Verdict screen, tap Re-Take to reload the exact scene & role carrying previousTakeScore so your next verdict shows +PTS improvement or NEW PERSONAL BEST!',
       ),
     ],
     rulesTable: [
+      ModeRulebookTableRow(
+        phaseOrMetric: 'Pre-Take Sensor Check',
+        mechanicsAndCue: 'FACE LIT (luma) + MIC LIVE (dBFS) released pre-roll',
+        multiplierOrWeight: 'Zero Mic Contention',
+      ),
+      ModeRulebookTableRow(
+        phaseOrMetric: 'Co-Star Pre-Buffer',
+        mechanicsAndCue: 'MP3 lines pre-buffer during prep; AndroidAudioFocus.none',
+        multiplierOrWeight: 'Rolling Phase Only',
+      ),
       ModeRulebookTableRow(
         phaseOrMetric: 'AI Director (Default)',
-        mechanicsAndCue: '3-Judge Virtual Panel · 4-Channel Facial/Audio Fusion',
-        multiplierOrWeight: '100% (50 Base)',
+        mechanicsAndCue: '3-Judge Panel · 4-Channel Facial/Vocal/Curveball Fusion',
+        multiplierOrWeight: '100% (50/35/15 Base)',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Optional Peer Judging',
-        mechanicsAndCue: '1–10 Star Cast Sliders (dynamically re-weighted)',
-        multiplierOrWeight: '35 Base Weight',
-      ),
-      ModeRulebookTableRow(
-        phaseOrMetric: 'Optional Social Hype',
-        mechanicsAndCue: 'Golden Roses, Ovations & Cutting Room Stars',
-        multiplierOrWeight: '15 Base Weight',
-      ),
-      ModeRulebookTableRow(
-        phaseOrMetric: 'Academy Winner / Twist',
-        mechanicsAndCue: 'Win at 85.0+ · 15s Curveball (+5.0) · 5s Baseline',
-        multiplierOrWeight: '85.0+ Win / +5.0',
-      ),
-      ModeRulebookTableRow(
-        phaseOrMetric: 'Quick Play & Story Mode',
-        mechanicsAndCue: '15 Tiered Quick Play (2 Free/day) · Act I Free + Daily Call Sheet',
-        multiplierOrWeight: '1.0x–1.25x · 100% AI',
+        phaseOrMetric: 'Offline Take Recovery',
+        mechanicsAndCue: 'Instant preview + queued auto-refresh on reconnect',
+        multiplierOrWeight: 'Zero Lost Takes',
       ),
     ],
     interactiveTip:
-        'Tap the live SMPTE clapperboard preview below to test the 10s Pre-Roll -> 15s Curveball -> 30s Cut & Judge loop.',
-    tryModeButtonLabel: '🚀 TRY CORE SOUNDSTAGE NOW',
-  ),
-  InstructionStorySlide(
-    stepNumber: 2,
-    tabPillLabel: '🛋️ ENSEMBLE & PASS-AND-PLAY',
-    badgeLabel: 'MODE 02 · COUCH PARTY & 6-DIGIT ROOMS',
-    title: 'Ensemble Cast & Couch Pass-and-Play',
-    subtitle:
-        'Host up to 8 actors via a 6-digit VIP Set Pass over LiveKit WebRTC SFU, or pass one phone around the living room couch with "+ Pass & Play" & "+ AI Co-Star".',
-    heroIcon: Icons.groups_3_rounded,
-    neonAccent: Color(0xFF10B981),
-    points: [
-      InstructionHighlightPoint(
-        icon: Icons.confirmation_number_rounded,
-        heading: '6-Digit Room Code & Quick-Join Ensemble',
-        detail:
-            'Generate a 6-digit room code in the Green Room or tap "Quick-Join Public Ensemble" to jump straight into an active soundstage.',
-      ),
-      InstructionHighlightPoint(
-        icon: Icons.weekend_rounded,
-        heading: '+ Pass & Play & + AI Co-Star Roster Buttons',
-        detail:
-            'Playing on one phone at a party? Tap "+ Pass & Play" to add local couch actors who take turns on camera, or "+ AI Co-Star" to fill the cast roster.',
-      ),
-      InstructionHighlightPoint(
-        icon: Icons.local_florist_rounded,
-        heading: 'Live Audience Hype Deck (Roses, Ovations & Tomatoes)',
-        detail:
-            'Spectators swipe to the "AUDIENCE" tab during any take to throw Golden Roses (+Hype), trigger Standing Ovations (1.15x Combo), or splat Rotten Tomatoes.',
-      ),
-    ],
-    rulesTable: [
-      ModeRulebookTableRow(
-        phaseOrMetric: 'Remote SFU Cast',
-        mechanicsAndCue: '2–8 players join via 6-digit Room Code',
-        multiplierOrWeight: '720p30 / 1080p60',
-      ),
-      ModeRulebookTableRow(
-        phaseOrMetric: 'Couch Pass & Play',
-        mechanicsAndCue: 'Sequential turns on a single device',
-        multiplierOrWeight: '2–8 Local Actors',
-      ),
-      ModeRulebookTableRow(
-        phaseOrMetric: 'Standing Ovation Combo',
-        mechanicsAndCue: '3+ Roses/Ovations within 8s of Curveball',
-        multiplierOrWeight: '1.15x Score Boost',
-      ),
-      ModeRulebookTableRow(
-        phaseOrMetric: 'TV / DeX Host View',
-        mechanicsAndCue: '3-panel Widescreen Studio Control Deck',
-        multiplierOrWeight: 'HDMI / Screen Share',
-      ),
-    ],
-    interactiveTip:
-        'Test the live Peer Judging Slider below to see how ensemble cast votes scale from 10 to 100 points.',
-    tryModeButtonLabel: '🚀 TRY ENSEMBLE GREEN ROOM NOW',
+        'Test the live SMPTE peer/AI blend slider below to preview how dynamic Tri-Modal scores combine.',
+    tryModeButtonLabel: '🚀 LAUNCH SOUNDSTAGE NOW',
   ),
   InstructionStorySlide(
     stepNumber: 3,
-    tabPillLabel: '🎭 SCREEN TEST DUET',
-    badgeLabel: 'MODE 03 · 2-PLAYER SPLIT-SCREEN CO-STAR DUEL',
-    title: 'Screen Test Duet (Lead A vs. Lead B)',
+    tabPillLabel: '📖 STORY & QUICK PLAY',
+    badgeLabel: 'TAB 03 · 35 EPISODES & 15 TIERED SCENES',
+    title: 'Story Mode (35 Episodes) & Quick Play (15 Tiered Scenes)',
     subtitle:
-        'Split the soundstage 50/50 between Lead A (Gold Script) and Lead B (Cyan Script) with live chemistry scoring, or act opposite an animated AI Co-Star with TTS voice lines!',
-    heroIcon: Icons.splitscreen_rounded,
+        'Climb from rookie grinder to immortal icon across "HOLLYWOOD RISE — SEASON 1" (35 branching episodes, 4 endings) or drop straight into 15 curated Quick Play parodies.',
+    heroIcon: Icons.auto_stories_rounded,
     neonAccent: Color(0xFF0CB6D4),
     points: [
       InstructionHighlightPoint(
-        icon: Icons.contrast_rounded,
-        heading: '50/50 Split-Screen Viewfinder (Gold vs. Cyan)',
+        icon: Icons.theaters_rounded,
+        heading: '35-Episode Branching Career (s1_e01 – s1_e35)',
         detail:
-            'When Screen Test Duet is toggled ON, the camera splits into Lead A (Warm Champagne Gold cues) and Lead B (Electric Cyan cues) so both actors play off each other.',
+            'Five escalating Acts feature Boss Duets (Preston Sterling III, Valentina Lux), Failing-Forward comebacks, and 4 unlockable Season 1 Endings. Act I (Eps 1–7) is 100% Free; Acts II–V use 1 Free Daily Call Sheet or 1 AI Token.',
+      ),
+      InstructionHighlightPoint(
+        icon: Icons.bolt_rounded,
+        heading: '15 Curated Quick Play Parodies (3 Difficulty Tiers)',
+        detail:
+            'Jump right in with 5 Easy (1.0x), 5 Medium (1.1x), and 5 Hard (1.25x) original parody scripts complete with Stone-Faced Hazard cues and instant 15s Director Curveballs.',
       ),
       InstructionHighlightPoint(
         icon: Icons.record_voice_over_rounded,
-        heading: 'Interactive AI Co-Star with Live Voice Delivery',
+        heading: 'Interactive AI Co-Star & Single-Owner Audio',
         detail:
-            'Practicing solo? Add an AI Co-Star in the Green Room—during [LEAD B - CYAN] lines, the animated co-star rig comes alive and speaks its dialogue out loud!',
-      ),
-      InstructionHighlightPoint(
-        icon: Icons.handshake_rounded,
-        heading: 'Async Open Co-Star Challenges on Cutting Room Floor',
-        detail:
-            'Publish Lead A to The Cutting Room Floor as an "[OPEN CO-STAR AUDITION]" so any player worldwide can tap "ACCEPT CO-STAR AUDITION" and record Lead B alongside you.',
+            'During solo Story and Quick Play scenes, your Co-Star delivers studio `.mp3` dialogue lines without stealing microphone focus or interrupting your teleprompter pacing.',
       ),
     ],
     rulesTable: [
       ModeRulebookTableRow(
-        phaseOrMetric: 'Lead A (Gold Track)',
-        mechanicsAndCue: 'Initiates scene tension & opening beat',
-        multiplierOrWeight: 'Gold Teleprompter',
+        phaseOrMetric: 'Quick Play — Easy (5)',
+        mechanicsAndCue: 'Accessible parodies for warmups & first takes',
+        multiplierOrWeight: '1.00x Score Weight',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Lead B (Cyan Track)',
-        mechanicsAndCue: 'Counter-punch lines (Live Player or AI TTS)',
-        multiplierOrWeight: 'Cyan Teleprompter',
+        phaseOrMetric: 'Quick Play — Medium (5)',
+        mechanicsAndCue: 'Dynamic emotional pivots + tighter curveballs',
+        multiplierOrWeight: '1.10x Score Weight',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Co-Star Chemistry',
-        mechanicsAndCue: 'Pacing sync & zero-dead-air handoffs',
-        multiplierOrWeight: '+10% Duet Bonus',
+        phaseOrMetric: 'Quick Play — Hard (5)',
+        mechanicsAndCue: 'High-stakes deadpan & rapid-fire monologues',
+        multiplierOrWeight: '1.25x Score Weight',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Scene Stealer Award',
-        mechanicsAndCue: 'Highest individual emotional conviction',
-        multiplierOrWeight: 'Trophy + +50 XP',
+        phaseOrMetric: 'Story Mode Season 1',
+        mechanicsAndCue: '35 Episodes · 5 Acts · 4 Distinct Finale Endings',
+        multiplierOrWeight: 'Act I 100% Free',
       ),
     ],
     interactiveTip:
-        'Tap the Duet Rivals card below to preview Lead A (Gold) vs. Lead B (Cyan) cue handoffs.',
-    tryModeButtonLabel: '🚀 TRY SCREEN TEST DUET NOW',
+        'Toggle the Lead A / Lead B preview below to practice alternating Co-Star duet beats.',
+    tryModeButtonLabel: '📖 OPEN STORY MODE HUB',
   ),
   InstructionStorySlide(
     stepNumber: 4,
-    tabPillLabel: '😶 STONE-FACED HAZARD',
-    badgeLabel: 'MODE 04 · DEADPAN NO-LAUGH CHALLENGE (1.20x)',
-    title: 'Stone-Faced Method Mode (No-Laugh Hazard)',
+    tabPillLabel: '🔥 DAILY & RADAR',
+    badgeLabel: 'TAB 04 · DAILY CALL SHEET, STREAK & 24K SKILL RADAR',
+    title: 'Daily Call Sheet, Working Actor Streak & 24K Skill Radar',
     subtitle:
-        'Deliver absurd melodrama with 100% deadpan conviction while spectators hurl Rotten Tomatoes and sirens try to make you crack a smile!',
-    heroIcon: Icons.sentiment_neutral_rounded,
-    neonAccent: Color(0xFFE11D48),
+        'Every 24 hours at UTC midnight, every actor worldwide auditions on the exact same 30-second parody scene to build their Streak Flame, earn free AI Tokens, and level up 5 career pillars.',
+    heroIcon: Icons.local_fire_department_rounded,
+    neonAccent: Color(0xFFFF8A00),
     points: [
       InstructionHighlightPoint(
-        icon: Icons.psychology_alt_rounded,
-        heading: '1.20x Method Acting Multiplier for Zero Smirks',
+        icon: Icons.event_available_rounded,
+        heading: 'Deterministic 24h UTC Audition & Token Rewards',
         detail:
-            'Keep your face completely locked in character for the entire 30-second take to multiply your final composite score by 1.20x.',
+            'Same UTC date = identical Audition of the Day globally at zero extra server cost. Complete today\'s take for +2 AI Tokens daily and a massive +5 AI Token jackpot on every 7-day Working Actor Streak!',
       ),
       InstructionHighlightPoint(
-        icon: Icons.warning_amber_rounded,
-        heading: '🚨 CHARACTER BROKEN! (-15 PTS Smirk Penalty)',
+        icon: Icons.leaderboard_rounded,
+        heading: 'Global & Friends Leaderboard (Offline Resilient)',
         detail:
-            'If AI facial telemetry or the audience catches you laughing or breaking character, a crimson siren flashes and deducts -15 points on the spot.',
+            'Compare scores against actors worldwide using Supabase `daily_call_sheet_entries` with automatic local/offline leaderboard fallback whenever connectivity drops.',
       ),
       InstructionHighlightPoint(
-        icon: Icons.local_play_rounded,
-        heading: 'Spectator Heckle Barrage',
+        icon: Icons.radar_rounded,
+        heading: '5-Pillar 24K Gold Skill Radar & Rank Unlockables',
         detail:
-            'Audience members can spam Rotten Tomatoes and Director Curveballs to test your composure under maximum comedic pressure.',
+            'Every judged take updates your rolling Drama, Facial, Vocal, Comedic, and Improv averages in the Dressing Room — climbing from Extra -> Day Player -> Supporting Lead -> Box Office Draw -> A-List Legend with automatic titles, frames, and bonus scripts.',
       ),
     ],
     rulesTable: [
       ModeRulebookTableRow(
-        phaseOrMetric: 'Unbroken Deadpan Lock',
-        mechanicsAndCue: 'Zero smiles or laughter for full 30s take',
-        multiplierOrWeight: '1.20x Multiplier',
+        phaseOrMetric: 'Daily Call Completion',
+        mechanicsAndCue: 'Complete UTC Audition of the Day (1/day bonus)',
+        multiplierOrWeight: '+2 AI Tokens',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: '10s Vocal Streak',
-        mechanicsAndCue: 'Sustained projection triggers Persona Cut-In',
-        multiplierOrWeight: '+150 Streak XP',
+        phaseOrMetric: '7-Day Streak Milestone',
+        mechanicsAndCue: 'Consecutive UTC days on the Daily Call Sheet',
+        multiplierOrWeight: '+5 AI Tokens Bonus',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Character Broken Siren',
-        mechanicsAndCue: 'Caught laughing/smirking on camera',
-        multiplierOrWeight: '-15.0 Pts Penalty',
+        phaseOrMetric: '5-Pillar Skill Radar',
+        mechanicsAndCue: 'Drama · Facial · Vocal · Comedic · Improv',
+        multiplierOrWeight: '60fps Gold & Cyan',
+      ),
+      ModeRulebookTableRow(
+        phaseOrMetric: 'Rank Ladder (5 Tiers)',
+        mechanicsAndCue: 'Auto-unlocks Titles, Frames & Exclusive Scripts',
+        multiplierOrWeight: '0 -> 25+ Takes',
       ),
     ],
     interactiveTip:
-        'Tap the hazard tester below to simulate a Tomato Splat vs. Unbroken Method Streak.',
-    tryModeButtonLabel: '🚀 TRY STONE-FACED MODE NOW',
+        'Tap the Streak & Deadpan preview below to inspect how consistent daily auditions build momentum.',
+    tryModeButtonLabel: '📋 OPEN DAILY CALL SHEET',
   ),
   InstructionStorySlide(
     stepNumber: 5,
-    tabPillLabel: '🏆 3-ACT BLOCKBUSTER',
-    badgeLabel: 'MODE 05 · ESCALATING 3-ROUND CHAMPIONSHIP ARC',
-    title: 'The 3-Act Blockbuster Tournament',
+    tabPillLabel: '🥋 WARM-UP DOJO',
+    badgeLabel: 'TAB 05 · 100% ON-DEVICE · ZERO TOKENS · ZERO CLOUD CALLS',
+    title: 'Acting Warm-Up Dojo (Zero-Token On-Device Drills)',
     subtitle:
-        'Compete across a structured 3-round feature-film arc—Act I: The Setup, Act II: The Plot Twist, and Act III: The Showstopper Climax (1.5x Weight) to crown the overall champion.',
-    heroIcon: Icons.emoji_events_rounded,
-    neonAccent: Color(0xFFFFD700),
+        'Train your poker face, vocal projection range, and instant emotional reflexes using 100% on-device camera & microphone sensors — ZERO AI tokens spent and ZERO network calls!',
+    heroIcon: Icons.fitness_center_rounded,
+    neonAccent: Color(0xFF10B981),
     points: [
       InstructionHighlightPoint(
-        icon: Icons.looks_one_rounded,
-        heading: 'Act I (The Cold Open) & Act II (The Complication)',
+        icon: Icons.sentiment_neutral_rounded,
+        heading: 'Drill 1: Stone-Faced Poker Test (45s)',
         detail:
-            'Act I establishes your baseline character score (1.0x). Act II automatically arms the 15-second Director Curveball (+5.0 Twist Bonus) to test your range.',
+            'Stare down absurd comedy prompts while `FacialTelemetryEngine` measures every smile break against your calibrated Neutral Face Baseline. Zero smirks earns an S-Rank!',
       ),
       InstructionHighlightPoint(
-        icon: Icons.local_fire_department_rounded,
-        heading: 'Act III: The Showstopper Climax (1.50x Score Weight)',
+        icon: Icons.graphic_eq_rounded,
+        heading: 'Drill 2: Whisper-to-Roar Vocal Range (45s)',
         detail:
-            'Everything is on the line in Act III—scores are weighted at 1.50x so any actor can stage a legendary comeback on the final take.',
+            'Ride the glowing neon VU column cleanly between the Whisper zone (-38 dBFS) and Roar zone (-12 dBFS) powered by on-device PCM16 sampling via `AudioProsodySampler`.',
       ),
       InstructionHighlightPoint(
-        icon: Icons.workspace_premium_rounded,
-        heading: 'Official Playbill & Golden Statuette Ceremony',
+        icon: Icons.timer_rounded,
+        heading: 'Drill 3: Rapid Emotion Switch Stopwatch (45s)',
         detail:
-            'Completing all 3 acts awards a 1.25x Career XP bonus and engraves your composite record in the Career Trophy Room.',
+            'Hit Shock -> Smirk -> Deadpan -> Fury on cue as the millisecond stopwatch clocks your facial transition latency. Beat your personal best S / A / B / C grade anytime!',
       ),
     ],
     rulesTable: [
       ModeRulebookTableRow(
-        phaseOrMetric: 'Act I · The Setup',
-        mechanicsAndCue: 'Establish character & emotional baseline',
-        multiplierOrWeight: '1.00x Weight',
+        phaseOrMetric: 'S-Rank Target',
+        mechanicsAndCue: 'Elite control / low reaction latency / wide dB range',
+        multiplierOrWeight: '90.0 – 100.0',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Act II · The Twist',
-        mechanicsAndCue: 'Mandatory 15s Director Curveball pivot',
-        multiplierOrWeight: '1.25x + +5.0 Twist',
+        phaseOrMetric: 'A-Rank Target',
+        mechanicsAndCue: 'Strong composure with rare micro-breaks',
+        multiplierOrWeight: '78.0 – 89.9',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Act III · The Climax',
-        mechanicsAndCue: 'High-intensity showstopper finale',
-        multiplierOrWeight: '1.50x Weight',
+        phaseOrMetric: 'B / C Rank Target',
+        mechanicsAndCue: 'B: 64.0–77.9 · C: < 64.0 — tap DRILL AGAIN',
+        multiplierOrWeight: '0.0 – 77.9',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Tournament Wrap Bonus',
-        mechanicsAndCue: 'Full 3-Act Playbill completion reward',
-        multiplierOrWeight: '1.25x Career XP',
+        phaseOrMetric: 'Cloud / Token Cost',
+        mechanicsAndCue: 'Strict on-device sensors only (0 API requests)',
+        multiplierOrWeight: '0 Tokens · Free',
       ),
     ],
     interactiveTip:
-        'Tap through the 3-Act Playbill preview below to see how cumulative tournament points scale.',
-    tryModeButtonLabel: '🚀 TRY 3-ACT BLOCKBUSTER NOW',
+        'Tap the Act preview below to visualize moving from Drill 1 (Poker) -> Drill 2 (Vocal) -> Drill 3 (Switch).',
+    tryModeButtonLabel: '🥋 ENTER WARM-UP DOJO',
   ),
   InstructionStorySlide(
     stepNumber: 6,
-    tabPillLabel: '🔞 18+ SPEAKEASY & LIFE IS IMPROV',
-    badgeLabel: 'MODE 06 · RATED-R / TV-MA VAULT & UNDERCOVER DARES',
-    title: '18+ Midnight Speakeasy & "Life Is Improv"',
+    tabPillLabel: '🎭 MULTIPLAYER & TWISTS',
+    badgeLabel: 'TAB 06 · 6-DIGIT ROOMS, DEEP LINKS, TWISTS & AWARDS',
+    title: 'Multiplayer, Invite Links, Director\'s Twists & Superlatives',
     subtitle:
-        'Unlock 60 uncensored Rated-R / TV-MA comedy & drama scripts across 3 Spice Tiers (up to 1.35x), spin the Double-or-Nothing Dare Wheel, or take undercover dares into the real world!',
-    heroIcon: Icons.nightlife_rounded,
+        'Host 2–8 actors over LiveKit SFU or pass one phone on the couch, share clickable `/room/123456` invites, vote live Director\'s Twist tarot cards, and collect 24K Gold Superlative trophies.',
+    heroIcon: Icons.groups_3_rounded,
     neonAccent: Color(0xFFA855F7),
     points: [
       InstructionHighlightPoint(
-        icon: Icons.whatshot_rounded,
-        heading: '60 Uncut Rated-R / TV-MA Scripts Across 3 Spice Tiers',
+        icon: Icons.link_rounded,
+        heading: 'Clickable Invite Deep Links (/room/123456 & ?room=123456)',
         detail:
-            'Filter between 🔥 Tier 1: Messy Hookups & Raunchy Comedy [1.15x], 💋 Tier 2: Bedroom Walk-Ins & Seductive Noir [1.25x], and 🧨 Tier 3: Unhinged TV-MA Meltdowns & Filthy Roasts [1.35x].',
+            'Share clean links via the Green Room or Dashboard 2 Invites tab. Recipients on Android, iOS PWA, or Web jump straight into the 6-digit room — plus Bluetooth/AirPods route guards protect your mic automatically.',
       ),
       InstructionHighlightPoint(
-        icon: Icons.casino_rounded,
-        heading: 'Speakeasy Dare Wheel (Double-or-Nothing Subtext)',
+        icon: Icons.style_rounded,
+        heading: '6 Illustrated Director\'s Twist Tarot Cards',
         detail:
-            'Spin the neon wheel to pair a random 18+ script with a hilarious physical/vocal Subtext Dare (+1.25x bonus if nailed, -10 pts if you chicken out).',
+            'Spectators vote live for Whisper Only, Soap Opera Over-Acting, Zero Blinking, Movie Trailer Voice, Deadpan Robot, or Dramatic Pause Every 3 Words. Winning twists flash a 1.4s diagonal cut-in and are scored directly by the AI Judge!',
       ),
       InstructionHighlightPoint(
-        icon: Icons.visibility_off_rounded,
-        heading: '🕵️ "Life Is Improv" Real-World Stealth / POV Mode (1.50x XP)',
+        icon: Icons.emoji_events_rounded,
+        heading: 'Cast Superlatives & Duet Co-Star Chemistry %',
         detail:
-            'Tap The Undercover Speakeasy Improviser portrait to 3D-flip a Classified Secret Dare Dossier for a House Party, Coffee Shop, Elevator, or Couch Roast, then launch the dimmed Stealth / POV Camera!',
+            'At the Synchronized Awards Finale, real match telemetry crowns Scene Stealer, Ice-Cold Deadpan, Biggest Plot-Twist Save, and Vocal Powerhouse — plus Screen Test Duet Chemistry %!',
       ),
     ],
     rulesTable: [
       ModeRulebookTableRow(
-        phaseOrMetric: '🔥 Spice Tier 1',
-        mechanicsAndCue: 'Messy Hookups, Walk-Of-Shame & Raunchy Comedy',
-        multiplierOrWeight: '1.15x Multiplier',
+        phaseOrMetric: '6-Digit Room Invite',
+        mechanicsAndCue: 'https://act-like-it.vercel.app/room/123456',
+        multiplierOrWeight: '2–8 Live Actors',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: '💋 Spice Tier 2',
-        mechanicsAndCue: 'Bedroom Walk-Ins, Seductive Noir & Petty Exes',
-        multiplierOrWeight: '1.25x Multiplier',
+        phaseOrMetric: 'Director\'s Twist Deck',
+        mechanicsAndCue: '6 Tarot Cards synced via Supabase Realtime Broadcast',
+        multiplierOrWeight: 'Scored by AI Judge',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: '🧨 Spice Tier 3',
-        mechanicsAndCue: 'Unhinged TV-MA Meltdowns & Filthy Roasts',
-        multiplierOrWeight: '1.35x Multiplier',
+        phaseOrMetric: 'Cast Superlatives (4)',
+        mechanicsAndCue: 'Scene Stealer · Deadpan · Twist Save · Vocal Power',
+        multiplierOrWeight: '24K Gold Trophies',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: '🕵️ Life Is Improv',
-        mechanicsAndCue: 'Real-world Stealth POV + 15s Haptic Escalation',
-        multiplierOrWeight: '1.50x XP + 2 Tokens',
+        phaseOrMetric: 'Duet Chemistry %',
+        mechanicsAndCue: 'Lead A / Lead B score sync & handoff cadence',
+        multiplierOrWeight: '0% – 100% Bond',
       ),
     ],
     interactiveTip:
-        'Tap the Classified Speakeasy Dossier preview below to cycle Spice Tiers and Secret Dares.',
-    tryModeButtonLabel: '🚀 ENTER 18+ MIDNIGHT SPEAKEASY',
+        'Cycle the Spice/Twist preview below to simulate audience votes locking in before a live take.',
+    tryModeButtonLabel: '🚀 HOST OR JOIN A ROOM',
   ),
   InstructionStorySlide(
     stepNumber: 7,
-    tabPillLabel: '🌍 DAILY CATTLE CALL & CUTTING ROOM',
-    badgeLabel: 'MODE 07 · GLOBAL DAILY SCENE & VIRAL REEL FEED',
-    title: 'Daily Cattle Call & The Cutting Room Floor',
+    tabPillLabel: '✍️ STUDIO, REELS & 18+',
+    badgeLabel: 'TAB 07 · WRITER\'S ROOM, 9:16 SHARE CARDS & SPEAKEASY',
+    title: 'Custom Scene Studio, 9:16 Premiere Reels & 18+ Speakeasy',
     subtitle:
-        'Compete in Today\'s Global Scene for the Box Office Top 10, then swipe through The Cutting Room Floor to rate reels, drop 5s Voice Roasts, and earn free AI Tokens!',
-    heroIcon: Icons.public_rounded,
+        'Write & share your own 30-second parody scripts locally at zero cloud cost, export vertical 9:16 Premiere Reel movie posters for TikTok/Reels, or unlock the 18+ Midnight Speakeasy.',
+    heroIcon: Icons.movie_edit,
     neonAccent: Color(0xFFE11342),
     points: [
       InstructionHighlightPoint(
-        icon: Icons.wb_sunny_rounded,
-        heading: 'Today\'s Global Scene (24-Hour Daily Cattle Call)',
+        icon: Icons.edit_note_rounded,
+        heading: 'Custom Scene Studio / Writer\'s Room (\$0 Local)',
         detail:
-            'Every 24 hours, every actor worldwide gets the exact same Featured Script on the Main Dashboard. Audition to climb Today\'s Box Office Top 10.',
+            'Craft Title, Genre, Co-Star Setup Line, Actor Script, and 15s Curveball guarded by our client-side safety filter and teleprompter character caps. Save per profile, edit/delete, Play Solo, or share straight into a 6-digit room!',
       ),
       InstructionHighlightPoint(
-        icon: Icons.auto_awesome_motion_rounded,
-        heading: 'The Cutting Room Floor (Auto-Prepends Your Latest Take)',
+        icon: Icons.share_rounded,
+        heading: '9:16 Viral Premiere Reel Share Card Exporter',
         detail:
-            'Your completed soundstage takes automatically publish to Reel #1! Swipe vertically with snappy page physics, throw Golden Roses, or record a 5s Voice Roast.',
+            'Export a crisp vertical movie poster + graphic-novel splash cover featuring your peak frame/avatar, 24K Gold Score Seal, 3-Judge Pull Quote, and billing block — watermark-free for VIP & Founder accounts.',
       ),
       InstructionHighlightPoint(
-        icon: Icons.assignment_turned_in_rounded,
-        heading: '🎬 Casting Director Duty (Judge 5 Reels = +2 Free AI Tokens)',
+        icon: Icons.nightlife_rounded,
+        heading: '18+ Midnight Speakeasy & Cutting Room Floor',
         detail:
-            'Tap The Ruthless Casting Director card and stamp 1–5 ★ Golden Ratings on 5 community reels to claim +2 Free AI Telemetrics Tokens daily.',
+            'Age-verified adults unlock 60 uncensored Rated-R/TV-MA scripts across 3 Spice Tiers (up to 1.35x) plus "Life Is Improv" real-world stealth dares, alongside the Cutting Room Floor (+2 AI Tokens for judging 5 reels).',
       ),
     ],
     rulesTable: [
       ModeRulebookTableRow(
-        phaseOrMetric: 'Daily Cattle Call',
-        mechanicsAndCue: 'Global 24h scene challenge on Main Dashboard',
-        multiplierOrWeight: 'Global Top 10 Badge',
+        phaseOrMetric: 'Writer\'s Room Scripts',
+        mechanicsAndCue: 'Safety filter · teleprompter caps · solo or room share',
+        multiplierOrWeight: '\$0 Local Storage',
       ),
       ModeRulebookTableRow(
-        phaseOrMetric: 'Casting Director Duty',
-        mechanicsAndCue: 'Stamp 1–5 ★ ratings on 5 Cutting Room reels',
+        phaseOrMetric: '9:16 Premiere Reel',
+        mechanicsAndCue: 'Off-main-thread PNG export + Web download fallback',
+        multiplierOrWeight: 'VIP No Watermark',
+      ),
+      ModeRulebookTableRow(
+        phaseOrMetric: '18+ Midnight Speakeasy',
+        mechanicsAndCue: 'Age-gated 3 Spice Tiers + Life Is Improv stealth POV',
+        multiplierOrWeight: '1.15x – 1.50x',
+      ),
+      ModeRulebookTableRow(
+        phaseOrMetric: 'Cutting Room Duty',
+        mechanicsAndCue: 'Rate 5 community reels with 1–5 ★ stamps daily',
         multiplierOrWeight: '+2 Free AI Tokens',
-      ),
-      ModeRulebookTableRow(
-        phaseOrMetric: '5s Voice Roast & Stamp',
-        mechanicsAndCue: 'Play roast through animated avatar + Critic Stamp',
-        multiplierOrWeight: 'Viral Crowd Hype',
-      ),
-      ModeRulebookTableRow(
-        phaseOrMetric: 'Sunday Night Awards',
-        mechanicsAndCue: '7-day rolling leaderboard across 4 categories',
-        multiplierOrWeight: 'Walk of Fame Star',
       ),
     ],
     interactiveTip:
-        'Tap the Casting Director Duty counter below to simulate stamping 5 reels for +2 AI Tokens.',
-    tryModeButtonLabel: '🚀 OPEN THE CUTTING ROOM FLOOR',
+        'Tap the reaction counter below to test daily Casting Director Duty stamping progress.',
+    tryModeButtonLabel: '✍️ OPEN WRITER\'S ROOM',
   ),
 ];
 
@@ -577,7 +581,14 @@ class _InteractiveInstructionsScreenState
     final cfg = GameSettingsModal.latestConfig;
 
     switch (modeIndex) {
-      case 0: // Core Soundstage
+      case 0: // Escalade Arrival & Unified Settings Hub
+        Navigator.of(context).pushReplacement(
+          StageSharedTransitionRoute(
+            page: const StudioSettingsScreen(),
+          ),
+        );
+        break;
+      case 1: // Soundstage, Pre-Take Check & Tri-Modal Judging
         GameSettingsModal.latestConfig = cfg.copyWith(
           screenTestDuetMode: false,
           stoneFacedNoLaughHazard: false,
@@ -590,54 +601,38 @@ class _InteractiveInstructionsScreenState
           ),
         );
         break;
-      case 1: // Ensemble & Pass-and-Play
+      case 2: // Story Mode (35 Episodes) & Quick Play
+        Navigator.of(context).pushReplacement(
+          StageSharedTransitionRoute(
+            page: const StoryHubScreen(),
+          ),
+        );
+        break;
+      case 3: // Daily Call Sheet, Working Actor Streak & 24K Skill Radar
+        Navigator.of(context).pushReplacement(
+          StageSharedTransitionRoute(
+            page: const DailyCallSheetScreen(),
+          ),
+        );
+        break;
+      case 4: // Zero-Token Acting Warm-Up Dojo
+        Navigator.of(context).pushReplacement(
+          StageSharedTransitionRoute(
+            page: const ActingWarmupDojoScreen(),
+          ),
+        );
+        break;
+      case 5: // Multiplayer, Deep Links, Director's Twist Cards & Superlatives
         Navigator.of(context).pushReplacement(
           StageSharedTransitionRoute(
             page: const LobbyMatchmakingScreen(startInJoinMode: false),
           ),
         );
         break;
-      case 2: // Screen Test Duet
-        GameSettingsModal.latestConfig = cfg.copyWith(
-          screenTestDuetMode: true,
-        );
+      case 6: // Custom Scene Studio / Writer's Room (+ 9:16 Reels & 18+)
         Navigator.of(context).pushReplacement(
           StageSharedTransitionRoute(
-            page: const LobbyMatchmakingScreen(startInJoinMode: false),
-          ),
-        );
-        break;
-      case 3: // Stone-Faced Hazard
-        GameSettingsModal.latestConfig = cfg.copyWith(
-          stoneFacedNoLaughHazard: true,
-        );
-        Navigator.of(context).pushReplacement(
-          StageSharedTransitionRoute(
-            page: const LobbyMatchmakingScreen(startInJoinMode: false),
-          ),
-        );
-        break;
-      case 4: // 3-Act Blockbuster
-        GameSettingsModal.latestConfig = cfg.copyWith(
-          threeActBlockbusterTournament: true,
-        );
-        Navigator.of(context).pushReplacement(
-          StageSharedTransitionRoute(
-            page: const LobbyMatchmakingScreen(startInJoinMode: false),
-          ),
-        );
-        break;
-      case 5: // 18+ Speakeasy & Life Is Improv
-        Navigator.of(context).pushReplacement(
-          StageSharedTransitionRoute(
-            page: const LateNightAfterHoursScreen(),
-          ),
-        );
-        break;
-      case 6: // Daily Cattle Call & Cutting Room
-        Navigator.of(context).pushReplacement(
-          StageSharedTransitionRoute(
-            page: const CuttingRoomFeedScreen(),
+            page: const CustomSceneStudioScreen(initialTabIndex: 0),
           ),
         );
         break;
@@ -672,6 +667,47 @@ class _InteractiveInstructionsScreenState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildMoviolaSprocketHeader(currentSlide),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  child: StudioQuickJumpBar(
+                    compact: true,
+                    activeId: _currentIndex <= 2
+                        ? 'solo_story'
+                        : (_currentIndex == 3 || _currentIndex == 4
+                            ? 'dojo_daily'
+                            : (_currentIndex == 5 ? 'party_duets' : 'studio_18')),
+                    items: <StudioQuickJumpItem>[
+                      StudioQuickJumpItem(
+                        id: 'solo_story',
+                        label: 'Limo & Stage',
+                        icon: Icons.movie_filter_rounded,
+                        accentColor: const Color(0xFFFFD700),
+                        onTap: () => _goToSlide(0),
+                      ),
+                      StudioQuickJumpItem(
+                        id: 'dojo_daily',
+                        label: 'Daily & Dojo',
+                        icon: Icons.fitness_center_rounded,
+                        accentColor: const Color(0xFF10B981),
+                        onTap: () => _goToSlide(3),
+                      ),
+                      StudioQuickJumpItem(
+                        id: 'party_duets',
+                        label: 'Twists & Party',
+                        icon: Icons.groups_3_rounded,
+                        accentColor: const Color(0xFF0CB6D4),
+                        onTap: () => _goToSlide(5),
+                      ),
+                      StudioQuickJumpItem(
+                        id: 'studio_18',
+                        label: 'Studio & 18+',
+                        icon: Icons.movie_edit,
+                        accentColor: const Color(0xFFE11342),
+                        onTap: () => _goToSlide(6),
+                      ),
+                    ],
+                  ),
+                ),
                 _buildModeSelectorTabBar(),
                 Expanded(
                   child: PageView.builder(

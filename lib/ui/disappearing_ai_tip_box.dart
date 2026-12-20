@@ -20,6 +20,8 @@ class DisappearingAiTipBox extends StatefulWidget {
   final Alignment alignment;
   final EdgeInsets padding;
   final VoidCallback? onDismissed;
+  final String? actionLabel;
+  final VoidCallback? onActionTap;
 
   const DisappearingAiTipBox({
     super.key,
@@ -30,6 +32,8 @@ class DisappearingAiTipBox extends StatefulWidget {
     this.alignment = Alignment.topCenter,
     this.padding = const EdgeInsets.fromLTRB(14, 12, 14, 0),
     this.onDismissed,
+    this.actionLabel,
+    this.onActionTap,
   });
 
   @override
@@ -338,6 +342,62 @@ class DisappearingAiTipBoxState extends State<DisappearingAiTipBox>
                                                 ),
                                               ),
                                             ),
+                                            if (widget.actionLabel != null &&
+                                                widget.actionLabel!.trim().isNotEmpty &&
+                                                widget.onActionTap != null) ...[
+                                              const SizedBox(height: 8),
+                                              SizedBox(
+                                                width: double.infinity,
+                                                height: 44,
+                                                child: ElevatedButton.icon(
+                                                  style: ElevatedButton.styleFrom(
+                                                    backgroundColor:
+                                                        const Color(0xFFFFD700),
+                                                    foregroundColor:
+                                                        const Color(0xFF05070B),
+                                                    elevation: 0,
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                      horizontal: 14,
+                                                      vertical: 8,
+                                                    ),
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(10),
+                                                      side: const BorderSide(
+                                                        color: Color(0xFF05070B),
+                                                        width: 2.0,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  onPressed: () {
+                                                    HapticFeedback.heavyImpact();
+                                                    dismiss();
+                                                    widget.onActionTap!.call();
+                                                  },
+                                                  icon: const Icon(
+                                                    Icons.replay_rounded,
+                                                    size: 16,
+                                                    color: Color(0xFF05070B),
+                                                  ),
+                                                  label: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      widget.actionLabel!
+                                                          .toUpperCase(),
+                                                      style: const TextStyle(
+                                                        fontFamily: 'monospace',
+                                                        fontSize: 11.2,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        letterSpacing: 0.7,
+                                                        color: Color(0xFF05070B),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ],
                                         ),
                                       ),

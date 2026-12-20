@@ -191,7 +191,8 @@
     };
   }
 
-  function buildSampleFromResult(result, elapsedMs) {
+  function buildSampleFromResult(result, elapsedMs, frameLuma) {
+    var safeLuma = Number(clamp(typeof frameLuma === 'number' ? frameLuma : 0.55, 0.0, 1.0).toFixed(3));
     if (
       !result ||
       !result.faceLandmarks ||
@@ -200,6 +201,7 @@
       return JSON.stringify({
         elapsedMs: elapsedMs || 0,
         faceDetected: false,
+        frameLuma: safeLuma,
       });
     }
 
@@ -275,6 +277,7 @@
     return JSON.stringify({
       elapsedMs: elapsedMs || 0,
       faceDetected: true,
+      frameLuma: safeLuma,
       faceScaleRatio: Number(faceH.toFixed(4)),
       faceWidthRatio: Number(faceW.toFixed(4)),
       centerOffsetX: Number(centerOffsetX.toFixed(4)),
@@ -386,8 +389,27 @@
       }
       if (!scratchCtx) return null;
       scratchCtx.drawImage(video, 0, 0, targetW, targetH);
+      var frameLuma = 0.55;
+      try {
+        var imgData = scratchCtx.getImageData(0, 0, targetW, targetH).data;
+        var totalPx = targetW * targetH;
+        var stride = Math.max(1, Math.floor(totalPx / 64));
+        var lumaSum = 0.0;
+        var lumaCount = 0;
+        for (var p = 0; p < totalPx && lumaCount < 64; p += stride) {
+          var off = p * 4;
+          lumaSum +=
+            0.299 * imgData[off] +
+            0.587 * imgData[off + 1] +
+            0.114 * imgData[off + 2];
+          lumaCount++;
+        }
+        if (lumaCount > 0) {
+          frameLuma = clamp(lumaSum / lumaCount / 255.0, 0.0, 1.0);
+        }
+      } catch (_lumaErr) {}
       var result = landmarker.detect(scratchCanvas);
-      return buildSampleFromResult(result, elapsedMs);
+      return buildSampleFromResult(result, elapsedMs, frameLuma);
     } catch (_err) {
       return null;
     }

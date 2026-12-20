@@ -41,6 +41,8 @@ class StoryAssetRegistry {
   StoryAssetRegistry._();
 
   static const String manifestPath = 'assets/master_assets_manifest.json';
+  static const String newAssets101ManifestPath =
+      'assets/new_assets101_manifest.json';
 
   /// Optional CDN base URL (e.g. `https://<project>.supabase.co/storage/v1/object/public/story-media`)
   static const String _cdnBaseUrl = String.fromEnvironment(
@@ -196,10 +198,16 @@ class StoryAssetRegistry {
     'the_late_night_host': 'assets/characters/the_late_night_host.jpg',
     'the_critic': 'assets/characters/the_critic.jpg',
     'the_scene_stealer': 'assets/characters/the_scene_stealer.jpg',
+    'char_manager_ricky': 'assets/characters/char_manager_ricky.webp',
     'oscar_titan': 'assets/characters/oscar_titan.jpg',
   };
 
-  /// Bundled `.jpg` portraits already committed in `assets/characters/` for zero-flash fallback.
+  /// Bundled `.mp4` animated character loops (`assets/characters/loops/`).
+  static const Map<String, String> characterVideoLoops = <String, String>{
+    'char_manager_ricky': 'assets/characters/loops/char_manager_ricky.mp4',
+  };
+
+  /// Bundled `.jpg` / `.webp` portraits already committed in `assets/characters/` for zero-flash fallback.
   static const Map<String, String> characterJpgFallbacks = <String, String>{
     'the_director': 'assets/characters/the_director.jpg',
     'the_paparazzi': 'assets/characters/the_paparazzi.jpg',
@@ -215,6 +223,7 @@ class StoryAssetRegistry {
     'the_late_night_host': 'assets/characters/the_late_night_host.jpg',
     'the_critic': 'assets/characters/the_critic.jpg',
     'the_scene_stealer': 'assets/characters/the_scene_stealer.jpg',
+    'char_manager_ricky': 'assets/characters/char_manager_ricky.webp',
     'oscar_titan': 'assets/characters/oscar_titan.jpg',
   };
 

@@ -17,7 +17,9 @@ class BoondocksAvatarArchetype {
   final Color rimAccentColor;
   final Color shadowBlockColor;
   final IconData signatureIcon;
-  final int silhouetteStyle; // 0..13 distinct head/accessory silhouettes
+  final int silhouetteStyle; // 0..14 distinct head/accessory silhouettes
+  final String? customAssetPath;
+  final String? loopVideoPath;
 
   const BoondocksAvatarArchetype({
     required this.id,
@@ -30,10 +32,12 @@ class BoondocksAvatarArchetype {
     required this.shadowBlockColor,
     required this.signatureIcon,
     required this.silhouetteStyle,
+    this.customAssetPath,
+    this.loopVideoPath,
   });
 
   /// Canonical bundled asset path for this character's official illustration.
-  String get assetPath => 'assets/characters/$id.jpg';
+  String get assetPath => customAssetPath ?? 'assets/characters/$id.jpg';
 
   /// Compact badge label for the Soundstage HUD.
   String get shortBadge => roleBadge;
@@ -227,7 +231,30 @@ const List<BoondocksAvatarArchetype> kFourteenAvatarArchetypes =
     signatureIcon: Icons.auto_awesome_rounded,
     silhouetteStyle: 13,
   ),
+  kRickyBanksManagerArchetype,
 ];
+
+/// Character #15 — Ricky "The Closer" Banks (Executive Talent Manager & Agent).
+const BoondocksAvatarArchetype kRickyBanksManagerArchetype =
+    BoondocksAvatarArchetype(
+  id: 'char_manager_ricky',
+  name: 'RICKY "THE CLOSER" BANKS',
+  roleBadge: 'TALENT MANAGER / AGENT',
+  catchphrase: '"Sign the dotted line, kid — the Escalade is waiting outside."',
+  redCarpetActivity:
+      'Tailored midnight-gold executive suit with gold contract clipboard & fountain pen inside the 2027 Escalade',
+  primaryInkColor: Color(0xFFFFD700),
+  rimAccentColor: Color(0xFFF5DEB3),
+  shadowBlockColor: Color(0xFF1F1605),
+  signatureIcon: Icons.business_center_rounded,
+  silhouetteStyle: 14,
+  customAssetPath: 'assets/characters/char_manager_ricky.webp',
+  loopVideoPath: 'assets/characters/loops/char_manager_ricky.mp4',
+);
+
+/// Full 15-character studio cast registry (14 original archetypes + Ricky "The Closer" Banks).
+const List<BoondocksAvatarArchetype> kStudioCastArchetypes =
+    kFourteenAvatarArchetypes;
 
 /// Tier 5 Season 1 Finale Reward Archetype ("24K OSCAR TITAN" — unlocked FREE upon beating Act V).
 const BoondocksAvatarArchetype kOscarTitanRewardArchetype =
@@ -308,6 +335,12 @@ BoondocksAvatarArchetype resolveAvatarArchetype(String? id) {
   }
   if (normalized.contains('critic') || normalized.contains('arthur')) {
     return kFourteenAvatarArchetypes[12];
+  }
+  if (normalized.contains('ricky') ||
+      normalized.contains('closer') ||
+      normalized.contains('manager') ||
+      normalized.contains('agent')) {
+    return kRickyBanksManagerArchetype;
   }
   if (normalized.contains('electric') ||
       normalized.contains('ziggy') ||

@@ -83,6 +83,10 @@ class SoundstageAudioController extends ChangeNotifier
   static const String _prefsVolumeKey = 'soundstage_master_volume_v2';
   static const String _prefsMusicVolKey = 'soundstage_music_volume_v2';
   static const String _prefsSfxVolKey = 'soundstage_sfx_volume_v2';
+  static const String _prefsCoStarVoiceVolKey =
+      'soundstage_costar_voice_volume_v2';
+  static const String _prefsBluetoothGuardKey =
+      'soundstage_bluetooth_route_guard_v2';
 
   static const String _kIntroThemeAsset = 'audio/intro_theme.mp3';
   static const String _kDashboardThemeAsset = 'audio/dashboard_theme.mp3';
@@ -112,6 +116,8 @@ class SoundstageAudioController extends ChangeNotifier
   double _masterVolume = 0.72;
   double _musicVolume = 0.42;
   double _sfxVolume = 0.75;
+  double _coStarVoiceVolume = 0.96;
+  bool _bluetoothRouteGuardEnabled = true;
 
   SoundstageZone _activeZone = SoundstageZone.redCarpetDashboard;
   String? _currentMusicAsset;
@@ -149,6 +155,8 @@ class SoundstageAudioController extends ChangeNotifier
   double get masterVolume => _masterVolume;
   double get musicVolume => _musicVolume;
   double get sfxVolume => _sfxVolume;
+  double get coStarVoiceVolume => _coStarVoiceVolume;
+  bool get bluetoothRouteGuardEnabled => _bluetoothRouteGuardEnabled;
   SoundstageZone get activeZone => _activeZone;
   bool get isMusicPlaying => _musicPlaying;
   bool get isSilentZoneActive => isSilentZone(_activeZone);
@@ -278,7 +286,7 @@ class SoundstageAudioController extends ChangeNotifier
   /// Target playback gain for Single-Player podcast-mastered Co-Star & Director MP3s.
   double get effectiveDialogueVolume {
     if (!_masterEnabled) return 0.0;
-    return (_masterVolume * 0.96).clamp(0.0, 1.0).toDouble();
+    return (_masterVolume * _coStarVoiceVolume).clamp(0.0, 1.0).toDouble();
   }
 
   /// Smoothly ducks looping background music while podcast-grade dialogue MP3s speak,
@@ -316,6 +324,11 @@ class SoundstageAudioController extends ChangeNotifier
           (prefs.getDouble(_prefsMusicVolKey) ?? 0.42).clamp(0.0, 1.0).toDouble();
       _sfxVolume =
           (prefs.getDouble(_prefsSfxVolKey) ?? 0.75).clamp(0.0, 1.0).toDouble();
+      _coStarVoiceVolume = (prefs.getDouble(_prefsCoStarVoiceVolKey) ?? 0.96)
+          .clamp(0.0, 1.0)
+          .toDouble();
+      _bluetoothRouteGuardEnabled =
+          prefs.getBool(_prefsBluetoothGuardKey) ?? true;
     } catch (_) {}
 
     try {
@@ -957,6 +970,24 @@ class SoundstageAudioController extends ChangeNotifier
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(_prefsSfxVolKey, _sfxVolume);
+    } catch (_) {}
+  }
+
+  Future<void> setCoStarVoiceVolume(double value) async {
+    _coStarVoiceVolume = value.clamp(0.0, 1.0).toDouble();
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefsCoStarVoiceVolKey, _coStarVoiceVolume);
+    } catch (_) {}
+  }
+
+  Future<void> setBluetoothRouteGuardEnabled(bool enabled) async {
+    _bluetoothRouteGuardEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsBluetoothGuardKey, enabled);
     } catch (_) {}
   }
 

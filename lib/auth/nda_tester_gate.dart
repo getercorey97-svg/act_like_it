@@ -1432,7 +1432,7 @@ class _OfficialClosedAlphaNdaGateWrapperState
   Widget build(BuildContext context) {
     if (_isUnlocked) {
       if (widget.child is SizedBox) {
-        return const LivingMarqueeDashboardScreen();
+        return const EscaladeVipDashboardScreen();
       }
       return widget.child;
     }

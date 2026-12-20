@@ -674,7 +674,10 @@ test('Public Launch Readiness Decisions (1A Founder Session Auth Lockdown, 2A Cl
   );
   const qaOverlayDart = fs.readFileSync('lib/qa/qa_overlay.dart', 'utf8');
   const qaPortalDart = fs.readFileSync('lib/qa/qa_web_portal.dart', 'utf8');
-  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+  const settingsDart =
+    fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8') +
+    '\n' +
+    fs.readFileSync('lib/ui/studio_settings_screen.dart', 'utf8');
   const voiceCalDart = fs.readFileSync(
     'lib/audio/voice_calibration_sheet.dart',
     'utf8'
@@ -748,7 +751,10 @@ test('Soundstage Speech Recognition, Untimed Script Prep Gate, Podcast MP3 Co-St
   const faceStubDart = fs.readFileSync('lib/camera/facial_telemetry_stub.dart', 'utf8');
   const alignerDart = fs.readFileSync('lib/camera/voice_teleprompter_aligner.dart', 'utf8');
   const directorDart = fs.readFileSync('lib/story/single_player_dialogue_director.dart', 'utf8');
-  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+  const settingsDart =
+    fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8') +
+    '\n' +
+    fs.readFileSync('lib/ui/studio_settings_screen.dart', 'utf8');
   const judgingDart = fs.readFileSync('lib/judging_engine.dart', 'utf8');
   const webrtcDart = fs.readFileSync('lib/webrtc_manager.dart', 'utf8');
 
@@ -945,7 +951,10 @@ test('Universal Step-by-Step Match Acknowledgment & Live Turn Status System acro
 
 test('Android Live-Device QA Remediation Pass (P0-P3 Audio, Mic/Face Calibration, Judging Math Lock, Supabase Sync, Premiere Export, Admin Logs & Stage HUD)', () => {
   const audioCtrlDart = fs.readFileSync('lib/ui/soundstage_audio_controller.dart', 'utf8');
-  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+  const settingsDart =
+    fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8') +
+    '\n' +
+    fs.readFileSync('lib/ui/studio_settings_screen.dart', 'utf8');
   const directorDart = fs.readFileSync('lib/story/single_player_dialogue_director.dart', 'utf8');
   const cutsceneDart = fs.readFileSync('lib/story/story_cutscene_screen.dart', 'utf8');
   const voiceBaseDart = fs.readFileSync('lib/audio/voice_baseline.dart', 'utf8');
@@ -1085,7 +1094,10 @@ test('Scientific 3-Minute 3D Facial & Forensic Vocal Biometric Calibration Engin
   const alignerDart = fs.readFileSync('lib/camera/voice_teleprompter_aligner.dart', 'utf8');
   const webrtcDart = fs.readFileSync('lib/webrtc_manager.dart', 'utf8');
   const judgingDart = fs.readFileSync('lib/judging_engine.dart', 'utf8');
-  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+  const settingsDart =
+    fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8') +
+    '\n' +
+    fs.readFileSync('lib/ui/studio_settings_screen.dart', 'utf8');
   const profileDart = fs.readFileSync('lib/profile/actor_profile_screen.dart', 'utf8');
   const onboardingDart = fs.readFileSync('lib/auth/onboarding_questionnaire.dart', 'utf8');
   const authDart = fs.readFileSync('lib/auth/auth_service.dart', 'utf8');
@@ -1211,7 +1223,10 @@ test('Android Single-Owner Mic Pipeline, Co-Star Timer Freeze, Expanded Viewfind
   const permsSheetDart = fs.readFileSync('lib/ui/studio_permissions_gate_sheet.dart', 'utf8');
   const mainDart = fs.readFileSync('lib/main.dart', 'utf8');
   const loginDart = fs.readFileSync('lib/auth/login_screen.dart', 'utf8');
-  const settingsDart = fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8');
+  const settingsDart =
+    fs.readFileSync('lib/ui/game_settings_modal.dart', 'utf8') +
+    '\n' +
+    fs.readFileSync('lib/ui/studio_settings_screen.dart', 'utf8');
 
   // Section 1: Single-Owner Android Mic Pipeline, Non-Focus-Stealing Co-Star Playback & Isolate WAV Encoding
   assert.ok(directorDart.includes('AndroidAudioFocus.none'));

@@ -111,6 +111,180 @@ class DashboardMediaRegistry {
   /// 24K gold wax-sealed crimson Academy Awards envelope reveal.
   static const String transitionVerdictReveal =
       'assets/videos/asset_268816382_1796268834269001.mp4';
+
+  // ---------------------------------------------------------------------------
+  // 22 VERIFIED NEW ASSETS (`assets/new_assets101_manifest.json`)
+  // ---------------------------------------------------------------------------
+
+  /// Character #15: Ricky "The Closer" Banks (Talent Manager / Agent)
+  static const String charManagerRickyStill =
+      'assets/characters/char_manager_ricky.webp';
+  static const String charManagerRickyVideo =
+      'assets/characters/loops/char_manager_ricky.mp4';
+
+  static const StoryMediaSlot charManagerRickySlot = StoryMediaSlot(
+    key: 'char_manager_ricky',
+    label: 'Ricky "The Closer" Banks',
+    stillAssetPath: charManagerRickyStill,
+    videoAssetPath: charManagerRickyVideo,
+    isSilentLoop: true,
+  );
+
+  /// Dashboard 1 Hero Background: 2027 Escalade VIP Arrival POV
+  static const String dash1EscaladeBgStill =
+      'assets/dashboard/loops/dash1_escalade_limo_bg.webp';
+  static const String dash1EscaladeBgVideo =
+      'assets/dashboard/loops/dash1_escalade_limo_bg.mp4';
+
+  static const StoryMediaSlot dash1EscaladeBgSlot = StoryMediaSlot(
+    key: 'dash1_escalade_limo_bg',
+    label: '2027 Escalade VIP Arrival',
+    stillAssetPath: dash1EscaladeBgStill,
+    videoAssetPath: dash1EscaladeBgVideo,
+    isSilentLoop: true,
+  );
+
+  /// Dashboard 1 Four Dynamic Cards
+  static const String dash1SinglePlayerStill =
+      'assets/dashboard/loops/dash1_01_single_player.webp';
+  static const String dash1SinglePlayerVideo =
+      'assets/dashboard/loops/dash1_01_single_player.mp4';
+  static const StoryMediaSlot dash1SinglePlayerSlot = StoryMediaSlot(
+    key: 'dash1_01_single_player',
+    label: 'Single Player',
+    stillAssetPath: dash1SinglePlayerStill,
+    videoAssetPath: dash1SinglePlayerVideo,
+    isSilentLoop: true,
+  );
+
+  static const String dash1MultiplayerStill =
+      'assets/dashboard/loops/dash1_02_multiplayer.webp';
+  static const String dash1MultiplayerVideo =
+      'assets/dashboard/loops/dash1_02_multiplayer.mp4';
+  static const StoryMediaSlot dash1MultiplayerSlot = StoryMediaSlot(
+    key: 'dash1_02_multiplayer',
+    label: 'Multiplayer',
+    stillAssetPath: dash1MultiplayerStill,
+    videoAssetPath: dash1MultiplayerVideo,
+    isSilentLoop: true,
+  );
+
+  static const String dash1InvitesStill =
+      'assets/dashboard/loops/dash1_03_invites.webp';
+  static const String dash1InvitesVideo =
+      'assets/dashboard/loops/dash1_03_invites.mp4';
+  static const StoryMediaSlot dash1InvitesSlot = StoryMediaSlot(
+    key: 'dash1_03_invites',
+    label: 'Invites',
+    stillAssetPath: dash1InvitesStill,
+    videoAssetPath: dash1InvitesVideo,
+    isSilentLoop: true,
+  );
+
+  static const String dash1SettingsStill =
+      'assets/dashboard/loops/dash1_04_settings.webp';
+  static const String dash1SettingsVideo =
+      'assets/dashboard/loops/dash1_04_settings.mp4';
+  static const StoryMediaSlot dash1SettingsSlot = StoryMediaSlot(
+    key: 'dash1_04_settings',
+    label: 'Studio Settings',
+    stillAssetPath: dash1SettingsStill,
+    videoAssetPath: dash1SettingsVideo,
+    isSilentLoop: true,
+  );
+
+  /// Dashboard 2 New Feature Loops
+  static const String dash2WarmupDojoStill =
+      'assets/dashboard/loops/dash2_warmup_dojo.webp';
+  static const String dash2WarmupDojoVideo =
+      'assets/dashboard/loops/dash2_warmup_dojo.mp4';
+  static const StoryMediaSlot dash2WarmupDojoSlot = StoryMediaSlot(
+    key: 'dash2_warmup_dojo',
+    label: 'Acting Warm-Up Dojo',
+    stillAssetPath: dash2WarmupDojoStill,
+    videoAssetPath: dash2WarmupDojoVideo,
+    isSilentLoop: true,
+  );
+
+  static const String dash2DailyCallSheetStill =
+      'assets/dashboard/loops/dash2_daily_call_sheet.webp';
+  static const String dash2DailyCallSheetVideo =
+      'assets/dashboard/loops/dash2_daily_call_sheet.mp4';
+  static const StoryMediaSlot dash2DailyCallSheetSlot = StoryMediaSlot(
+    key: 'dash2_daily_call_sheet',
+    label: 'Daily Call Sheet & Streak',
+    stillAssetPath: dash2DailyCallSheetStill,
+    videoAssetPath: dash2DailyCallSheetVideo,
+    isSilentLoop: true,
+  );
+
+  static const String dash2CustomSceneStudioStill =
+      'assets/dashboard/loops/dash2_custom_scene_studio.webp';
+  static const String dash2CustomSceneStudioVideo =
+      'assets/dashboard/loops/dash2_custom_scene_studio.mp4';
+  static const StoryMediaSlot dash2CustomSceneStudioSlot = StoryMediaSlot(
+    key: 'dash2_custom_scene_studio',
+    label: 'Scene Vault & Custom Scene Studio',
+    stillAssetPath: dash2CustomSceneStudioStill,
+    videoAssetPath: dash2CustomSceneStudioVideo,
+    isSilentLoop: true,
+  );
+
+  static const String dash2CareerRadarHubStill =
+      'assets/dashboard/loops/dash2_career_radar_hub.webp';
+  static const String dash2CareerRadarHubVideo =
+      'assets/dashboard/loops/dash2_career_radar_hub.mp4';
+  static const StoryMediaSlot dash2CareerRadarHubSlot = StoryMediaSlot(
+    key: 'dash2_career_radar_hub',
+    label: 'Dressing Room & 24K Skill Radar Hub',
+    stillAssetPath: dash2CareerRadarHubStill,
+    videoAssetPath: dash2CareerRadarHubVideo,
+    isSilentLoop: true,
+  );
+
+  /// Signature Escalade Step-Out Transition (verified on disk)
+  static const String transitionLimoDoorStepOut =
+      'assets/videos/trans_limo_door_step_out.mp4';
+
+  /// Future-Ready Optional Transition Slots (safe rootBundle existence check
+  /// triggers instant 60fps Midnight Premiere & 24K Gold procedural transitions
+  /// until uploaded, then auto-plays the .mp4 with zero code edits).
+  static const String transitionLimoToSettings =
+      'assets/videos/trans_limo_to_settings.mp4';
+  static const String transitionToDailyCall =
+      'assets/videos/trans_to_daily_call.mp4';
+  static const String transitionToWarmupDojo =
+      'assets/videos/trans_to_warmup_dojo.mp4';
+  static const String transitionToWritersRoom =
+      'assets/videos/trans_to_writers_room.mp4';
+  static const String transitionPremiereReelShutter =
+      'assets/videos/trans_premiere_reel_shutter.mp4';
+
+  /// Complete manifest list of all 22 newly pushed assets on `main`.
+  static const List<String> allTwentyTwoNewAssets = <String>[
+    'assets/new_assets101_manifest.json',
+    charManagerRickyStill,
+    charManagerRickyVideo,
+    dash1EscaladeBgStill,
+    dash1EscaladeBgVideo,
+    dash1SinglePlayerStill,
+    dash1SinglePlayerVideo,
+    dash1MultiplayerStill,
+    dash1MultiplayerVideo,
+    dash1InvitesStill,
+    dash1InvitesVideo,
+    dash1SettingsStill,
+    dash1SettingsVideo,
+    dash2WarmupDojoStill,
+    dash2WarmupDojoVideo,
+    dash2DailyCallSheetStill,
+    dash2DailyCallSheetVideo,
+    dash2CustomSceneStudioStill,
+    dash2CustomSceneStudioVideo,
+    dash2CareerRadarHubStill,
+    dash2CareerRadarHubVideo,
+    transitionLimoDoorStepOut,
+  ];
 }
 
 /// Hybrid `.webp` -> `.mp4` -> Animated Fallback Living Media surface.
@@ -141,6 +315,8 @@ class LivingMediaCard extends StatefulWidget {
   final String? fallbackTitle;
   final Widget? overlayChild;
   final VoidCallback? onVideoCompleted;
+  final bool enable3DTouchTilt;
+  final bool showBottomScrim;
 
   const LivingMediaCard({
     super.key,
@@ -157,6 +333,8 @@ class LivingMediaCard extends StatefulWidget {
     this.fallbackTitle,
     this.overlayChild,
     this.onVideoCompleted,
+    this.enable3DTouchTilt = false,
+    this.showBottomScrim = true,
   });
 
   @override
@@ -178,6 +356,8 @@ class _LivingMediaCardState extends State<LivingMediaCard>
   bool _videoFailed = false;
   bool _completionFired = false;
   bool _isSeekingLoopSeam = false;
+  double _tiltX = 0.0;
+  double _tiltY = 0.0;
 
   late final AnimationController _ambientSweepController;
   late final AnimationController _livingPhotoController;
@@ -580,56 +760,115 @@ class _LivingMediaCardState extends State<LivingMediaCard>
   @override
   Widget build(BuildContext context) {
     final ctrl = _controller;
-    return ClipRRect(
-      borderRadius: widget.borderRadius,
-      child: SizedBox(
-        width: widget.width,
-        height: widget.height,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            _buildAnimatedFallbackCanvas(),
-            _buildPosterLayer(),
-            if (!_videoFailed && ctrl != null && ctrl.value.isInitialized)
-              AnimatedOpacity(
-                opacity: _videoReady ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutCubic,
-                child: FittedBox(
-                  fit: widget.fit,
-                  clipBehavior: Clip.hardEdge,
-                  child: SizedBox(
-                    width: ctrl.value.size.width > 0
-                        ? ctrl.value.size.width
-                        : 16,
-                    height: ctrl.value.size.height > 0
-                        ? ctrl.value.size.height
-                        : 9,
-                    child: VideoPlayer(ctrl),
+    return _wrapWithTilt(
+      ClipRRect(
+        borderRadius: widget.borderRadius,
+        child: SizedBox(
+          width: widget.width,
+          height: widget.height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _buildAnimatedFallbackCanvas(),
+              _buildPosterLayer(),
+              if (!_videoFailed && ctrl != null && ctrl.value.isInitialized)
+                AnimatedOpacity(
+                  opacity: _videoReady ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutCubic,
+                  child: FittedBox(
+                    fit: widget.fit,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: ctrl.value.size.width > 0
+                          ? ctrl.value.size.width
+                          : 16,
+                      height: ctrl.value.size.height > 0
+                          ? ctrl.value.size.height
+                          : 9,
+                      child: VideoPlayer(ctrl),
+                    ),
                   ),
                 ),
-              ),
-            // Cinematic dark readability scrim at bottom (non-interactive)
-            const IgnorePointer(
-              ignoring: true,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: <Color>[
-                      Color(0x2207090E),
-                      Color(0x4407090E),
-                      Color(0xD807090E),
-                    ],
+              // Cinematic dark readability scrim at bottom (non-interactive)
+              if (widget.showBottomScrim)
+                const IgnorePointer(
+                  ignoring: true,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: <Color>[
+                          Color(0x2207090E),
+                          Color(0x4407090E),
+                          Color(0xD807090E),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            if (widget.overlayChild != null) widget.overlayChild!,
-          ],
+              if (widget.overlayChild != null) widget.overlayChild!,
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _wrapWithTilt(Widget card) {
+    if (!widget.enable3DTouchTilt) return card;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double w =
+            constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : 240.0;
+        final double h =
+            constraints.maxHeight.isFinite && constraints.maxHeight > 0
+                ? constraints.maxHeight
+                : 180.0;
+        void updateTilt(Offset localPos) {
+          final double nx = ((localPos.dx / w) - 0.5).clamp(-0.5, 0.5).toDouble();
+          final double ny = ((localPos.dy / h) - 0.5).clamp(-0.5, 0.5).toDouble();
+          if (!mounted) return;
+          setState(() {
+            _tiltY = -nx * 0.14;
+            _tiltX = ny * 0.14;
+          });
+        }
+
+        void resetTilt() {
+          if (!mounted) return;
+          setState(() {
+            _tiltX = 0.0;
+            _tiltY = 0.0;
+          });
+        }
+
+        final Matrix4 matrix = Matrix4.identity()
+          ..setEntry(3, 2, 0.0014)
+          ..rotateX(_tiltX)
+          ..rotateY(_tiltY);
+
+        return Listener(
+          onPointerDown: (e) => updateTilt(e.localPosition),
+          onPointerMove: (e) => updateTilt(e.localPosition),
+          onPointerUp: (_) => resetTilt(),
+          onPointerCancel: (_) => resetTilt(),
+          child: TweenAnimationBuilder<Matrix4>(
+            tween: Matrix4Tween(begin: matrix, end: matrix),
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) => Transform(
+              alignment: Alignment.center,
+              transform: value,
+              child: child,
+            ),
+            child: card,
+          ),
+        );
+      },
     );
   }
 }

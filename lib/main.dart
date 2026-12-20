@@ -12,9 +12,12 @@ import 'ui/intro_cinematic.dart';
 import 'offline_manager.dart';
 import 'qa/qa_overlay.dart';
 import 'qa/qa_web_portal.dart';
+import 'auth/auth_service.dart';
+import 'auth/login_screen.dart';
 import 'auth/nda_tester_gate.dart';
 import 'services/system_health_service.dart';
 import 'platform/cross_platform_runtime.dart';
+import 'platform/pending_room_invite_controller.dart';
 import 'multiplayer/challenge_overlay_banner.dart';
 import 'multiplayer/step_acknowledgment_overlay.dart';
 import 'biometrics/calibration_persistence_service.dart';
@@ -302,6 +305,7 @@ Future<void> main() async {
   await runZonedGuarded<Future<void>>(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      PendingRoomInviteController.instance.captureInitialFromPlatform();
       SafeBootDiagnostics.log('WidgetsFlutterBinding initialized.');
 
       // 1. Catch all Flutter framework build/layout/paint errors
@@ -787,9 +791,9 @@ class SafeBootEmergencyApp extends StatelessWidget {
                         Navigator.of(ctx).pushReplacement(
                           MaterialPageRoute(
                             builder: (_) => isUnlocked
-                                ? const LivingMarqueeDashboardScreen()
+                                ? const EscaladeVipDashboardScreen()
                                 : const OfficialClosedAlphaNdaGateWrapper(
-                                    child: LivingMarqueeDashboardScreen(),
+                                    child: EscaladeVipDashboardScreen(),
                                   ),
                           ),
                         );
@@ -863,6 +867,61 @@ class _ActLikeItAppState extends State<ActLikeItApp> {
     );
   }
 
+  Route<dynamic> _buildRouteForSettings(RouteSettings settings) {
+    final String routeName = settings.name ?? '/';
+    final String? parsedRoom =
+        PendingRoomInviteController.instance.captureFromRouteOrUrl(routeName) ??
+            PendingRoomInviteController.instance.pendingRoomCode;
+
+    if (!OfficialClosedAlphaNdaGateWrapper.isSessionUnlockedSync()) {
+      return MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/'),
+        builder: (_) => const OfficialClosedAlphaNdaGateWrapper(
+          child: CellShadedIntroCinematicScreen(),
+        ),
+      );
+    }
+
+    if (parsedRoom != null && parsedRoom.length == 6) {
+      if (AuthService.instance.currentProfile != null) {
+        final String code =
+            PendingRoomInviteController.instance.consumePendingRoomCode() ??
+                parsedRoom;
+        return MaterialPageRoute<void>(
+          settings: RouteSettings(name: '/room/$code'),
+          builder: (_) => OfficialClosedAlphaNdaGateWrapper(
+            child: LobbyMatchmakingScreen(
+              startInJoinMode: true,
+              autoJoinRoomCode: code,
+            ),
+          ),
+        );
+      }
+      return MaterialPageRoute<void>(
+        settings: RouteSettings(name: '/room/$parsedRoom'),
+        builder: (_) => const OfficialClosedAlphaNdaGateWrapper(
+          child: LivingMarqueeLoginScreen(),
+        ),
+      );
+    }
+
+    if (settings.name == '/qa-dashboard') {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => const OfficialClosedAlphaNdaGateWrapper(
+          child: QaWebPortalDashboardScreen(),
+        ),
+      );
+    }
+
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (_) => const OfficialClosedAlphaNdaGateWrapper(
+        child: CellShadedIntroCinematicScreen(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -871,38 +930,51 @@ class _ActLikeItAppState extends State<ActLikeItApp> {
       scrollBehavior: const _ActLikeItScrollBehavior(),
       navigatorKey: ActLikeItApp.navigatorKey,
       navigatorObservers: <NavigatorObserver>[QaRouteObserver.instance],
-      onGenerateRoute: (RouteSettings settings) {
-        final uri = Uri.tryParse(settings.name ?? '');
-        if (uri != null && uri.queryParameters.containsKey('room')) {
-          final room = uri.queryParameters['room'];
-          if (room != null && room.trim().isNotEmpty) {
-            OfficialClosedAlphaNdaGateWrapper.pendingDeepLinkRoomCode =
-                room.trim();
+      onGenerateInitialRoutes: (String initialRouteName) {
+        final String? parsedRoom = PendingRoomInviteController.instance
+                .captureFromRouteOrUrl(initialRouteName) ??
+            PendingRoomInviteController.instance.captureInitialFromPlatform();
+
+        if (parsedRoom != null &&
+            parsedRoom.length == 6 &&
+            OfficialClosedAlphaNdaGateWrapper.isSessionUnlockedSync()) {
+          if (AuthService.instance.currentProfile != null) {
+            final String code =
+                PendingRoomInviteController.instance.consumePendingRoomCode() ??
+                    parsedRoom;
+            return <Route<dynamic>>[
+              MaterialPageRoute<void>(
+                settings: const RouteSettings(name: '/'),
+                builder: (_) => const OfficialClosedAlphaNdaGateWrapper(
+                  child: EscaladeVipDashboardScreen(),
+                ),
+              ),
+              MaterialPageRoute<void>(
+                settings: RouteSettings(name: '/room/$code'),
+                builder: (_) => OfficialClosedAlphaNdaGateWrapper(
+                  child: LobbyMatchmakingScreen(
+                    startInJoinMode: true,
+                    autoJoinRoomCode: code,
+                  ),
+                ),
+              ),
+            ];
           }
-        }
-        if (!OfficialClosedAlphaNdaGateWrapper.isSessionUnlockedSync()) {
-          return MaterialPageRoute<void>(
-            settings: const RouteSettings(name: '/'),
-            builder: (_) => const OfficialClosedAlphaNdaGateWrapper(
-              child: CellShadedIntroCinematicScreen(),
+          return <Route<dynamic>>[
+            MaterialPageRoute<void>(
+              settings: RouteSettings(name: '/room/$parsedRoom'),
+              builder: (_) => const OfficialClosedAlphaNdaGateWrapper(
+                child: LivingMarqueeLoginScreen(),
+              ),
             ),
-          );
+          ];
         }
-        if (settings.name == '/qa-dashboard') {
-          return MaterialPageRoute<void>(
-            settings: settings,
-            builder: (_) => const OfficialClosedAlphaNdaGateWrapper(
-              child: QaWebPortalDashboardScreen(),
-            ),
-          );
-        }
-        return MaterialPageRoute<void>(
-          settings: settings,
-          builder: (_) => const OfficialClosedAlphaNdaGateWrapper(
-            child: CellShadedIntroCinematicScreen(),
-          ),
-        );
+
+        return <Route<dynamic>>[
+          _buildRouteForSettings(RouteSettings(name: initialRouteName)),
+        ];
       },
+      onGenerateRoute: _buildRouteForSettings,
       builder: (BuildContext context, Widget? child) {
         return Stack(
           fit: StackFit.expand,
@@ -957,9 +1029,6 @@ class _ActLikeItAppState extends State<ActLikeItApp> {
             ),
           ),
         ),
-      ),
-      home: const OfficialClosedAlphaNdaGateWrapper(
-        child: CellShadedIntroCinematicScreen(),
       ),
     );
   }

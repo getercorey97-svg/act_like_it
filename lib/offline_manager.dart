@@ -34,6 +34,7 @@ class QueuedOfflinePerformance {
   final String? finalizedCritique;
   final Map<String, dynamic>? facialTelemetrySummary;
   final Map<String, dynamic>? audioProsodySummary;
+  final Map<String, dynamic>? finalizedReportJson;
   final DateTime createdAt;
 
   const QueuedOfflinePerformance({
@@ -51,6 +52,7 @@ class QueuedOfflinePerformance {
     this.finalizedCritique,
     this.facialTelemetrySummary,
     this.audioProsodySummary,
+    this.finalizedReportJson,
     required this.createdAt,
   });
 
@@ -61,6 +63,7 @@ class QueuedOfflinePerformance {
     String? finalizedCritique,
     Map<String, dynamic>? facialTelemetrySummary,
     Map<String, dynamic>? audioProsodySummary,
+    Map<String, dynamic>? finalizedReportJson,
   }) {
     return QueuedOfflinePerformance(
       id: id,
@@ -79,6 +82,7 @@ class QueuedOfflinePerformance {
       facialTelemetrySummary:
           facialTelemetrySummary ?? this.facialTelemetrySummary,
       audioProsodySummary: audioProsodySummary ?? this.audioProsodySummary,
+      finalizedReportJson: finalizedReportJson ?? this.finalizedReportJson,
       createdAt: createdAt,
     );
   }
@@ -100,6 +104,8 @@ class QueuedOfflinePerformance {
           'facial_telemetry_summary': facialTelemetrySummary,
         if (audioProsodySummary != null)
           'audio_prosody_summary': audioProsodySummary,
+        if (finalizedReportJson != null)
+          'finalized_report_json': finalizedReportJson,
         'created_at': createdAt.toIso8601String(),
       };
 
@@ -107,6 +113,7 @@ class QueuedOfflinePerformance {
     final rawRatings = (json['peer_ratings_1_to_10'] as List?) ?? const [9];
     final rawTelemetry = json['facial_telemetry_summary'];
     final rawAudioProsody = json['audio_prosody_summary'];
+    final rawFinalReport = json['finalized_report_json'];
     return QueuedOfflinePerformance(
       id: json['id']?.toString() ?? '',
       performerName: json['performer_name']?.toString() ?? 'Local Party Actor',
@@ -129,6 +136,9 @@ class QueuedOfflinePerformance {
           : null,
       audioProsodySummary: rawAudioProsody is Map
           ? Map<String, dynamic>.from(rawAudioProsody)
+          : null,
+      finalizedReportJson: rawFinalReport is Map
+          ? Map<String, dynamic>.from(rawFinalReport)
           : null,
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
@@ -290,6 +300,8 @@ class OfflineManager extends ChangeNotifier {
   final List<ScenePrompt> _cachedLateNightScenes = [];
   final List<QueuedOfflinePerformance> _queue = [];
   final List<MatchHistoryRecord> _matchHistoryLog = [];
+  final StreamController<QueuedOfflinePerformance> _finalizedTakeController =
+      StreamController<QueuedOfflinePerformance>.broadcast();
 
   OfflineManager._internal();
 
@@ -300,6 +312,8 @@ class OfflineManager extends ChangeNotifier {
   DateTime? get lastCacheSyncAt => _lastCacheSyncAt;
   String? get lastMatchHistorySyncError => _lastMatchHistorySyncError;
   List<QueuedOfflinePerformance> get queue => List.unmodifiable(_queue);
+  Stream<QueuedOfflinePerformance> get onQueuedTakeFinalized =>
+      _finalizedTakeController.stream;
   List<MatchHistoryRecord> get matchHistoryLog =>
       List.unmodifiable(_matchHistoryLog);
 
@@ -826,6 +840,41 @@ class OfflineManager extends ChangeNotifier {
     return _queue.firstWhere((e) => e.id == item.id, orElse: () => item);
   }
 
+  /// Phase 2 Feature 4: Safely saves an offline/failed-cloud take into
+  /// `offline_gemini_ai_queue_v1` without immediately looping offline, so
+  /// `connectivity_plus` automatically scores & refreshes the live verdict card
+  /// the moment connectivity returns.
+  Future<QueuedOfflinePerformance> enqueueOfflineTakeForRecovery({
+    required String performerName,
+    required SceneCategory category,
+    required ScenePrompt scene,
+    String localVideoPath = '',
+    double previewAiScore = 75.0,
+    Map<String, dynamic>? facialTelemetrySummary,
+    Map<String, dynamic>? audioProsodySummary,
+  }) async {
+    await ensureInitialized();
+    final item = QueuedOfflinePerformance(
+      id: 'offline_recovery_${DateTime.now().millisecondsSinceEpoch}',
+      performerName: performerName,
+      categoryKey: category.key,
+      scene: scene,
+      localVideoPath: localVideoPath,
+      peerRatings1To10: const <int>[9],
+      peerScore100: previewAiScore.clamp(0.0, 100.0).toDouble(),
+      socialScore100: 75.0,
+      status: 'queued_offline',
+      finalizedAiScore: previewAiScore.clamp(0.0, 100.0).toDouble(),
+      facialTelemetrySummary: facialTelemetrySummary,
+      audioProsodySummary: audioProsodySummary,
+      createdAt: DateTime.now().toUtc(),
+    );
+    _queue.insert(0, item);
+    await _persistQueueToPrefs();
+    notifyListeners();
+    return item;
+  }
+
   /// Processes all queued offline performances through the Gemini AI API once
   /// `connectivity_plus` detects an active internet connection, finalizing each
   /// performance's Tri-Modal score.
@@ -848,6 +897,8 @@ class OfflineManager extends ChangeNotifier {
         double aiScore = 89.0;
         String critique =
             'Store & Forward Gemini AI Telemetrics finalized for "${item.scene.title}". Strong emotional commitment to ${item.scene.emotionalTarget}.';
+        Map<String, dynamic>? finalizedReportMap;
+        bool scoredByCloudAi = false;
 
         try {
           if (AiFailoverRouter.instance.hasAnyCloudKeyConfigured) {
@@ -946,10 +997,16 @@ Return strict JSON:
             );
             aiScore = report.compositeAiScore;
             critique = report.directorCritique;
+            finalizedReportMap = report.toJson();
+            scoredByCloudAi = true;
           } else {
             throw Exception('No cloud AI provider key configured.');
           }
         } catch (_) {
+          if (item.id.startsWith('offline_recovery_') && !_isOnline) {
+            _queue[i] = item.copyWith(status: 'queued_offline');
+            continue;
+          }
           // Telemetry-aware local fallback when Gemini key or network is unavailable
           final summary = item.facialTelemetrySummary;
           final audioSummary = item.audioProsodySummary;
@@ -1001,7 +1058,11 @@ Return strict JSON:
           finalizedAiScore: aiScore,
           finalizedCompositeScore: composite,
           finalizedCritique: critique,
+          finalizedReportJson: finalizedReportMap,
         );
+        if (scoredByCloudAi && !_finalizedTakeController.isClosed) {
+          _finalizedTakeController.add(_queue[i]);
+        }
 
         // Automatically queue/update the corresponding MatchHistoryRecord and push to Supabase
         await queueOfflineMatchHistoryRecord(

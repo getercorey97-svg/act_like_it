@@ -113,7 +113,7 @@ class CrossPlatformProbeImpl {
   static void syncRoomCodeInUrl(String? roomCode) {
     try {
       final clean = (roomCode ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-      final nextPath = clean.length == 6 ? '/join?room=$clean' : '/';
+      final nextPath = clean.length == 6 ? '/room/$clean' : '/';
       web.window.history.replaceState(null, '', nextPath);
     } catch (_) {}
   }

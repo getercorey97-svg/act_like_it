@@ -30,6 +30,7 @@ import 'ui/match_finalization_screen.dart';
 import 'ui/opening_maestro_hero.dart';
 import 'ui/living_25d_animation_engine.dart';
 import 'ui/soundstage_audio_controller.dart';
+import 'ui/studio_quick_jump_bar.dart';
 import 'ui/transitions.dart';
 import 'ui/tutorial_overlay.dart';
 import 'auth/auth_service.dart';
@@ -43,6 +44,9 @@ import 'story/quick_play_catalog_15.dart';
 import 'story/quick_play_controller.dart';
 import 'camera/voice_teleprompter_aligner.dart';
 import 'biometrics/calibration_persistence_service.dart';
+import 'profile/actor_skill_radar_widget.dart';
+import 'social/premiere_reel_card_exporter.dart';
+import 'multiplayer/directors_twist_overlay.dart';
 
 /// Top-level isolate helper for off-thread JSON encoding of facial telemetry.
 String _encodeTelemetryJsonInIsolate(Map<String, dynamic> data) =>
@@ -522,6 +526,41 @@ class AiTelemetricsReport {
     );
   }
 
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'overallAIScore': overallAiScore,
+        'composite_ai_score': compositeAiScore,
+        'facial_expression_score': facialExpressionScore,
+        'vocal_cadence_score': vocalCadenceScore,
+        'director_cue_fidelity': directorCueFidelity,
+        'facial_kinesiology_score': facialKinesiologyScore,
+        'ocular_fidelity_score': ocularFidelityScore,
+        'vocal_prosody_score': vocalProsodyScore,
+        'somatic_tension_score': somaticTensionScore,
+        'curveball_adaptation_score': curveballAdaptationScore,
+        'millisecond_proof_timestamps': millisecondProofTimestamps,
+        'scoring_tier': scoringTier,
+        'directorNote': directorCritique,
+        'director_critique': directorCritique,
+        'nuancedCritique': nuancedCritique,
+        'receiptStamps': receiptStamps,
+        'improvementTip': improvementTip,
+        'actionableTips': actionableTips,
+        'baselineCalibrated': baselineCalibrated,
+        'aiProviderUsed': aiProviderUsed,
+        'aiModelUsed': aiModelUsed,
+        'aiThinkingLevel': aiThinkingLevel,
+        'virtualPanel': virtualPanel
+            .map(
+              (v) => <String, dynamic>{
+                'role': v.role,
+                'weightPercent': v.weightPercent,
+                'score': v.score,
+                'note': v.note,
+              },
+            )
+            .toList(),
+      };
+
   /// Anti-Hallucination & Hardware Telemetry Reality Sanitizer:
   /// Enforces deterministic anti-cheese caps on ceiling/lens-covered video takes
   /// and silent audio takes, clamps millisecond timestamps within recorded length,
@@ -835,6 +874,7 @@ class TriModalJudgingEngine extends ChangeNotifier {
   bool _hasRealAudioSignal = true;
   String? _supabaseLoopUrl;
   bool _isEvaluatingAi = false;
+  bool _usedOfflineFallbackPreview = false;
   bool _isUploadingLoop = false;
   bool _isDisposed = false;
   String? _errorMessage;
@@ -909,10 +949,21 @@ class TriModalJudgingEngine extends ChangeNotifier {
   VideoPlayerController? get loopController => _loopController;
   String? get supabaseLoopUrl => _supabaseLoopUrl;
   bool get isEvaluatingAi => _isEvaluatingAi;
+  bool get usedOfflineFallbackPreview => _usedOfflineFallbackPreview;
   bool get hasFinalizedVerdict => !_isEvaluatingAi && _aiReport != null;
   bool get isUploadingLoop => _isUploadingLoop;
   String? get errorMessage => _errorMessage;
   String? get lastMatchHistorySyncError => _lastMatchHistorySyncError;
+
+  /// Phase 2 Feature 4: Seamlessly upgrades an offline on-device preview verdict
+  /// with the official cloud AI verdict once connectivity returns.
+  void applyReconnectedCloudReport(AiTelemetricsReport cloudReport) {
+    if (_isDisposed) return;
+    _aiReport = cloudReport;
+    _usedOfflineFallbackPreview = false;
+    _lockedCompositeScore = _computeDeterministicComposite();
+    _safeNotifyListeners();
+  }
 
   void setImprovTwistCompleted(
     bool completed, {
@@ -1261,6 +1312,7 @@ class TriModalJudgingEngine extends ChangeNotifier {
     bool isVoiceOnlyRadioDrama = false,
     bool stoneFacedNoLaughEnabled = false,
     String? improvTwistText,
+    String? activeDirectorsTwist,
   }) async {
     if (_isDisposed) {
       return const AiTelemetricsReport(
@@ -1472,6 +1524,7 @@ $voiceTeleprompterJson
 $biometricPayloadJson
 
 $modeRubricDirective
+${activeDirectorsTwist != null && activeDirectorsTwist.trim().isNotEmpty ? '\nACTIVE DIRECTOR\'S TWIST CARD DIRECTIVE:\n- Cast voted Twist: "${activeDirectorsTwist.trim()}"\n- ${resolveDirectorsTwistCard(activeDirectorsTwist)?.aiJudgeDirective ?? 'Explicitly evaluate whether the actor committed to and nailed this Director\'s Twist throughout the take, and mention it in directorNote!'}\n' : ''}
 
 CROSS-REFERENCE DIRECTIVE:
 1. Cross-reference the visual JPEG keyframes and take audio (when attached) with Channel 1 Facial Telemetry deltas (`baselineCalibrated`, `personalBaseline`, `facePresenceRatio`, `eyeLineLockPercent`, `smileDeltaRange`, `browTensionDeltaVariance`, `mouthActivityScore`, `proximityLeanShift`, `curveballReactionLatencyMs`, `laughBreakDetected`, `peakMicroEvents`) and Channel 3 Audio Prosody (`activeSpeechRatio`, `deadAirSeconds`, `rmsDynamicRangeDb`, `vocalBurstCount`, `postCurveballVocalShiftDb`, `peakVocalLabels`).
@@ -1628,8 +1681,10 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         _aiReport!.nuancedCritique,
         primaryTip: ensuredTips.isNotEmpty ? ensuredTips.first : null,
       );
+      _usedOfflineFallbackPreview = false;
       return _aiReport!;
     } catch (_) {
+      _usedOfflineFallbackPreview = true;
       final avgDecibels = samples.isEmpty
           ? -48.0
           : samples.fold<double>(0.0, (a, b) => a + b.audioDecibels) /
@@ -2418,16 +2473,25 @@ Return strict JSON matching this exact schema (preserving required top-level cam
               ),
             ],
             text: caption,
+            sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
           ),
         );
       } else {
         await SharePlus.instance.share(
-          ShareParams(text: caption),
+          ShareParams(
+            text: caption,
+            sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+          ),
         );
       }
     } catch (_) {
       try {
-        await SharePlus.instance.share(ShareParams(text: caption));
+        await SharePlus.instance.share(
+          ShareParams(
+            text: caption,
+            sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+          ),
+        );
       } catch (_) {}
     }
 
@@ -2513,6 +2577,7 @@ ${receipts.isNotEmpty ? '\n⏱️ MILLISECOND AI RECEIPTS:\n$receipts\n' : ''}
                 XFile(mp4File.path, mimeType: 'video/mp4'),
               ],
               text: viralCaption,
+              sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
             ),
           );
           sharedVideo = true;
@@ -2532,6 +2597,7 @@ ${receipts.isNotEmpty ? '\n⏱️ MILLISECOND AI RECEIPTS:\n$receipts\n' : ''}
                 ),
               ],
               text: payload.trim(),
+              sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
             ),
           );
           sharedImage = true;
@@ -2540,14 +2606,22 @@ ${receipts.isNotEmpty ? '\n⏱️ MILLISECOND AI RECEIPTS:\n$receipts\n' : ''}
               : 'Recorded MP4 unavailable on this device — shared Score Card (PNG).';
         } else {
           await SharePlus.instance.share(
-            ShareParams(text: payload.trim()),
+            ShareParams(
+              text: payload.trim(),
+              sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+            ),
           );
           statusMessage = 'Shared Premiere Verdict text.';
         }
       }
     } catch (_) {
       try {
-        await SharePlus.instance.share(ShareParams(text: payload.trim()));
+        await SharePlus.instance.share(
+          ShareParams(
+            text: payload.trim(),
+            sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+          ),
+        );
       } catch (_) {}
     }
 
@@ -2705,7 +2779,16 @@ class TriModalJudgingScreen extends StatefulWidget {
     this.storyEpisodeId,
     this.returnVerdictScore = false,
     this.turnSyncController,
+    this.previousTakeScore,
+    this.previousPillarScores,
+    this.retakeAttemptNumber = 1,
+    this.activeDirectorsTwist,
   });
+
+  final double? previousTakeScore;
+  final Map<String, double>? previousPillarScores;
+  final int retakeAttemptNumber;
+  final String? activeDirectorsTwist;
 
   @override
   State<TriModalJudgingScreen> createState() => _TriModalJudgingScreenState();
@@ -2739,6 +2822,11 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
       TextEditingController();
   String? _selectedCalibrationRating;
   bool _calibrationFeedbackSubmitted = false;
+
+  // Phase 2 Feature 4: Graceful Offline Take Recovery Banner & Auto-Refresh
+  StreamSubscription<QueuedOfflinePerformance>? _offlineRecoverySub;
+  String? _queuedOfflineTakeId;
+  bool _showOfflineQueuedBanner = false;
 
   void _pauseReplayVideo() {
     unawaited(_engine.pauseReplayMedia());
@@ -2874,9 +2962,75 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
           widget.isVoiceOnlyRadioDrama || cfg.voiceOnlyRadioDrama,
       stoneFacedNoLaughEnabled: cfg.stoneFacedNoLaughHazard,
       improvTwistText: _scene.improvTwist,
+      activeDirectorsTwist: widget.activeDirectorsTwist,
     )
         .then((report) async {
       if (!mounted) return;
+      // Phase 3 Feature 2: Persist rolling lifetime 5-Pillar Skill Radar averages
+      // & automatically check Career Rank Ladder unlockables per profileId.
+      unawaited(
+        ActorCareerStatsService.instance.recordVerdictPillars(
+          dramaEmotionScore: report.emotionalCommitment,
+          facialMicroScore: report.facialKinesiologyScore,
+          vocalCommandScore: report.vocalProsodyScore,
+          comedicTimingScore: report.somaticTensionScore,
+          improvCurveballsScore: report.curveballAdaptationScore,
+          overallScore: report.compositeAiScore,
+          profileIdOverride: widget.performerUserId,
+        ),
+      );
+      // Phase 2 Feature 4: If cloud judging hit offline Tier 4 fallback, safely
+      // enqueue the take into OfflineManager (`offline_gemini_ai_queue_v1`) and
+      // subscribe for automatic verdict refresh when connectivity returns.
+      if (_engine.usedOfflineFallbackPreview) {
+        final queued = await OfflineManager.instance.enqueueOfflineTakeForRecovery(
+          performerName: widget.performerDisplayName,
+          category: widget.lobbySession.selectedCategory,
+          scene: _scene,
+          localVideoPath: widget.localRecordedVideoPath ?? '',
+          previewAiScore: report.compositeAiScore,
+          facialTelemetrySummary: widget.facialTelemetrySummary,
+          audioProsodySummary: widget.audioProsodySummary,
+        );
+        if (mounted) {
+          setState(() {
+            _queuedOfflineTakeId = queued.id;
+            _showOfflineQueuedBanner = true;
+          });
+          _offlineRecoverySub?.cancel();
+          _offlineRecoverySub = OfflineManager.instance.onQueuedTakeFinalized
+              .listen((QueuedOfflinePerformance finalized) {
+            if (!mounted) return;
+            if (_queuedOfflineTakeId != null &&
+                finalized.id != _queuedOfflineTakeId) {
+              return;
+            }
+            if (finalized.finalizedReportJson != null) {
+              final cloudReport = AiTelemetricsReport.fromJson(
+                finalized.finalizedReportJson!,
+              );
+              _engine.applyReconnectedCloudReport(cloudReport);
+            }
+            setState(() {
+              _showOfflineQueuedBanner = false;
+            });
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                backgroundColor: Color(0xFF065F46),
+                duration: Duration(seconds: 3),
+                content: Text(
+                  '✅ Reconnected — Official Cloud AI Verdict Updated!',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            );
+          });
+        }
+      }
       final latencyMs =
           DateTime.now().difference(evalStartedAt).inMilliseconds;
       // Refresh Guest TTL on active play & contribute strictly ZERO-PII numeric deltas if opted in
@@ -3323,6 +3477,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   @override
   void dispose() {
     _onlineWrapHandoffTimer?.cancel();
+    _offlineRecoverySub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _verdictScrollController.removeListener(_onVerdictScroll);
     _verdictScrollController.dispose();
@@ -3338,6 +3493,394 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     _engine.removeListener(_onEngineUpdated);
     _engine.dispose();
     super.dispose();
+  }
+
+  /// Phase 2 Feature 2: 1-Tap "Apply AI Tips & Re-Take" Loop.
+  /// Reloads the exact same scene, role, difficulty, and mode directly back into
+  /// `SoundstagePhase.scriptPrep` while passing current score + pillar breakdown
+  /// so the next verdict renders the glowing Score Improvement Delta badge.
+  void _launchOneTapRetakeWithAiTips() {
+    if (!mounted) return;
+    HapticFeedback.heavyImpact();
+    _pauseReplayVideo();
+    final report = _engine.aiReport;
+    final Map<String, double> pillarSnapshot = <String, double>{
+      'FACIAL': report?.facialKinesiologyScore ?? _engine.aiScore,
+      'OCULAR': report?.ocularFidelityScore ?? _engine.aiScore,
+      'VOCAL RANGE': report?.vocalProsodyScore ?? _engine.aiScore,
+      'SOMATIC': report?.somaticTensionScore ?? _engine.aiScore,
+      'CURVEBALL': report?.curveballAdaptationScore ?? _engine.aiScore,
+    };
+    Navigator.of(context).pushReplacement<double?, double?>(
+      BespokeTransitionEngine.buildRoute<double?>(
+        type: BespokeTransitionType.soundstageApertureEntry,
+        destination: LiveKitSoundstageScreen(
+          lobbySession: widget.lobbySession,
+          localUserId: widget.localUserId ?? widget.performerUserId,
+          localDisplayName:
+              widget.localDisplayName ?? widget.performerDisplayName,
+          isQuickPlayMode: widget.isQuickPlayMode,
+          storyEpisodeId: widget.storyEpisodeId,
+          returnVerdictScore: widget.returnVerdictScore,
+          turnSyncController: widget.turnSyncController,
+          previousTakeScore: _engine.hasFinalizedVerdict
+              ? _engine.compositeTriModalScore
+              : widget.previousTakeScore,
+          previousPillarScores: pillarSnapshot,
+          retakeAttemptNumber: widget.retakeAttemptNumber + 1,
+        ),
+      ),
+    );
+  }
+
+  void _openPremiereReel916Exporter() {
+    if (!mounted) return;
+    HapticFeedback.heavyImpact();
+    _pauseReplayVideo();
+    final report = _engine.aiReport;
+    Uint8List? peakKeyframe;
+    for (final TelemetricsFrameSample s in widget.capturedSamples) {
+      if (s.jpegFrameBytes != null && s.jpegFrameBytes!.isNotEmpty) {
+        peakKeyframe = s.jpegFrameBytes;
+        break;
+      }
+    }
+    final double score = _engine.compositeTriModalScore;
+    final String tier = score >= 90.0
+        ? 'OSCAR LEVEL'
+        : (score >= 85.0
+            ? 'ACADEMY WINNER'
+            : (score >= 70.0 ? 'BOX OFFICE DRAW' : 'AUDITION TAKE'));
+    final String quote = report?.directorCritique.trim().isNotEmpty == true
+        ? report!.directorCritique.trim()
+        : 'Commanding camera magnetism and unmistakable star presence.';
+    final profile = AuthService.instance.currentProfile;
+    unawaited(
+      PremiereReelExporterScreen.openWithShutterTransition(
+        context,
+        payload: PremiereReelCardPayload(
+          actorDisplayName: widget.performerDisplayName,
+          avatarId: profile?.avatarId ?? 'method_marcus',
+          sceneTitle: _scene.title,
+          characterName: _scene.characterName,
+          filmOrSeries: _scene.filmOrSeries,
+          compositeScore: score,
+          academyTierLabel: tier,
+          judgePullQuote: quote,
+          peakKeyframeBytes: peakKeyframe,
+          activeDirectorsTwist: widget.activeDirectorsTwist,
+        ),
+      ),
+    );
+  }
+
+  /// Phase 2 Feature 4: Clean, non-blocking Obsidian & Amber top banner when
+  /// cloud judging fell back offline and the take is queued for auto-scoring.
+  Widget _buildOfflineTakeRecoveryBanner() {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: const Color(0xFF07090E),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFFF59E0B),
+          width: 1.8,
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0xFF05070B),
+            offset: Offset(0, 4),
+            blurRadius: 0,
+          ),
+        ],
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0x26F59E0B),
+              border: Border.all(color: const Color(0xFFF59E0B), width: 1.4),
+            ),
+            child: const Icon(
+              Icons.cloud_sync_rounded,
+              size: 16,
+              color: Color(0xFFF59E0B),
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  'Verdict queued — will auto-score when reconnected',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.2,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFFF59E0B),
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Showing instant on-device biometric & acoustic preview score below.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFE2E8F0),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Phase 2 Feature 2: Glowing cel-shaded Score Improvement Delta badge shown
+  /// on re-take verdicts comparing previousTakeScore & top improved pillar.
+  Widget _buildScoreImprovementDeltaBadge() {
+    final double? prevScore = widget.previousTakeScore;
+    final report = _engine.aiReport;
+    if (prevScore == null || report == null || !_engine.hasFinalizedVerdict) {
+      return const SizedBox.shrink();
+    }
+    final double currentScore = _engine.compositeTriModalScore;
+    final double delta = currentScore - prevScore;
+    final bool improved = delta > 0.05;
+    final bool isNewPersonalBest = improved && currentScore >= 85.0;
+
+    String topPillarLabel = 'DIRECTOR PRESENCE';
+    double bestPillarGain = -999.0;
+    final prevPillars = widget.previousPillarScores;
+    if (prevPillars != null && prevPillars.isNotEmpty) {
+      final currentPillars = <String, double>{
+        'FACIAL': report.facialKinesiologyScore,
+        'OCULAR': report.ocularFidelityScore,
+        'VOCAL RANGE': report.vocalProsodyScore,
+        'SOMATIC': report.somaticTensionScore,
+        'CURVEBALL': report.curveballAdaptationScore,
+      };
+      for (final entry in currentPillars.entries) {
+        final double oldVal = prevPillars[entry.key] ?? prevScore;
+        final double gain = entry.value - oldVal;
+        if (gain > bestPillarGain) {
+          bestPillarGain = gain;
+          topPillarLabel = entry.key;
+        }
+      }
+    }
+
+    final String deltaSign = delta >= 0 ? '+' : '';
+    final String headline = isNewPersonalBest
+        ? '$deltaSign${delta.toStringAsFixed(1)} PTS · NEW PERSONAL BEST!'
+        : (improved
+            ? '$deltaSign${delta.toStringAsFixed(1)} PTS · $topPillarLabel UNLOCKED'
+            : '${delta.toStringAsFixed(1)} PTS VS TAKE #${math.max(1, widget.retakeAttemptNumber - 1)}');
+    final Color badgeAccent =
+        improved ? const Color(0xFF22C55E) : const Color(0xFFF59E0B);
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: const Color(0xFF07090E),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFF05070B),
+          width: 3.0,
+        ),
+        boxShadow: <BoxShadow>[
+          const BoxShadow(
+            color: Color(0xFF05070B),
+            offset: Offset(4, 4),
+            blurRadius: 0,
+          ),
+          BoxShadow(
+            color: badgeAccent.withValues(alpha: 0.38),
+            blurRadius: 16,
+          ),
+        ],
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: badgeAccent.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: badgeAccent, width: 1.5),
+            ),
+            child: Icon(
+              improved ? Icons.trending_up_rounded : Icons.replay_rounded,
+              color: badgeAccent,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  'RE-TAKE #${widget.retakeAttemptNumber} DELTA · PREV ${prevScore.toStringAsFixed(1)} -> ${currentScore.toStringAsFixed(1)}',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFFF5DEB3),
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    headline,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                      color: isNewPersonalBest
+                          ? const Color(0xFFFFD700)
+                          : badgeAccent,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Phase 2 Feature 2: Prominent 24K Gold inline CTA card alongside the 2 AI
+  /// coaching tips so the actor can apply feedback and re-take in 1 tap.
+  Widget _buildApplyAiTipsRetakeCard() {
+    final report = _engine.aiReport;
+    if (report == null || !_engine.hasFinalizedVerdict) {
+      return const SizedBox.shrink();
+    }
+    final List<String> tips = report.actionableTips.isNotEmpty
+        ? report.actionableTips.take(2).toList()
+        : <String>[report.improvementTip];
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0A0D15),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFFFFD700).withValues(alpha: 0.85),
+          width: 1.8,
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0xFF05070B),
+            offset: Offset(4, 4),
+            blurRadius: 0,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const Row(
+            children: <Widget>[
+              Icon(Icons.lightbulb_rounded, color: Color(0xFFFFD700), size: 17),
+              SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'APPLY AI DIRECTOR TIPS · INSTANT RE-TAKE',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.9,
+                    color: Color(0xFFFFD700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final String tip in tips)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Text(
+                    '• ',
+                    style: TextStyle(
+                      color: Color(0xFFFFD700),
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      tip,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFF8FAFC),
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFD700),
+                foregroundColor: const Color(0xFF05070B),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(
+                    color: Color(0xFF05070B),
+                    width: 2.2,
+                  ),
+                ),
+              ),
+              onPressed: _launchOneTapRetakeWithAiTips,
+              icon: const Icon(
+                Icons.replay_rounded,
+                size: 19,
+                color: Color(0xFF05070B),
+              ),
+              label: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'RE-TAKE FOR HIGHER SCORE',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.8,
+                    color: Color(0xFF05070B),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _handleStoryVerdictBack() {
@@ -3423,8 +3966,91 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         child: SafeArea(
           child: ListView(
             controller: _verdictScrollController,
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 100),
             children: [
+              // 4-Icon Verdict Studio Quick-Jump Rail: Re-Take · 9:16 Reel · AI Notes · Next Scene
+              StudioQuickJumpBar(
+                compact: true,
+                margin: const EdgeInsets.only(bottom: 14),
+                items: <StudioQuickJumpItem>[
+                  StudioQuickJumpItem(
+                    id: 'retake',
+                    label: 'Re-Take',
+                    icon: Icons.replay_rounded,
+                    accentColor: const Color(0xFFE11342),
+                    onTap: _launchOneTapRetakeWithAiTips,
+                  ),
+                  StudioQuickJumpItem(
+                    id: 'reel_916',
+                    label: '9:16 Reel',
+                    icon: Icons.movie_creation_rounded,
+                    accentColor: const Color(0xFFFFD700),
+                    onTap: _openPremiereReel916Exporter,
+                  ),
+                  StudioQuickJumpItem(
+                    id: 'ai_notes',
+                    label: 'AI Notes',
+                    icon: Icons.psychology_rounded,
+                    accentColor: const Color(0xFF0CB6D4),
+                    onTap: () {
+                      if (_verdictScrollController.hasClients) {
+                        final double maxScroll =
+                            _verdictScrollController.position.maxScrollExtent;
+                        final double target =
+                            (maxScroll * 0.42).clamp(0.0, maxScroll).toDouble();
+                        unawaited(
+                          _verdictScrollController.animateTo(
+                            target,
+                            duration: const Duration(milliseconds: 380),
+                            curve: Curves.easeOutCubic,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  StudioQuickJumpItem(
+                    id: 'next_scene',
+                    label: 'Next Scene',
+                    icon: Icons.bolt_rounded,
+                    accentColor: const Color(0xFF10B981),
+                    onTap: () {
+                      if (!_engine.hasFinalizedVerdict) return;
+                      if (requiresScoreReturn) {
+                        _handleStoryVerdictBack();
+                        return;
+                      }
+                      if (widget.isQuickPlayMode) {
+                        if (_hasAdvancedFromJudging) return;
+                        _hasAdvancedFromJudging = true;
+                        _pauseReplayVideo();
+                        unawaited(() async {
+                          final launched =
+                              await QuickPlayController.launchInstantQuickPlay(
+                            context: context,
+                            excludeSceneId: _scene.id,
+                            replaceCurrentRoute: true,
+                          );
+                          if (!launched && mounted) {
+                            _hasAdvancedFromJudging = false;
+                          }
+                        }());
+                        return;
+                      }
+                      if (_verdictScrollController.hasClients) {
+                        final double maxScroll =
+                            _verdictScrollController.position.maxScrollExtent;
+                        unawaited(
+                          _verdictScrollController.animateTo(
+                            maxScroll,
+                            duration: const Duration(milliseconds: 420),
+                            curve: Curves.easeOutCubic,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
               if (!_engine.hasFinalizedVerdict) ...[
                 Container(
                   margin: const EdgeInsets.only(bottom: 14),
@@ -3485,10 +4111,14 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                     ? Icons.thumbs_up_down_rounded
                     : Icons.movie_filter_rounded,
               ),
+              if (_showOfflineQueuedBanner) _buildOfflineTakeRecoveryBanner(),
               _buildAnimeFreezeFrameClimaxBanner(),
+              if (widget.previousTakeScore != null && _engine.hasFinalizedVerdict)
+                _buildScoreImprovementDeltaBadge(),
               const SizedBox(height: 14),
               _buildStaggeredThreePillarCounters(),
               if (_engine.hasFinalizedVerdict) ...[
+                _buildApplyAiTipsRetakeCard(),
                 const SizedBox(height: 14),
                 _buildShowstopperArchetypeBadgeCard(),
                 const SizedBox(height: 12),
@@ -5207,6 +5837,8 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
               displayDuration: const Duration(seconds: 6),
               initiallyVisible: true,
               padding: const EdgeInsets.fromLTRB(14, 58, 14, 0),
+              actionLabel: 'RE-TAKE FOR HIGHER SCORE',
+              onActionTap: _launchOneTapRetakeWithAiTips,
             ),
           if (_showVerdictEnvelopeStinger)
             BespokeVideoStingerOverlay(
@@ -5977,33 +6609,18 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
           const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
+            height: 50,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFFFD700),
                 foregroundColor: const Color(0xFF050508),
               ),
-              onPressed: () async {
-                _pauseReplayVideo();
-                final pngBytes = await _captureScorecardPngBytes();
-                final res = await _engine.exportAndSharePremiereReel(
-                  scene: _scene,
-                  actorDisplayName: widget.performerDisplayName,
-                  roundNumber: widget.lobbySession.roundNumber,
-                  roomCode: widget.lobbySession.roomCode,
-                  recordedVideoPath: widget.localRecordedVideoPath,
-                  scorecardPngBytes: pngBytes,
-                  shareScorecardImageOnly: false,
-                );
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(res.statusMessage)),
-                );
-              },
+              onPressed: _openPremiereReel916Exporter,
               icon: const Icon(Icons.movie_filter_rounded, size: 18),
               label: const FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  'EXPORT & SHARE PREMIERE REEL (.MP4)',
+                  'EXPORT 9:16 PREMIERE REEL',
                   style: TextStyle(fontWeight: FontWeight.w900),
                 ),
               ),

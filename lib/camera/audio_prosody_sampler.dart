@@ -131,10 +131,49 @@ class AudioProsodySampler {
   double? _preCurveballBaselineDb;
   double? _curveballVocalSurgeMs;
   bool _isSampling = false;
+  double _livePreviewDb = -60.0;
+  bool _hasPreviewHardwareSignal = false;
 
   bool get isSampling => _isSampling;
   int get sampleCount => _ticks.length;
   VoiceBaseline? get voiceBaseline => _voiceBaseline;
+  double get livePreviewDb => _livePreviewDb;
+  double get noiseFloorThresholdDb => _pauseSilenceThresholdDb;
+  bool get hasPreviewHardwareSignal => _hasPreviewHardwareSignal;
+
+  /// True during Script Prep when the single-owner mic stream is receiving
+  /// real signal above the studio ambient floor (not flatlined or muted).
+  bool get isPreviewMicLive =>
+      _hasPreviewHardwareSignal &&
+      (_livePreviewDb > (_pauseSilenceThresholdDb - 6.0) ||
+          _livePreviewDb > -50.0);
+
+  /// 5 normalized bar heights (`0.16..1.0`) for the `[● MIC LIVE]` viewfinder HUD.
+  List<double> get previewFiveBarLevels {
+    final double norm =
+        ((_livePreviewDb + 58.0) / 42.0).clamp(0.0, 1.0).toDouble();
+    return <double>[
+      (norm * 0.72 + 0.14).clamp(0.16, 1.0).toDouble(),
+      (norm * 0.92 + 0.16).clamp(0.16, 1.0).toDouble(),
+      (norm * 1.05 + 0.18).clamp(0.16, 1.0).toDouble(),
+      (norm * 0.88 + 0.16).clamp(0.16, 1.0).toDouble(),
+      (norm * 0.68 + 0.14).clamp(0.16, 1.0).toDouble(),
+    ];
+  }
+
+  /// Updates the lightweight pre-take mic HUD without polluting `_ticks`.
+  void recordPreTakeProbeDb(double db, {bool isHardwareSample = true}) {
+    final double clamped = db.clamp(-72.0, 0.0).toDouble();
+    _livePreviewDb = clamped;
+    if (isHardwareSample && clamped > -68.0) {
+      _hasPreviewHardwareSignal = true;
+    }
+  }
+
+  void resetPreTakeProbe() {
+    _livePreviewDb = -60.0;
+    _hasPreviewHardwareSignal = false;
+  }
 
   double get _activeSpeechThresholdDb =>
       _voiceBaseline?.activeSpeechThresholdDb ?? _defaultActiveSpeechThresholdDb;

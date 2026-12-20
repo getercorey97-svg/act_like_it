@@ -77,13 +77,13 @@ class CrossPlatformRuntime {
   static String buildUniversalJoinUrl(String roomCode) {
     final digits = roomCode.replaceAll(RegExp(r'[^0-9]'), '');
     if (digits.length == 6) {
-      return '$kProductionWebOrigin/join?room=$digits';
+      return '$kProductionWebOrigin/room/$digits';
     }
     return kProductionWebOrigin;
   }
 
   /// Extracts a valid 6-digit room code from any join URL, query string, or fragment
-  /// (e.g. `https://act-like-it.vercel.app/join?room=482910`, `?code=482910`, `#/join/482910`).
+  /// (e.g. `https://act-like-it.vercel.app/room/482910`, `?room=482910`, `/join?room=482910`, `#/room/482910`).
   static String? extractRoomCodeFromUrl(String rawUrl) {
     if (rawUrl.trim().isEmpty) return null;
     final uri = Uri.tryParse(rawUrl.trim());
@@ -100,13 +100,13 @@ class CrossPlatformRuntime {
         if (digits.length == 6) return digits;
       }
       if (uri.fragment.isNotEmpty) {
-        final fragMatch =
-            RegExp(r'(?:room=|code=|join/)([0-9]{6})').firstMatch(uri.fragment);
+        final fragMatch = RegExp(r'(?:room=|code=|room/|join/)([0-9]{6})')
+            .firstMatch(uri.fragment);
         if (fragMatch != null) return fragMatch.group(1);
       }
     }
     final fallbackMatch =
-        RegExp(r'(?:room=|code=|/join/)([0-9]{6})').firstMatch(rawUrl);
+        RegExp(r'(?:room=|code=|/room/|/join/)([0-9]{6})').firstMatch(rawUrl);
     return fallbackMatch?.group(1);
   }
 
@@ -134,6 +134,12 @@ class CrossPlatformRuntime {
   static bool get hasPendingDeepLinkRoom =>
       pendingDeepLinkRoomCode != null &&
       pendingDeepLinkRoomCode!.trim().isNotEmpty;
+
+  static void setPendingRoomCode(String? roomCode) {
+    final digits = (roomCode ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+    _pendingDeepLinkRoomCode = digits.length == 6 ? digits : null;
+    _hasCapturedInitialUrl = true;
+  }
 
   static String? consumePendingRoomCode() {
     captureInitialDeepLinkRoomCode();

@@ -480,6 +480,7 @@ class FacialTelemetryEngine {
   );
   final ValueNotifier<FacialCueSample?> latestFrameSampleNotifier =
       ValueNotifier<FacialCueSample?>(null);
+  final ValueNotifier<double> frameLumaNotifier = ValueNotifier<double>(0.55);
 
   late final FaceDetector _faceDetector;
   final List<FacialCueSample> _samples = <FacialCueSample>[];
@@ -554,6 +555,14 @@ class FacialTelemetryEngine {
     if (ts == null) return false;
     return DateTime.now().difference(ts).inMilliseconds <= 1100;
   }
+
+  double get latestFrameLuma => frameLumaNotifier.value;
+  bool get isFaceWellLit =>
+      framingStatusNotifier.value != FacialFramingStatus.searching &&
+      frameLumaNotifier.value >= 0.24;
+
+  void startPreTakeProbe() {}
+  void stopPreTakeProbe() {}
 
   NeutralFaceBaseline get _effectiveBaseline =>
       _neutralBaseline ?? const NeutralFaceBaseline();
@@ -734,6 +743,10 @@ class FacialTelemetryEngine {
     _lastProcessedEpochMs = nowMs;
 
     try {
+      final double sampledLuma = _estimateCameraImageLuma(image);
+      if (sampledLuma.isFinite) {
+        frameLumaNotifier.value = sampledLuma.clamp(0.0, 1.0).toDouble();
+      }
       final inputImage = _cameraImageToInputImage(image, camera);
       if (inputImage == null || _isDisposed) return;
 
@@ -818,6 +831,45 @@ class FacialTelemetryEngine {
       } catch (_) {}
       _isProcessingFrame = false;
     }
+  }
+
+  /// O(64) strided luma estimator (`0.0..1.0`) directly on the camera Y/BGRA plane
+  /// for the 2-second pre-take `[● FACE LIT]` lighting check (< 0.05 ms/frame).
+  double _estimateCameraImageLuma(hw_cam.CameraImage image) {
+    if (image.planes.isEmpty) return frameLumaNotifier.value;
+    final bytes = image.planes.first.bytes;
+    if (bytes.isEmpty) return frameLumaNotifier.value;
+    final bool isBgra = defaultTargetPlatform == TargetPlatform.iOS ||
+        image.format.group == hw_cam.ImageFormatGroup.bgra8888;
+    if (isBgra) {
+      final int pixelCount = bytes.length ~/ 4;
+      if (pixelCount <= 0) return frameLumaNotifier.value;
+      final int step = math.max(1, pixelCount ~/ 64);
+      double sum = 0.0;
+      int samples = 0;
+      for (int p = 0; p < pixelCount && samples < 64; p += step) {
+        final int idx = p * 4;
+        if (idx + 2 >= bytes.length) break;
+        final double b = bytes[idx].toDouble();
+        final double g = bytes[idx + 1].toDouble();
+        final double r = bytes[idx + 2].toDouble();
+        sum += (0.299 * r) + (0.587 * g) + (0.114 * b);
+        samples++;
+      }
+      if (samples == 0) return frameLumaNotifier.value;
+      return ((sum / samples) / 255.0).clamp(0.0, 1.0).toDouble();
+    }
+    final int yPixelLimit =
+        math.min(bytes.length, math.max(1, image.width * image.height));
+    final int step = math.max(1, yPixelLimit ~/ 64);
+    double sum = 0.0;
+    int samples = 0;
+    for (int i = 0; i < yPixelLimit && samples < 64; i += step) {
+      sum += bytes[i].toDouble();
+      samples++;
+    }
+    if (samples == 0) return frameLumaNotifier.value;
+    return ((sum / samples) / 255.0).clamp(0.0, 1.0).toDouble();
   }
 
   /// Converts a `CameraImage` to ML Kit `InputImage`, explicitly handling the
@@ -1523,5 +1575,6 @@ class FacialTelemetryEngine {
     isActivelyTrackingNotifier.dispose();
     calibrationStatusNotifier.dispose();
     latestFrameSampleNotifier.dispose();
+    frameLumaNotifier.dispose();
   }
 }

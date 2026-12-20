@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:share_plus/share_plus.dart';
 import 'lobby.dart';
 import 'webrtc_manager.dart';
 import 'late_night_vault.dart';
@@ -28,15 +29,30 @@ import 'services/system_health_service.dart';
 import 'ui/system_health_table.dart';
 import 'ui/founder_command_dashboard.dart';
 import 'platform/cross_platform_runtime.dart';
+import 'platform/pending_room_invite_controller.dart';
+import 'story/daily_call_sheet_screen.dart';
 import 'story/dashboard_solo_hub_cards.dart';
 import 'story/living_media_card.dart';
 import 'story/story_asset_registry.dart';
+import 'dojo/acting_warmup_dojo_screen.dart';
+import 'ui/escalade_vip_dashboard.dart';
+import 'ui/studio_quick_jump_bar.dart';
+import 'ui/studio_settings_screen.dart';
 import 'multiplayer/studio_lot_directory_sheet.dart';
 import 'multiplayer/studio_lot_presence_service.dart';
 import 'multiplayer/universal_step_ack_engine.dart';
 
 export 'ui/brand_logo.dart';
+export 'ui/escalade_vip_dashboard.dart';
 export 'ui/living_25d_animation_engine.dart';
+
+/// Active focus zone inside Dashboard 2 ("THE RED CARPET PREMIERE LOT").
+enum RedCarpetZone {
+  all,
+  singlePlayer,
+  multiplayer,
+  invites,
+}
 
 /// Represents a neon movie ticket entry inside the Scene Vault & Soundstage Hub.
 class MarqueeTicketSpec {
@@ -157,7 +173,14 @@ const List<MarqueeTicketSpec> kSceneVaultTickets = [
 ///      Profile, Clean Broadcast Mode, Legal/Privacy)
 ///   7. Instructions (Interactive Rules Matrix)
 class LivingMarqueeDashboardScreen extends StatefulWidget {
-  const LivingMarqueeDashboardScreen({super.key});
+  const LivingMarqueeDashboardScreen({
+    super.key,
+    this.initialZone = RedCarpetZone.all,
+    this.initialQuickAction,
+  });
+
+  final RedCarpetZone initialZone;
+  final String? initialQuickAction;
 
   @override
   State<LivingMarqueeDashboardScreen> createState() =>
@@ -171,6 +194,10 @@ class _LivingMarqueeDashboardScreenState
   late final AnimationController _frenzyBurstController;
   late final AnimationController _marqueeTickerController;
   late final ScrollController _redCarpetScrollController;
+
+  late RedCarpetZone _activeZone;
+  final TextEditingController _quickInviteCodeController =
+      TextEditingController();
 
   double _redCarpetScrollOffset = 0.0;
   double _redCarpetScrollVelocity = 0.0;
@@ -228,8 +255,20 @@ class _LivingMarqueeDashboardScreenState
       unawaited(SystemHealthService.instance.refreshHealthChecks());
     });
 
+    _activeZone = widget.initialZone;
     UniversalStepAckBus.instance.clearSession(preserveCurrentBanner: true);
     _refreshDashboardState();
+
+    if (widget.initialQuickAction != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (widget.initialQuickAction == 'daily_call') {
+          _openDailyCallSheetModal();
+        } else if (widget.initialQuickAction == 'warmup_dojo') {
+          _openWarmupDojoModal();
+        }
+      });
+    }
   }
 
   void _handleAuthStateChanged() {
@@ -334,7 +373,203 @@ class _LivingMarqueeDashboardScreenState
     _spotlightController.dispose();
     _frenzyBurstController.dispose();
     _marqueeTickerController.dispose();
+    _quickInviteCodeController.dispose();
     super.dispose();
+  }
+
+  void _returnToEscaladeArrival() {
+    HapticFeedback.lightImpact();
+    unawaited(SoundstageAudioController.instance.playClickSfx());
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+      return;
+    }
+    unawaited(
+      BespokeTransitionEngine.navigateReplacement<void>(
+        context: context,
+        type: BespokeTransitionType.crimsonVelvetCurtain,
+        destination: const EscaladeVipDashboardScreen(),
+      ),
+    );
+  }
+
+  Future<void> _openDailyCallSheetModal() async {
+    HapticFeedback.mediumImpact();
+    unawaited(SoundstageAudioController.instance.playClickSfx());
+    await _navigateWithTransition(
+      type: BespokeTransitionType.toDailyCall,
+      destination: const DailyCallSheetScreen(),
+    );
+  }
+
+  Future<void> _openWarmupDojoModal() async {
+    HapticFeedback.mediumImpact();
+    unawaited(SoundstageAudioController.instance.playClickSfx());
+    await _navigateWithTransition(
+      type: BespokeTransitionType.toWarmupDojo,
+      destination: const ActingWarmupDojoScreen(),
+    );
+  }
+
+  Widget _buildInvitesQuickCommandTray() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xEB0A2230), Color(0xEB150B18)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF0CB6D4), width: 1.8),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: const Color(0xFF0CB6D4).withValues(alpha: 0.24),
+            blurRadius: 16,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.confirmation_num_rounded,
+                color: Color(0xFF0CB6D4),
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'VIP INVITES · 6-DIGIT ROOM AIRLOCK & SHARE',
+                    style: GoogleFonts.bebasNeue(
+                      fontSize: 20,
+                      letterSpacing: 1.4,
+                      color: const Color(0xFFFFD700),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0CB6D4),
+                    foregroundColor: const Color(0xFF07090E),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: () => _navigateWithTransition(
+                    type: BespokeTransitionType.soundstageDoorSlam,
+                    destination: const LobbyMatchmakingScreen(
+                      startInJoinMode: true,
+                    ),
+                  ),
+                  icon: const Icon(Icons.meeting_room_rounded, size: 17),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'JOIN 6-DIGIT ROOM',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFD700),
+                    foregroundColor: const Color(0xFF07090E),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    StudioLotDirectorySheet.open(context);
+                  },
+                  icon: const Icon(Icons.public_rounded, size: 17),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'LIVE ACTORS & INVITE',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFFFFD700),
+              side: const BorderSide(color: Color(0xCCFFD700), width: 1.5),
+              padding: const EdgeInsets.symmetric(vertical: 11),
+            ),
+            onPressed: () async {
+              final code = _savedActiveRoomCode ??
+                  LobbyRealtimeManager.generateSixDigitCode();
+              final inviteUrl =
+                  PendingRoomInviteController.buildCanonicalShareUrl(code);
+              final shareText =
+                  'Join my ACT LIKE IT™ Soundstage Room #$code: $inviteUrl';
+              await Clipboard.setData(ClipboardData(text: inviteUrl));
+              HapticFeedback.mediumImpact();
+              try {
+                await SharePlus.instance.share(
+                  ShareParams(
+                    text: shareText,
+                    sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+                  ),
+                );
+              } catch (_) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    backgroundColor: const Color(0xFF0B1926),
+                    content: Text(
+                      'Invite link copied! Room #$code ($inviteUrl)',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        color: Color(0xFFFFD700),
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.share_rounded, size: 17),
+            label: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'SHARE INVITE LINK',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.6,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _navigateWithTransition({
@@ -379,9 +614,46 @@ class _LivingMarqueeDashboardScreenState
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            // Back to Dashboard 1 (2027 Escalade VIP Arrival)
+            GestureDetector(
+              onTap: _returnToEscaladeArrival,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 38),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xEB150B0E),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFFFFD700),
+                    width: 1.3,
+                  ),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 13,
+                      color: Color(0xFFFFD700),
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      'ESCALADE',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFFFFD700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
             // Left: Minimalist Glowing System Status LED (48s refresh, 5s auto-fade)
             const SystemHealthTable(compact: true),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             // Center: @HANDLE · RANK (FittedBox, zero clipping)
             Expanded(
               child: GestureDetector(
@@ -708,8 +980,24 @@ class _LivingMarqueeDashboardScreenState
         ? '∞ FOUNDER UNLIMITED'
         : (auth.isVipUnlimitedActive ? 'VIP PASS ACTIVE' : 'TOKEN VAULT & PASSES');
 
-    final List<Widget> cards = <Widget>[
-      // Card 3: Multiplayer Soundstage (asset_466836665_1796268832265747.webp)
+    final List<Widget> soloCards = <Widget>[
+      // New Dashboard 2 Feature Loop: Acting Warm-Up Dojo
+      _buildAnimatedDashboardCard(
+        slot: DashboardMediaRegistry.dash2WarmupDojoSlot,
+        accentColor: const Color(0xFF0CB6D4),
+        icon: Icons.fitness_center_rounded,
+        badgeText: 'VOCAL · FACIAL · TIMING DRILLS',
+        kicker: 'SOLO TRAINING STUDIO',
+        title: 'ACTING WARM-UP DOJO',
+        subtitle:
+            'Calibrate neutral face & voice floor, warm up emotional range, and drill projection before going live.',
+        ctaLabel: 'ENTER DOJO →',
+        onTap: _openWarmupDojoModal,
+      ),
+    ];
+
+    final List<Widget> multiplayerAndVaultCards = <Widget>[
+      // Multiplayer Soundstage
       AnimatedBuilder(
         animation: StudioLotPresenceService.instance,
         builder: (context, _) {
@@ -734,23 +1022,39 @@ class _LivingMarqueeDashboardScreenState
           );
         },
       ),
-      // Card 4: Dressing Room (asset_522796419_1796268832597154.webp)
+      // Scene Vault & Custom Scene Studio (New Dashboard 2 Loop)
       _buildAnimatedDashboardCard(
-        slot: DashboardMediaRegistry.dressingRoomCardSlot,
+        slot: DashboardMediaRegistry.dash2CustomSceneStudioSlot,
+        accentColor: const Color(0xFFF59E0B),
+        icon: Icons.edit_note_rounded,
+        badgeText: '180+ SCRIPTS · WRITER\'S ROOM AI',
+        kicker: 'CUSTOM SCENE STUDIO & VAULT',
+        title: 'SCENE VAULT & WRITER\'S ROOM',
+        subtitle:
+            'Explore all 9 Cinema Eras & Award Reels or craft original custom parody scripts in the Writer\'s Room.',
+        ctaLabel: 'OPEN WRITER\'S ROOM →',
+        onTap: () => _navigateWithTransition(
+          type: BespokeTransitionType.toWritersRoom,
+          destination: const SceneVaultScreen(),
+        ),
+      ),
+      // Dressing Room & Career Skill Radar Hub (New Dashboard 2 Loop)
+      _buildAnimatedDashboardCard(
+        slot: DashboardMediaRegistry.dash2CareerRadarHubSlot,
         accentColor: const Color(0xFFF5DEB3),
         icon: Icons.face_retouching_natural_rounded,
-        badgeText: 'CUSTOM CHARACTER STUDIO · COMING SOON',
-        kicker: 'AVATAR · WARDROBE · CALIBRATION',
-        title: 'DRESSING ROOM',
+        badgeText: '15 ARTICULATED CAST · SKILL RADAR',
+        kicker: 'DRESSING ROOM · CAREER HUB',
+        title: 'DRESSING ROOM & SKILL RADAR',
         subtitle:
-            '14 Articulated Avatars, Wardrobe, Career Profile ($careerWins Wins), 5s Face & 5s Voice Calibration.',
+            '15 Articulated Avatars (incl. Ricky Banks), Wardrobe, Career Profile ($careerWins Wins) & Biometric Calibration.',
         ctaLabel: 'OPEN DRESSING ROOM →',
         onTap: () => _navigateWithTransition(
           type: BespokeTransitionType.velvetMirrorSlide,
           destination: const ActorProfileScreen(),
         ),
       ),
-      // Card 5: VIP Box Office (asset_789614017_1796268833081220.webp)
+      // VIP Box Office
       _buildAnimatedDashboardCard(
         slot: DashboardMediaRegistry.vipBoxOfficeCardSlot,
         accentColor: const Color(0xFFFFD700),
@@ -766,39 +1070,73 @@ class _LivingMarqueeDashboardScreenState
           destination: const PaymentDashboardScreen(),
         ),
       ),
-      // Card 6: Settings (asset_143995372_1796268833420813.webp)
+      // Unified Studio Settings Command Dashboard
       _buildAnimatedDashboardCard(
-        slot: DashboardMediaRegistry.settingsCardSlot,
+        slot: DashboardMediaRegistry.dash1SettingsSlot,
         accentColor: const Color(0xFF0CB6D4),
         icon: Icons.tune_rounded,
-        badgeText: 'AUDIO MIXER · ${hw.shortTierBadge} HARDWARE',
-        kicker: 'SOUND · CALIBRATION · HARDWARE',
-        title: 'SETTINGS',
+        badgeText: 'UNIFIED CONSOLE · ${hw.shortTierBadge} HARDWARE',
+        kicker: 'AUDIO · CALIBRATION · ACCOUNT',
+        title: 'SETTINGS COMMAND',
         subtitle:
-            'Master/Music/SFX Sliders, 5s Face & 5s Voice Calibration, Auto-Hardware Profile & Privacy Controls.',
+            'All Studio Audio Sliders, 3-Min & 5s Biometric Calibration, Hardware Tier, Broadcast & Account Controls.',
         ctaLabel: 'OPEN SETTINGS →',
         onTap: () => _navigateWithTransition(
-          type: BespokeTransitionType.consoleIris,
+          type: BespokeTransitionType.limoToSettingsPartition,
           destination: const StudioSettingsScreen(),
         ),
       ),
-      // Card 7: Instructions (cohesive 60fps Midnight Premiere animated fallback)
+      // Editing Bay / Instructions
       _buildAnimatedDashboardCard(
         slot: DashboardMediaRegistry.instructionsCardSlot,
         accentColor: const Color(0xFFA55577),
         icon: Icons.menu_book_rounded,
         badgeText: 'INTERACTIVE RULES MATRIX',
-        kicker: 'DIRECTING GUIDE · SCORING WEIGHTS',
-        title: 'INSTRUCTIONS',
+        kicker: 'EDITING BAY · DIRECTING GUIDE',
+        title: 'HOW TO PLAY & RULES',
         subtitle:
             'Interactive Rules Matrix covering Story Mode, Quick Play, Couch Pass & Play, AI Director & Duets.',
-        ctaLabel: 'OPEN RULEBOOK →',
+        ctaLabel: 'OPEN EDITING BAY →',
         onTap: () => _navigateWithTransition(
           type: BespokeTransitionType.apertureShutter,
           destination: const InteractiveInstructionsScreen(),
         ),
       ),
     ];
+
+    final List<Widget> cards;
+    switch (_activeZone) {
+      case RedCarpetZone.singlePlayer:
+        cards = <Widget>[
+          ...soloCards,
+          multiplayerAndVaultCards[1], // Scene Vault
+          multiplayerAndVaultCards[2], // Dressing Room & Skill Radar
+          multiplayerAndVaultCards[4], // Settings
+        ];
+        break;
+      case RedCarpetZone.multiplayer:
+        cards = <Widget>[
+          multiplayerAndVaultCards[0], // Multiplayer Soundstage
+          multiplayerAndVaultCards[1], // Scene Vault
+          multiplayerAndVaultCards[3], // VIP Box Office
+          multiplayerAndVaultCards[5], // Editing Bay
+        ];
+        break;
+      case RedCarpetZone.invites:
+        cards = <Widget>[
+          multiplayerAndVaultCards[0], // Multiplayer Soundstage
+          multiplayerAndVaultCards[2], // Dressing Room & Skill Radar
+          multiplayerAndVaultCards[3], // VIP Box Office
+          multiplayerAndVaultCards[4], // Settings
+        ];
+        break;
+      case RedCarpetZone.all:
+        cards = <Widget>[
+          ...soloCards,
+          ...multiplayerAndVaultCards,
+        ];
+        break;
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -940,9 +1278,85 @@ class _LivingMarqueeDashboardScreenState
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       children: [
-                                        // Ultra-Clean Top Bar (LED + @Handle·Rank + Tokens + Founder-only Pill)
+                                        // Ultra-Clean Top Bar (Back to Escalade + LED + @Handle·Rank + Tokens + Founder-only Pill)
                                         _buildMinimalTopBar(auth),
                                         const SizedBox(height: 10),
+
+                                        // Sticky 4-Icon Quick-Jump Studio Rail (Dashboard 2 Red Carpet Premiere Lot)
+                                        StudioQuickJumpBar(
+                                          compact: true,
+                                          activeId: _activeZone.name,
+                                          items: <StudioQuickJumpItem>[
+                                            StudioQuickJumpItem(
+                                              id: RedCarpetZone.all.name,
+                                              label: 'All Lot',
+                                              icon: Icons.star_rounded,
+                                              accentColor:
+                                                  const Color(0xFFFFD700),
+                                              onTap: () {
+                                                if (!mounted) return;
+                                                setState(
+                                                  () => _activeZone =
+                                                      RedCarpetZone.all,
+                                                );
+                                              },
+                                            ),
+                                            StudioQuickJumpItem(
+                                              id: RedCarpetZone
+                                                  .singlePlayer.name,
+                                              label: 'Solo & Dojo',
+                                              icon: Icons.movie_filter_rounded,
+                                              accentColor:
+                                                  const Color(0xFF0CB6D4),
+                                              onTap: () {
+                                                if (!mounted) return;
+                                                setState(
+                                                  () => _activeZone =
+                                                      RedCarpetZone
+                                                          .singlePlayer,
+                                                );
+                                              },
+                                            ),
+                                            StudioQuickJumpItem(
+                                              id: RedCarpetZone
+                                                  .multiplayer.name,
+                                              label: 'Multiplayer',
+                                              icon: Icons.live_tv_rounded,
+                                              accentColor:
+                                                  const Color(0xFFE11342),
+                                              onTap: () {
+                                                if (!mounted) return;
+                                                setState(
+                                                  () => _activeZone =
+                                                      RedCarpetZone.multiplayer,
+                                                );
+                                              },
+                                            ),
+                                            StudioQuickJumpItem(
+                                              id: RedCarpetZone.invites.name,
+                                              label: 'Invites',
+                                              icon: Icons
+                                                  .confirmation_num_rounded,
+                                              accentColor:
+                                                  const Color(0xFFF5DEB3),
+                                              onTap: () {
+                                                if (!mounted) return;
+                                                setState(
+                                                  () => _activeZone =
+                                                      RedCarpetZone.invites,
+                                                );
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 10),
+
+                                        // Top-surfaced VIP Invites Command Tray when entering via Dashboard 1 Invites
+                                        if (_activeZone ==
+                                            RedCarpetZone.invites) ...[
+                                          _buildInvitesQuickCommandTray(),
+                                          const SizedBox(height: 12),
+                                        ],
 
                                         // Conditional Clipboard 6-Digit Room Invite Banner
                                         if (_detectedClipboardCode != null &&
@@ -1032,15 +1446,38 @@ class _LivingMarqueeDashboardScreenState
                                           onPaparazziFrenzy:
                                               _triggerPaparazziFrenzy,
                                         ),
-                                        const SizedBox(height: 14),
+                                        const SizedBox(height: 12),
 
-                                        // CARDS 1 & 2: Single-Player Story Mode + Quick Play & Couch Pass-and-Play
-                                        DashboardSoloHubCards(
-                                          onAfterReturn: _refreshDashboardState,
+                                        // Pinned Wide Feature Banner: Daily Call Sheet & Streak (dash2_daily_call_sheet)
+                                        _buildAnimatedDashboardCard(
+                                          slot: DashboardMediaRegistry
+                                              .dash2DailyCallSheetSlot,
+                                          accentColor: const Color(0xFFFFD700),
+                                          icon: Icons.calendar_today_rounded,
+                                          badgeText:
+                                              'DAILY CALL SHEET · 0 TOKENS · 24H',
+                                          kicker: 'TODAY\'S GLOBAL AUDITION',
+                                          title: 'DAILY CALL SHEET & STREAK',
+                                          subtitle:
+                                              'Free 24-hour rotating Hollywood audition scene — build your daily streak & climb the global board.',
+                                          ctaLabel: 'VIEW TODAY\'S CALL SHEET →',
+                                          height: 178,
+                                          onTap: _openDailyCallSheetModal,
                                         ),
                                         const SizedBox(height: 12),
 
-                                        // CARDS 3–7: Multiplayer Soundstage, Dressing Room, VIP Box Office, Settings, Instructions
+                                        // SOLO CARDS 1 & 2: Single-Player Story Mode + Quick Play & Couch Pass-and-Play
+                                        if (_activeZone == RedCarpetZone.all ||
+                                            _activeZone ==
+                                                RedCarpetZone.singlePlayer) ...[
+                                          DashboardSoloHubCards(
+                                            onAfterReturn:
+                                                _refreshDashboardState,
+                                          ),
+                                          const SizedBox(height: 12),
+                                        ],
+
+                                        // RED CARPET LOT CARDS (Zone-Filtered + All New Dashboard 2 Loops)
                                         _buildRemainingFiveAnimatedCards(
                                           context,
                                           auth,

@@ -29,6 +29,7 @@ import 'social/cutting_room_feed.dart';
 import 'camera/facial_telemetry.dart';
 import 'camera/neutral_face_baseline.dart';
 import 'camera/audio_prosody_sampler.dart';
+import 'camera/audio_route_monitor.dart';
 import 'camera/voice_teleprompter_aligner.dart';
 import 'platform/cross_platform_runtime.dart';
 import 'story/story_catalog_35.dart';
@@ -40,6 +41,7 @@ import 'multiplayer/backstage_dressing_room_lounge.dart';
 import 'multiplayer/studio_lot_presence_service.dart';
 import 'multiplayer/universal_step_ack_engine.dart';
 import 'multiplayer/step_acknowledgment_overlay.dart';
+import 'multiplayer/directors_twist_overlay.dart';
 import 'biometrics/biometric_calibration_models.dart';
 import 'biometrics/biometric_fusion_engine.dart';
 import 'biometrics/calibration_persistence_service.dart';
@@ -96,6 +98,7 @@ class WebRtcStageManager extends ChangeNotifier {
   List<hw_cam.CameraDescription> _availableCameras = [];
   int _selectedCameraIdx = 0;
   bool _isRecordingTake = false;
+  bool _isPreTakeProbing = false;
   bool _isFinishingTake = false;
   bool _isSwitchingCamera = false;
   bool _isRequestingPermissions = false;
@@ -147,13 +150,19 @@ class WebRtcStageManager extends ChangeNotifier {
   }
 
   void _onForensicVocalEngineUpdate() {
-    if (_isDisposed || !_isRecordingTake) return;
-    if (_forensicVocalEngine.isStreaming &&
-        _forensicVocalEngine.hasLiveAudioInput) {
-      final double dbfs =
-          _forensicVocalEngine.liveDbfs.clamp(-72.0, 0.0).toDouble();
+    if (_isDisposed) return;
+    if (!_forensicVocalEngine.isStreaming ||
+        !_forensicVocalEngine.hasLiveAudioInput) {
+      return;
+    }
+    final double dbfs =
+        _forensicVocalEngine.liveDbfs.clamp(-72.0, 0.0).toDouble();
+    if (_isRecordingTake) {
       _audioProsodySampler.recordSampleDb(dbfs, isHardwareSample: true);
       onForensicVocalDbfs?.call(dbfs);
+    } else if (_isPreTakeProbing) {
+      _audioProsodySampler.recordPreTakeProbeDb(dbfs, isHardwareSample: true);
+      _safeNotifyListeners();
     }
   }
 
@@ -162,7 +171,9 @@ class WebRtcStageManager extends ChangeNotifier {
   LocalAudioTrack? get localAudioTrack => _localAudioTrack;
   hw_cam.CameraController? get hwCameraController => _hwCameraController;
   FacialTelemetryEngine get facialTelemetryEngine => _facialTelemetryEngine;
+  AudioProsodySampler get audioProsodySampler => _audioProsodySampler;
   ForensicVocalEngine get forensicVocalEngine => _forensicVocalEngine;
+  bool get isPreTakeProbing => _isPreTakeProbing;
   FusedFacialSuperTemplate? get fusedFacialTemplate =>
       _loadedFacialProfile?.fusedTemplate;
   FusedVocalSuperTemplate? get fusedVocalTemplate =>
@@ -1038,10 +1049,93 @@ class WebRtcStageManager extends ChangeNotifier {
     }
   }
 
+  /// Starts the lightweight 2-second Pre-Take Face Lighting & Mic Probe on
+  /// `SoundstagePhase.scriptPrep` using the existing single-owner PCM pipeline.
+  Future<void> startPreTakeHardwareProbe() async {
+    if (_isDisposed || _isRecordingTake) return;
+    _isPreTakeProbing = true;
+    _audioProsodySampler.resetPreTakeProbe();
+    if (!_isVoiceOnlyMode &&
+        _isCameraEnabled &&
+        _facialTelemetryEngine.isSupported) {
+      _facialTelemetryEngine.startPreTakeProbe();
+      final cam = _hwCameraController;
+      if (cam != null && cam.value.isInitialized) {
+        unawaited(_startHardwarePreRollImageStream(cam));
+      }
+    }
+    if (!_liveKitOwnsHardwareCamera && _isMicEnabled) {
+      unawaited(
+        _forensicVocalEngine.startStreaming(
+          captureWavBufferForGemini: false,
+          resetFrames: true,
+          enableVoiceProcessing: true,
+          preferMicSource: true,
+        ),
+      );
+    }
+    _safeNotifyListeners();
+  }
+
+  /// CRITICAL HARDWARE LOCK: Releases the pre-take mic/luma probe cleanly
+  /// BEFORE rolling starts so zero Android `AudioRecord` or CameraX contention
+  /// occurs when `startRecordingTake()` acquires the live take stream.
+  Future<void> releasePreTakeHardwareProbeBeforeRoll() async {
+    _isPreTakeProbing = false;
+    _facialTelemetryEngine.stopPreTakeProbe();
+    if (!_isRecordingTake && _forensicVocalEngine.isStreaming) {
+      try {
+        await _forensicVocalEngine.stopStreaming();
+      } catch (_) {}
+      // Allow Android AudioRecord HAL to release cleanly before rolling starts
+      await Future<void>.delayed(const Duration(milliseconds: 90));
+    }
+    _audioProsodySampler.resetPreTakeProbe();
+    _safeNotifyListeners();
+  }
+
+  /// Bluetooth / AirPods Audio Route Safeguard: cleanly re-binds the active
+  /// audio capture pipeline with hardware AEC/AGC/NS when audio devices switch
+  /// mid-session, preserving captured take audio and LiveKit room stability.
+  Future<bool> handleAudioRouteChanged() async {
+    if (_isDisposed) return false;
+    if (!SoundstageAudioController.instance.bluetoothRouteGuardEnabled) {
+      return false;
+    }
+    if (!_isMicEnabled) return false;
+
+    bool rebound = false;
+    if (_forensicVocalEngine.isStreaming) {
+      rebound = await _forensicVocalEngine.rebindForAudioRouteChange(
+        manageBluetooth: true,
+      );
+    }
+
+    final localPart = _room?.localParticipant;
+    if (localPart != null && _liveKitOwnsHardwareCamera) {
+      try {
+        await localPart.setMicrophoneEnabled(
+          true,
+          audioCaptureOptions: const AudioCaptureOptions(
+            echoCancellation: true,
+            autoGainControl: true,
+            noiseSuppression: true,
+          ),
+        );
+        rebound = true;
+      } catch (_) {}
+    }
+
+    _safeNotifyListeners();
+    return rebound;
+  }
+
   /// Starts recording the live camera take on the S26 Ultra so it can be looped
   /// during Peer Judging in Part 4, while feeding silent ML Kit telemetry.
   Future<void> startRecordingTake({String targetEmotion = 'Dramatic Intensity'}) async {
     if (_isDisposed) return;
+    _isPreTakeProbing = false;
+    _facialTelemetryEngine.stopPreTakeProbe();
     SoundstageAudioController.instance.setLiveActingTakeActive(true);
     _takeStartEpochMs = DateTime.now().millisecondsSinceEpoch;
     _lastForensicVocalSummary = null;
@@ -1457,6 +1551,9 @@ class LiveKitSoundstageScreen extends StatefulWidget {
   final bool returnVerdictScore;
   final OnlineTurnSyncController? turnSyncController;
   final bool isAudiencePeekMode;
+  final double? previousTakeScore;
+  final Map<String, double>? previousPillarScores;
+  final int retakeAttemptNumber;
 
   const LiveKitSoundstageScreen({
     super.key,
@@ -1470,6 +1567,9 @@ class LiveKitSoundstageScreen extends StatefulWidget {
     this.returnVerdictScore = false,
     this.turnSyncController,
     this.isAudiencePeekMode = false,
+    this.previousTakeScore,
+    this.previousPillarScores,
+    this.retakeAttemptNumber = 1,
   });
 
   @override
@@ -1523,6 +1623,13 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   DateTime? _lastTomatoSplatAt;
   DateTime? _lastStandingOvationAt;
   Timer? _reactionClearTimer;
+
+  // Phase 3 Feature 5: Couch & Multiplayer "Director's Twist" Tarot Deck State
+  final Map<String, int> _directorsTwistVoteCounts = <String, int>{};
+  String? _localVotedTwistId;
+  DirectorsTwistCard? _activeDirectorsTwist;
+  bool _showDirectorsTwistSlash = false;
+  int _directorsTwistSlashSeq = 0;
 
   // 4-State Soundstage Lifecycle (scriptPrep -> countdown -> rolling -> completed)
   SoundstagePhase _stagePhase = SoundstagePhase.scriptPrep;
@@ -1582,6 +1689,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   double _scaleStartZoom = 1.0;
   bool _showZoomPill = false;
   Timer? _zoomPillTimer;
+
+  // Phase 2: Bluetooth / AirPods Audio Route Safeguard & Pre-Take Probe Handoff
+  final StudioAudioRouteMonitor _audioRouteMonitor = StudioAudioRouteMonitor();
+  bool _showAudioRouteUpdatedPill = false;
+  Timer? _audioRoutePillTimer;
+  bool _isReleasingPreTakeProbe = false;
 
   LobbyPlayer? get _activeCastPlayer {
     final roster = widget.lobbySession.players;
@@ -1709,6 +1822,26 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _initializeStageAfterPermissions();
     _bindSpectatorHypeRealtimeChannel();
     _startVuMeterModulation();
+    _audioRouteMonitor.start(onRouteChanged: _onHardwareAudioRouteChanged);
+  }
+
+  Future<void> _onHardwareAudioRouteChanged() async {
+    if (!mounted) return;
+    if (!SoundstageAudioController.instance.bluetoothRouteGuardEnabled) {
+      return;
+    }
+    await _stageManager.handleAudioRouteChanged();
+    if (!mounted) return;
+    _audioRoutePillTimer?.cancel();
+    setState(() {
+      _showAudioRouteUpdatedPill = true;
+    });
+    _audioRoutePillTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      setState(() {
+        _showAudioRouteUpdatedPill = false;
+      });
+    });
   }
 
   Future<void> _loadActorVoiceBaseline() async {
@@ -1931,6 +2064,16 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           GameSettingsModal.latestConfig.teleprompterAutoPaceFallback,
     );
 
+    // Phase 2 Feature 3: Pre-buffer active scene Co-Star MP3 dialogue off-thread
+    // during Script Prep (AndroidAudioFocus.none preserved; playback remains locked
+    // strictly to SoundstagePhase.rolling).
+    if (_isSinglePlayerSession && _coStarVoiceEnabled && scene != null) {
+      unawaited(_dialogueDirector.prebufferSceneDialogue(sceneId: scene.id));
+    }
+
+    // Phase 2 Feature 1: Start lightweight Pre-Take Face Lighting & Mic Probe
+    unawaited(_stageManager.startPreTakeHardwareProbe());
+
     if (!mounted) return;
     setState(() {
       _stagePhase = SoundstagePhase.scriptPrep;
@@ -1965,13 +2108,28 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   /// Triggered strictly by the manual "I'M READY — START CAMERA & ROLL" CTA
   /// (or Desktop Enter/Space when no TextField has focus).
+  ///
+  /// Cleanly releases the pre-take probe BEFORE rolling begins so zero Android
+  /// `AudioRecord` / CameraX contention ever occurs.
   void _handleActorReadyToRoll() {
-    if (_stagePhase != SoundstagePhase.scriptPrep) return;
+    if (_stagePhase != SoundstagePhase.scriptPrep || _isReleasingPreTakeProbe) {
+      return;
+    }
+    _isReleasingPreTakeProbe = true;
     _onlinePrepCapTimer?.cancel();
     _onlinePrepCapTimer = null;
     unawaited(_dialogueDirector.stopAll());
     HapticFeedback.heavyImpact();
+    unawaited(_releaseProbeAndStartRoll());
+  }
 
+  Future<void> _releaseProbeAndStartRoll() async {
+    try {
+      await _stageManager.releasePreTakeHardwareProbeBeforeRoll();
+    } finally {
+      _isReleasingPreTakeProbe = false;
+    }
+    if (!mounted || _stagePhase != SoundstagePhase.scriptPrep) return;
     if (_countdown321Enabled) {
       _startCountdown321();
     } else {
@@ -2078,9 +2236,53 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               _navigateSpectatorToVerdict(payload);
             },
           )
+          .onBroadcast(
+            event: 'directors_twist_vote',
+            callback: (payload) {
+              if (!mounted) return;
+              final String twistId = payload['twist_id']?.toString() ?? '';
+              final card = resolveDirectorsTwistCard(twistId);
+              if (card == null) return;
+              _applyDirectorsTwistVote(card, broadcastToRoom: false);
+            },
+          )
           .subscribe();
       _hypeRealtimeChannel = channel;
     } catch (_) {}
+  }
+
+  void _applyDirectorsTwistVote(
+    DirectorsTwistCard card, {
+    bool broadcastToRoom = true,
+  }) {
+    if (!mounted) return;
+    HapticFeedback.heavyImpact();
+    setState(() {
+      _localVotedTwistId = card.id;
+      _directorsTwistVoteCounts[card.id] =
+          (_directorsTwistVoteCounts[card.id] ?? 0) + 1;
+      final winning =
+          resolveWinningDirectorsTwist(_directorsTwistVoteCounts) ?? card;
+      final bool changedOrFirst = _activeDirectorsTwist?.id != winning.id;
+      _activeDirectorsTwist = winning;
+      if (changedOrFirst || widget.lobbySession.totalLocalPlayers > 1) {
+        _directorsTwistSlashSeq += 1;
+        _showDirectorsTwistSlash = true;
+      }
+    });
+
+    if (broadcastToRoom && _hypeRealtimeChannel != null) {
+      unawaited(
+        _hypeRealtimeChannel!.sendBroadcastMessage(
+          event: 'directors_twist_vote',
+          payload: <String, dynamic>{
+            'twist_id': card.id,
+            'twist_title': card.title,
+            'sender': widget.localDisplayName,
+          },
+        ),
+      );
+    }
   }
 
   Future<void> _navigateSpectatorToVerdict(
@@ -2133,6 +2335,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         isQuickPlayMode: widget.isQuickPlayMode,
         storyEpisodeId: widget.storyEpisodeId,
         returnVerdictScore: widget.returnVerdictScore,
+        previousTakeScore: widget.previousTakeScore,
+        previousPillarScores: widget.previousPillarScores,
+        retakeAttemptNumber: widget.retakeAttemptNumber,
+        activeDirectorsTwist: _activeDirectorsTwist?.title,
       ),
     );
     if (mounted) {
@@ -2690,6 +2896,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         storyEpisodeId: widget.storyEpisodeId,
         returnVerdictScore: widget.returnVerdictScore,
         turnSyncController: widget.turnSyncController,
+        previousTakeScore: widget.previousTakeScore,
+        previousPillarScores: widget.previousPillarScores,
+        retakeAttemptNumber: widget.retakeAttemptNumber,
+        activeDirectorsTwist: _activeDirectorsTwist?.title,
       ),
     );
     if (!mounted) return;
@@ -2864,6 +3074,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _improvTwistCompactTimer?.cancel();
     _focusReticleTimer?.cancel();
     _zoomPillTimer?.cancel();
+    _audioRoutePillTimer?.cancel();
+    _audioRouteMonitor.dispose();
     _panoramicPageController.dispose();
     _stageKeyboardFocusNode.dispose();
     _voiceAligner.removeListener(_onVoiceOrDialogueUpdated);
@@ -3439,6 +3651,60 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                     ],
                   ),
                 ],
+              ),
+            ),
+          // Phase 2 Feature 5: Non-blocking 2-second Bluetooth / AirPods Audio Route Pill
+          if (_showAudioRouteUpdatedPill)
+            Positioned(
+              top: 50,
+              left: 14,
+              right: 14,
+              child: IgnorePointer(
+                ignoring: true,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xF007090E),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: const Color(0xFFFFD700),
+                        width: 1.8,
+                      ),
+                      boxShadow: const <BoxShadow>[
+                        BoxShadow(
+                          color: Color(0xCC05070B),
+                          offset: Offset(0, 3),
+                          blurRadius: 0,
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.headset_mic_rounded,
+                          size: 14,
+                          color: Color(0xFF22C55E),
+                        ),
+                        SizedBox(width: 7),
+                        Text(
+                          'Audio route updated — Mic Active',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFFFFD700),
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           // Real-Time Vocal VU Meter along right edge
@@ -4297,6 +4563,33 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 ),
               ),
             ),
+            // Phase 3 Feature 5: Non-obstructing docked Director's Twist top ticker pill
+            if (_activeDirectorsTwist != null)
+              Positioned(
+                top: 8,
+                left: 16,
+                right: 16,
+                child: SafeArea(
+                  bottom: false,
+                  child: Center(
+                    child: DirectorsTwistDockedTickerPill(
+                      twist: _activeDirectorsTwist!,
+                    ),
+                  ),
+                ),
+              ),
+            // Phase 3 Feature 5: 1.4s Cel-Shaded Diagonal Comic Cut-In (strict IgnorePointer)
+            if (_showDirectorsTwistSlash && _activeDirectorsTwist != null)
+              Positioned.fill(
+                child: DirectorsTwistComicSlashOverlay(
+                  key: ValueKey<int>(_directorsTwistSlashSeq),
+                  twist: _activeDirectorsTwist!,
+                  onAnimationComplete: () {
+                    if (!mounted) return;
+                    setState(() => _showDirectorsTwistSlash = false);
+                  },
+                ),
+              ),
             // Even while peeking at the Audience Bleachers, pop the 5-Second Stage Call
             // the instant it becomes this actor's turn!
             if (widget.isAudiencePeekMode && widget.turnSyncController != null)
@@ -5171,7 +5464,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                       ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
+                // Phase 2 Feature 1: 2-Second Pre-Take Face Lighting & Mic Live Viewfinder Check
+                _buildPreTakeMicAndLightingCheckBar(),
+                const SizedBox(height: 8),
                 // Scrollable Script Rehearsal Card
                 Expanded(
                   child: Container(
@@ -5384,6 +5680,219 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           ),
         ),
       ),
+    );
+  }
+
+  /// Phase 2 Feature 1: Cinema-viewfinder Pre-Take HUD indicators for live
+  /// Face Lighting (`[● FACE LIT]`) and Single-Owner PCM Mic (`[● MIC LIVE]`).
+  Widget _buildPreTakeMicAndLightingCheckBar() {
+    final bool isVoiceOnly = GameSettingsModal.latestConfig.voiceOnlyRadioDrama;
+    final FacialTelemetryEngine faceEngine = _stageManager.facialTelemetryEngine;
+    final AudioProsodySampler prosody = _stageManager.audioProsodySampler;
+    final bool micLive = _stageManager.isMicEnabled && prosody.isPreviewMicLive;
+    final double liveDb = prosody.livePreviewDb;
+    final List<double> fiveBars = prosody.previewFiveBarLevels;
+    final Color micAccent =
+        micLive ? const Color(0xFF22C55E) : const Color(0xFFF59E0B);
+
+    return ValueListenableBuilder<FacialFramingStatus>(
+      valueListenable: faceEngine.framingStatusNotifier,
+      builder: (context, framingStatus, _) {
+        return ValueListenableBuilder<double>(
+          valueListenable: faceEngine.frameLumaNotifier,
+          builder: (context, luma, _) {
+            final bool facePresent =
+                framingStatus == FacialFramingStatus.lockedReady;
+            final bool faceLitOk =
+                isVoiceOnly || (facePresent && luma >= 0.24);
+            final Color faceAccent =
+                faceLitOk ? const Color(0xFF22C55E) : const Color(0xFFF59E0B);
+            final String faceStatusLabel = isVoiceOnly
+                ? 'RADIO MODE'
+                : (faceLitOk ? 'FACE LIT' : 'FACE LIT');
+            final String faceTip = isVoiceOnly
+                ? 'Audio only'
+                : (faceLitOk ? 'Optimal key light' : 'Face a light');
+
+            return Row(
+              children: <Widget>[
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF07090E),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFFFFD700).withValues(alpha: 0.78),
+                        width: 1.6,
+                      ),
+                      boxShadow: const <BoxShadow>[
+                        BoxShadow(
+                          color: Color(0xFF05070B),
+                          offset: Offset(0, 3),
+                          blurRadius: 0,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: faceAccent,
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: faceAccent.withValues(alpha: 0.65),
+                                blurRadius: 6,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '[● $faceStatusLabel]',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: faceAccent,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                faceTip,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 9.2,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFF5DEB3),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF07090E),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFFFFD700).withValues(alpha: 0.78),
+                        width: 1.6,
+                      ),
+                      boxShadow: const <BoxShadow>[
+                        BoxShadow(
+                          color: Color(0xFF05070B),
+                          offset: Offset(0, 3),
+                          blurRadius: 0,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: micAccent,
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: micAccent.withValues(alpha: 0.65),
+                                blurRadius: 6,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '[● MIC LIVE] ${liveDb.toStringAsFixed(0)}dB',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: micAccent,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                micLive ? 'Single-owner PCM' : 'Unmute / check mic',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 9.2,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFF5DEB3),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: List<Widget>.generate(5, (int idx) {
+                            final double level = idx < fiveBars.length
+                                ? fiveBars[idx].clamp(0.16, 1.0).toDouble()
+                                : 0.16;
+                            return Container(
+                              width: 3.2,
+                              height: 18.0 * level,
+                              margin: const EdgeInsets.only(left: 2),
+                              decoration: BoxDecoration(
+                                color: micAccent,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            );
+                          }),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -6611,6 +7120,16 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            CastTwistVoteTray(
+              voteCounts: _directorsTwistVoteCounts,
+              localVotedTwistId: _localVotedTwistId,
+              lockedTwistId: _activeDirectorsTwist?.id,
+              isCouchMode: widget.lobbySession.totalLocalPlayers > 1 &&
+                  widget.turnSyncController == null,
+              onVoteCard: (DirectorsTwistCard card) =>
+                  _applyDirectorsTwistVote(card, broadcastToRoom: true),
             ),
           ],
         ],

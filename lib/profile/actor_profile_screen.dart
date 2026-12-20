@@ -22,6 +22,9 @@ import '../ui/boondocks_character_rig.dart';
 import '../ui/game_app_bar.dart';
 import '../ui/living_25d_animation_engine.dart';
 import '../ui/soundstage_audio_controller.dart';
+import '../ui/studio_quick_jump_bar.dart';
+import '../ui/studio_settings_screen.dart';
+import 'actor_skill_radar_widget.dart';
 
 /// PART 2: Actor Profile Page & Multi-Profile Account Switcher
 /// (`lib/profile/actor_profile_screen.dart`).
@@ -33,6 +36,8 @@ class ActorProfileScreen extends StatefulWidget {
 }
 
 class _ActorProfileScreenState extends State<ActorProfileScreen> {
+  final GlobalKey _skillRadarSectionKey = GlobalKey();
+
   static const List<String> _kAvailableEras = <String>[
     '1970–1999',
     '2000–2026',
@@ -583,13 +588,75 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                 ),
               ),
             ),
+          IconButton(
+            tooltip: 'Studio Settings',
+            icon: const Icon(
+              Icons.tune_rounded,
+              color: Color(0xFFFFD700),
+              size: 21,
+            ),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const StudioSettingsScreen(),
+                ),
+              );
+            },
+          ),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
         children: [
-          const SoundstageAudioConsoleBar(
-            zone: SoundstageZone.starDressingRoom,
+          StudioQuickJumpBar(
+            compact: true,
+            items: <StudioQuickJumpItem>[
+              StudioQuickJumpItem(
+                id: 'avatars',
+                label: 'Avatars',
+                icon: Icons.face_retouching_natural_rounded,
+                accentColor: const Color(0xFFFFD700),
+                badgeText: '15',
+                onTap: () => _openAvatarArchetypePicker(profile),
+              ),
+              StudioQuickJumpItem(
+                id: 'skill_radar',
+                label: 'Skill Radar',
+                icon: Icons.radar_rounded,
+                accentColor: const Color(0xFF0CB6D4),
+                onTap: () {
+                  final radarCtx = _skillRadarSectionKey.currentContext;
+                  if (radarCtx != null) {
+                    Scrollable.ensureVisible(
+                      radarCtx,
+                      duration: const Duration(milliseconds: 380),
+                      curve: Curves.easeOutCubic,
+                    );
+                  }
+                },
+              ),
+              StudioQuickJumpItem(
+                id: 'calibrate',
+                label: 'Calibrate',
+                icon: Icons.biotech_rounded,
+                accentColor: const Color(0xFF10B981),
+                onTap: () => _openBiometricStudio(profile),
+              ),
+              StudioQuickJumpItem(
+                id: 'trophies',
+                label: 'Trophies',
+                icon: Icons.emoji_events_rounded,
+                accentColor: const Color(0xFFF5DEB3),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const MatchHistoryScreen(),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           // 1. Hero Avatar & Identity Showcase
@@ -879,6 +946,14 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                 ),
               ),
             ],
+          ),
+
+          const SizedBox(height: 16),
+
+          // Phase 3 Feature 2: 5-Pillar 24K Gold & Cyan Skill Radar + Career Rank Ladder + Local Unlockables
+          KeyedSubtree(
+            key: _skillRadarSectionKey,
+            child: ActorSkillRadarWidget(profileId: profile.profileId),
           ),
 
           const SizedBox(height: 16),

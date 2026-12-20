@@ -146,6 +146,7 @@ class FacialTelemetryEngine {
   );
   final ValueNotifier<FacialCueSample?> latestFrameSampleNotifier =
       ValueNotifier<FacialCueSample?>(null);
+  final ValueNotifier<double> frameLumaNotifier = ValueNotifier<double>(0.55);
 
   NeutralFaceBaseline? _neutralBaseline;
   FusedFacialSuperTemplate? _fusedFacialTemplate;
@@ -167,6 +168,7 @@ class FacialTelemetryEngine {
   final List<Map<String, dynamic>> _peakEvents = <Map<String, dynamic>>[];
 
   Timer? _calibrationPollTimer;
+  Timer? _preTakeProbeTimer;
   Timer? _takePollTimer;
   bool _isDisposed = false;
   double _latestMouthAperture = 0.0;
@@ -199,6 +201,29 @@ class FacialTelemetryEngine {
     final ts = _lastMouthMotionAt;
     if (ts == null) return false;
     return DateTime.now().difference(ts).inMilliseconds <= 1100;
+  }
+
+  double get latestFrameLuma => frameLumaNotifier.value;
+  bool get isFaceWellLit =>
+      framingStatusNotifier.value != FacialFramingStatus.searching &&
+      frameLumaNotifier.value >= 0.24;
+
+  void startPreTakeProbe() {
+    if (_isDisposed) return;
+    _warmUpMediaPipeBridge();
+    _preTakeProbeTimer?.cancel();
+    _preTakeProbeTimer = Timer.periodic(
+      const Duration(milliseconds: 280),
+      (_) {
+        if (_isDisposed || isActivelyTrackingNotifier.value) return;
+        _pollMediaPipeFrame(0);
+      },
+    );
+  }
+
+  void stopPreTakeProbe() {
+    _preTakeProbeTimer?.cancel();
+    _preTakeProbeTimer = null;
   }
   bool get isMediaPipeReady {
     try {
@@ -394,6 +419,7 @@ class FacialTelemetryEngine {
 
   void startTake({int? startEpochMs}) {
     if (_isDisposed) return;
+    stopPreTakeProbe();
     _warmUpMediaPipeBridge();
     _startMicMonitor();
     _takeSamples.clear();
@@ -488,6 +514,11 @@ class FacialTelemetryEngine {
       if (jsonStr.isEmpty) return null;
       final decoded = jsonDecode(jsonStr);
       if (decoded is! Map) return null;
+
+      final dynamic rawLuma = decoded['frameLuma'];
+      if (rawLuma is num && rawLuma.isFinite) {
+        frameLumaNotifier.value = rawLuma.toDouble().clamp(0.0, 1.0).toDouble();
+      }
 
       final detected = decoded['faceDetected'] == true;
       if (!detected) {
@@ -866,11 +897,13 @@ class FacialTelemetryEngine {
   Future<void> dispose() async {
     if (_isDisposed) return;
     _isDisposed = true;
+    stopPreTakeProbe();
     stopTake();
     stopCalibration();
     framingStatusNotifier.dispose();
     isActivelyTrackingNotifier.dispose();
     calibrationStatusNotifier.dispose();
     latestFrameSampleNotifier.dispose();
+    frameLumaNotifier.dispose();
   }
 }

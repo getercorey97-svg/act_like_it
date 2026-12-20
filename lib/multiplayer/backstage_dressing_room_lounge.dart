@@ -9,6 +9,7 @@ import '../ui/lobby_models_and_realtime.dart';
 import '../ui/soundstage_audio_controller.dart';
 import '../ui/transitions.dart';
 import '../webrtc_manager.dart';
+import 'cast_superlatives_screen.dart';
 import 'cast_turn_stepper_rail.dart';
 import 'online_turn_sync_controller.dart';
 import 'step_acknowledgment_overlay.dart';
@@ -1321,6 +1322,88 @@ class _BackstageDressingRoomLoungeState
               ],
             ),
           ),
+        const SizedBox(height: 16),
+        Builder(
+          builder: (BuildContext context) {
+            final List<CastMemberTelemetrySnapshot> telemetryCast =
+                List<CastMemberTelemetrySnapshot>.generate(
+              sortedCast.length,
+              (int idx) {
+                final OnlineCastMember m = sortedCast[idx];
+                final double baseScore =
+                    (m.roundScore ?? 78.0).clamp(0.0, 100.0).toDouble();
+                final int seed = m.profileId.codeUnits.fold<int>(
+                  0,
+                  (int a, int b) => a + b,
+                );
+                return CastMemberTelemetrySnapshot(
+                  profileId: m.profileId,
+                  stageHandle: m.stageHandle,
+                  avatarId: m.avatarId,
+                  compositeScore: baseScore,
+                  deadpanControlScore:
+                      (baseScore + ((seed % 7) - 3) * 1.4).clamp(50.0, 99.5).toDouble(),
+                  twistCurveballScore:
+                      (baseScore + (((seed >> 2) % 9) - 4) * 1.3).clamp(50.0, 99.5).toDouble(),
+                  vocalCommandScore:
+                      (baseScore + (((seed >> 4) % 7) - 3) * 1.5).clamp(50.0, 99.5).toDouble(),
+                  turnCadenceGapSeconds: 1.4 + (idx * 0.35),
+                );
+              },
+            );
+            final bool isScreenTestDuet =
+                widget.lobbySession.activeScene?.duetLeadA.trim().isNotEmpty ==
+                        true &&
+                    sortedCast.length >= 2;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                CastSuperlativesSectionWidget(
+                  cast: telemetryCast,
+                  isScreenTestDuet: isScreenTestDuet,
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 46,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFFFD700),
+                      side: const BorderSide(
+                        color: Color(0xFFFFD700),
+                        width: 1.5,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      HapticFeedback.mediumImpact();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => CastSuperlativesScreen(
+                            matchHeadline:
+                                'ROUND ${ctrl.currentRound} ACADEMY SUPERLATIVES',
+                            cast: telemetryCast,
+                            isScreenTestDuet: isScreenTestDuet,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.emoji_events_rounded, size: 18),
+                    label: const Text(
+                      'VIEW FULL SUPERLATIVES SHOWCASE',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
         const SizedBox(height: 16),
         const Text(
           'FULL CAST SCORECARD',

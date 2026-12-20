@@ -71,6 +71,21 @@ enum BespokeTransitionType {
 
   /// Transition 5 (Stage Take -> `TriModalJudgingScreen` Verdict): 24K Gold Academy Envelope Reveal video.
   verdictEnvelopeReveal,
+
+  /// Dashboard 1 (2027 Escalade) -> Dashboard 2 (Red Carpet Premiere Lot):
+  /// Signature Escalade door step-out video (`assets/videos/trans_limo_door_step_out.mp4`).
+  limoDoorStepOut,
+
+  /// Dashboard 1 (2027 Escalade) -> Unified Settings Command Dashboard:
+  /// Privacy Partition -> Mixing Console transition (optional `trans_limo_to_settings.mp4`
+  /// with instant 60fps procedural fallback).
+  limoToSettingsPartition,
+
+  /// Future-ready optional transition slots (auto-play .mp4 if uploaded, instant 60fps fallback today).
+  toDailyCall,
+  toWarmupDojo,
+  toWritersRoom,
+  premiereReelShutter,
 }
 
 /// MODULE 3: Bespoke First-Person Transition Engine (`lib/ui/transitions.dart`).
@@ -116,6 +131,7 @@ class BespokeTransitionEngine {
         case BespokeTransitionType.introToLoginPremiere:
         case BespokeTransitionType.crimsonVelvetCurtain:
         case BespokeTransitionType.goldTicketFlip:
+        case BespokeTransitionType.limoDoorStepOut:
           HapticFeedback.heavyImpact();
           await audio.playPremiereStinger();
           break;
@@ -135,11 +151,16 @@ class BespokeTransitionEngine {
         case BespokeTransitionType.silverElevatorVelvetRope:
         case BespokeTransitionType.consoleIris:
         case BespokeTransitionType.apertureShutter:
+        case BespokeTransitionType.limoToSettingsPartition:
+        case BespokeTransitionType.toDailyCall:
+        case BespokeTransitionType.toWarmupDojo:
+        case BespokeTransitionType.toWritersRoom:
           HapticFeedback.mediumImpact();
           await audio.playTransitionBrassHit();
           break;
         case BespokeTransitionType.vintageFlashbulbPop:
         case BespokeTransitionType.mobBossCigarSmoke:
+        case BespokeTransitionType.premiereReelShutter:
           HapticFeedback.mediumImpact();
           await audio.playShutterFlash();
           break;
@@ -147,9 +168,10 @@ class BespokeTransitionEngine {
     } catch (_) {}
   }
 
-  /// Resolves the exact committed transition `.mp4` path in `assets/videos/`
-  /// for the 5 primary cinematic video transition routes, or `null` when a route
-  /// uses the 60/120fps `CustomPainter` transition directly.
+  /// Resolves the exact committed (or future-ready optional) transition `.mp4`
+  /// path in `assets/videos/`. Optional future `.mp4` paths automatically verify
+  /// existence via `rootBundle` inside [BespokeVideoStingerOverlay] and render
+  /// the bespoke 60fps Midnight Premiere & 24K Gold fallback immediately until uploaded.
   static String? videoAssetFor(BespokeTransitionType type) {
     switch (type) {
       case BespokeTransitionType.introToLoginPremiere:
@@ -163,6 +185,18 @@ class BespokeTransitionEngine {
         return DashboardMediaRegistry.transitionCouchHandoff;
       case BespokeTransitionType.verdictEnvelopeReveal:
         return DashboardMediaRegistry.transitionVerdictReveal;
+      case BespokeTransitionType.limoDoorStepOut:
+        return DashboardMediaRegistry.transitionLimoDoorStepOut;
+      case BespokeTransitionType.limoToSettingsPartition:
+        return DashboardMediaRegistry.transitionLimoToSettings;
+      case BespokeTransitionType.toDailyCall:
+        return DashboardMediaRegistry.transitionToDailyCall;
+      case BespokeTransitionType.toWarmupDojo:
+        return DashboardMediaRegistry.transitionToWarmupDojo;
+      case BespokeTransitionType.toWritersRoom:
+        return DashboardMediaRegistry.transitionToWritersRoom;
+      case BespokeTransitionType.premiereReelShutter:
+        return DashboardMediaRegistry.transitionPremiereReelShutter;
       default:
         return null;
     }
@@ -177,6 +211,12 @@ class BespokeTransitionEngine {
       case BespokeTransitionType.soundstageApertureEntry:
       case BespokeTransitionType.couchSpotlightHandoff:
       case BespokeTransitionType.verdictEnvelopeReveal:
+      case BespokeTransitionType.limoDoorStepOut:
+      case BespokeTransitionType.limoToSettingsPartition:
+      case BespokeTransitionType.toDailyCall:
+      case BespokeTransitionType.toWarmupDojo:
+      case BespokeTransitionType.toWritersRoom:
+      case BespokeTransitionType.premiereReelShutter:
         return const Duration(milliseconds: 240);
       case BespokeTransitionType.studioGatePushIn:
       case BespokeTransitionType.clapperboardWipe:
@@ -196,6 +236,9 @@ class BespokeTransitionEngine {
     double progress,
   ) {
     switch (type) {
+      case BespokeTransitionType.limoToSettingsPartition:
+        return _PrivacyPartitionConsoleTransitionPainter(progress: progress);
+      case BespokeTransitionType.limoDoorStepOut:
       case BespokeTransitionType.crimsonVelvetCurtain:
       case BespokeTransitionType.velvetCurtainDraw:
       case BespokeTransitionType.velvetMirrorSlide:
@@ -203,9 +246,11 @@ class BespokeTransitionEngine {
       case BespokeTransitionType.soundstageApertureEntry:
       case BespokeTransitionType.soundstageDoorSlam:
       case BespokeTransitionType.studioGatePushIn:
+      case BespokeTransitionType.toWarmupDojo:
         return _SoundstageDoorSlamTransitionPainter(progress: progress);
       case BespokeTransitionType.clapperboardSnap:
       case BespokeTransitionType.clapperboardWipe:
+      case BespokeTransitionType.toWritersRoom:
         return _ClapperboardSnapTransitionPainter(progress: progress);
       case BespokeTransitionType.mobBossCigarSmoke:
         return _MobBossCigarSmokeTransitionPainter(progress: progress);
@@ -467,12 +512,14 @@ class _BespokeFirstPersonTransitionStage extends StatelessWidget {
     switch (type) {
       case BespokeTransitionType.clapperboardSnap:
       case BespokeTransitionType.clapperboardWipe:
+      case BespokeTransitionType.toWritersRoom:
         return CustomPaint(
           painter: _ClapperboardSnapTransitionPainter(progress: t),
         );
       case BespokeTransitionType.soundstageDoorSlam:
       case BespokeTransitionType.soundstageApertureEntry:
       case BespokeTransitionType.studioGatePushIn:
+      case BespokeTransitionType.toWarmupDojo:
         return CustomPaint(
           painter: _SoundstageDoorSlamTransitionPainter(progress: t),
         );
@@ -480,9 +527,14 @@ class _BespokeFirstPersonTransitionStage extends StatelessWidget {
         return CustomPaint(
           painter: _MobBossCigarSmokeTransitionPainter(progress: t),
         );
+      case BespokeTransitionType.limoToSettingsPartition:
+        return CustomPaint(
+          painter: _PrivacyPartitionConsoleTransitionPainter(progress: t),
+        );
       case BespokeTransitionType.velvetCurtainDraw:
       case BespokeTransitionType.crimsonVelvetCurtain:
       case BespokeTransitionType.velvetMirrorSlide:
+      case BespokeTransitionType.limoDoorStepOut:
         return CustomPaint(
           painter: _VelvetCurtainDrawTransitionPainter(progress: t),
         );
@@ -494,6 +546,8 @@ class _BespokeFirstPersonTransitionStage extends StatelessWidget {
       case BespokeTransitionType.goldTicketFlip:
       case BespokeTransitionType.consoleIris:
       case BespokeTransitionType.apertureShutter:
+      case BespokeTransitionType.toDailyCall:
+      case BespokeTransitionType.premiereReelShutter:
         return CustomPaint(
           painter: _VintageFlashbulbPopTransitionPainter(progress: t),
         );
@@ -1406,6 +1460,8 @@ class BespokeVideoStingerOverlay extends StatefulWidget {
 
 class _VideoStingerTransitionOverlay extends State<BespokeVideoStingerOverlay>
     with SingleTickerProviderStateMixin {
+  static final Map<String, bool> _assetExistenceCache = <String, bool>{};
+
   VideoPlayerController? _controller;
   late final AnimationController _fallbackPainterController;
   Timer? _maxPlayTimer;
@@ -1431,7 +1487,31 @@ class _VideoStingerTransitionOverlay extends State<BespokeVideoStingerOverlay>
     unawaited(_initializeAndPlayVideo());
   }
 
+  Future<bool> _assetExistsInBundle(String path) async {
+    final cached = _assetExistenceCache[path];
+    if (cached != null) return cached;
+    try {
+      await rootBundle.load(path);
+      _assetExistenceCache[path] = true;
+      return true;
+    } catch (_) {
+      _assetExistenceCache[path] = false;
+      return false;
+    }
+  }
+
   Future<void> _initializeAndPlayVideo() async {
+    final bool assetPresent = await _assetExistsInBundle(widget.assetPath);
+    if (!mounted || _isDismissed) return;
+    if (!assetPresent) {
+      setState(() {
+        _isVideoReady = false;
+        _useFallbackPainter = true;
+      });
+      _fallbackPainterController.forward(from: 0.0);
+      return;
+    }
+
     VideoPlayerController? created;
     try {
       created = VideoPlayerController.asset(
@@ -1600,6 +1680,108 @@ class _VideoStingerTransitionOverlay extends State<BespokeVideoStingerOverlay>
         ),
       ),
     );
+  }
+}
+
+/// Executive Limo Privacy Partition -> Gold Mixing Console bespoke transition painter.
+class _PrivacyPartitionConsoleTransitionPainter extends CustomPainter {
+  const _PrivacyPartitionConsoleTransitionPainter({required this.progress});
+
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double t = progress.clamp(0.0, 1.0).toDouble();
+    final double curtainClose = t < 0.5
+        ? Curves.easeInOutCubic.transform((t * 2.0).clamp(0.0, 1.0).toDouble())
+        : Curves.easeInOutCubic
+            .transform(((1.0 - t) * 2.0).clamp(0.0, 1.0).toDouble());
+
+    final double panelHeight = size.height * 0.54 * curtainClose;
+    final Paint obsidianPaint = Paint()..color = const Color(0xFF07090E);
+    final Paint crimsonTrimPaint = Paint()
+      ..color = const Color(0xFF520002).withValues(alpha: 0.90);
+    final Paint goldEdgePaint = Paint()
+      ..color = const Color(0xFFFFD700).withValues(alpha: 0.85)
+      ..strokeWidth = 2.6;
+
+    // Top tinted privacy glass partition sliding down
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width, panelHeight),
+      obsidianPaint,
+    );
+    // Bottom brushed leather console rising up
+    canvas.drawRect(
+      Rect.fromLTWH(0, size.height - panelHeight, size.width, panelHeight),
+      obsidianPaint,
+    );
+
+    // Subtle crimson accent inner bevel
+    if (panelHeight > 10) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, panelHeight - 6, size.width, 6),
+        crimsonTrimPaint,
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(0, size.height - panelHeight, size.width, 6),
+        crimsonTrimPaint,
+      );
+      canvas.drawLine(
+        Offset(0, panelHeight),
+        Offset(size.width, panelHeight),
+        goldEdgePaint,
+      );
+      canvas.drawLine(
+        Offset(0, size.height - panelHeight),
+        Offset(size.width, size.height - panelHeight),
+        goldEdgePaint,
+      );
+    }
+
+    // Center gold fader bars illuminating briefly as partition peaks
+    if (curtainClose > 0.35) {
+      final double alpha =
+          ((curtainClose - 0.35) / 0.65).clamp(0.0, 1.0).toDouble();
+      final Paint faderTrack = Paint()
+        ..color = const Color(0xFF1E293B).withValues(alpha: alpha * 0.85)
+        ..strokeWidth = 4.0
+        ..strokeCap = StrokeCap.round;
+      final Paint faderGold = Paint()
+        ..color = const Color(0xFFFFD700).withValues(alpha: alpha)
+        ..strokeWidth = 4.0
+        ..strokeCap = StrokeCap.round;
+      final Paint faderCyan = Paint()
+        ..color = const Color(0xFF0CB6D4).withValues(alpha: alpha)
+        ..strokeWidth = 4.0
+        ..strokeCap = StrokeCap.round;
+
+      final double cx = size.width * 0.5;
+      final double cy = size.height * 0.5;
+      const List<double> offsets = <double>[-54, -18, 18, 54];
+      for (int i = 0; i < offsets.length; i++) {
+        final double x = cx + offsets[i];
+        canvas.drawLine(
+          Offset(x, cy - 30),
+          Offset(x, cy + 30),
+          faderTrack,
+        );
+        final double level =
+            (0.25 + 0.65 * math.sin((t * math.pi * 2.0) + (i * 0.9)).abs())
+                .clamp(0.15, 0.95)
+                .toDouble();
+        canvas.drawLine(
+          Offset(x, cy + 30),
+          Offset(x, cy + 30 - (60 * level)),
+          i.isEven ? faderGold : faderCyan,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(
+      covariant _PrivacyPartitionConsoleTransitionPainter oldDelegate) {
+    return oldDelegate.progress != progress;
   }
 }
 

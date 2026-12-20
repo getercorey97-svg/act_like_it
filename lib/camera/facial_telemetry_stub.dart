@@ -141,6 +141,7 @@ class FacialTelemetryEngine {
   );
   final ValueNotifier<FacialCueSample?> latestFrameSampleNotifier =
       ValueNotifier<FacialCueSample?>(null);
+  final ValueNotifier<double> frameLumaNotifier = ValueNotifier<double>(0.55);
 
   NeutralFaceBaseline? _neutralBaseline;
   FusedFacialSuperTemplate? _fusedFacialTemplate;
@@ -169,6 +170,10 @@ class FacialTelemetryEngine {
   double get latestMouthAperture => 0.0;
   DateTime? get lastMouthMotionAt => null;
   bool get hasRecentMouthActivity => false;
+  double get latestFrameLuma => frameLumaNotifier.value;
+  bool get isFaceWellLit => true;
+  void startPreTakeProbe() {}
+  void stopPreTakeProbe() {}
 
   void setNeutralBaseline(NeutralFaceBaseline? baseline) {
     if (_isDisposed) return;
@@ -271,5 +276,6 @@ class FacialTelemetryEngine {
     isActivelyTrackingNotifier.dispose();
     calibrationStatusNotifier.dispose();
     latestFrameSampleNotifier.dispose();
+    frameLumaNotifier.dispose();
   }
 }

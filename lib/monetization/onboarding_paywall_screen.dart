@@ -8,6 +8,7 @@ import '../auth/nda_tester_gate.dart';
 import '../dashboard_marquee.dart';
 import '../legal/legal_documents_screen.dart';
 import '../platform/cross_platform_runtime.dart';
+import '../platform/pending_room_invite_controller.dart';
 import '../ui/brand_logo.dart';
 import 'paywall_placeholder_service.dart';
 
@@ -27,7 +28,8 @@ class OnboardingPaywallScreen extends StatefulWidget {
     if (auth.hasFullPaywallBypass || auth.isVipUnlimitedActive) {
       return false;
     }
-    if (CrossPlatformRuntime.hasPendingDeepLinkRoom ||
+    if (PendingRoomInviteController.instance.hasPendingInvite ||
+        CrossPlatformRuntime.hasPendingDeepLinkRoom ||
         (OfficialClosedAlphaNdaGateWrapper.pendingDeepLinkRoomCode != null &&
             OfficialClosedAlphaNdaGateWrapper.pendingDeepLinkRoomCode!
                 .trim()
@@ -80,7 +82,7 @@ class _OnboardingPaywallScreenState extends State<OnboardingPaywallScreen> {
     if (!mounted) return;
     await Navigator.of(context).pushReplacement<void, void>(
       MaterialPageRoute<void>(
-        builder: (_) => const LivingMarqueeDashboardScreen(),
+        builder: (_) => const EscaladeVipDashboardScreen(),
       ),
     );
   }

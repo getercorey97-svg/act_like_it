@@ -86,10 +86,18 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
   String _activeSpeakerName = 'CO-STAR';
   String _activeSpokenLine = '';
   bool _audioContextConfigured = false;
+  String? _prebufferedSceneId;
+  String? _prebufferedAssetPath;
+  bool _isPrebuffering = false;
 
   /// Optional phase guard supplied by the active Soundstage so Co-Star and
   /// Director Intercom lines NEVER start outside `SoundstagePhase.rolling`.
   bool Function()? canPlayStageDialogue;
+
+  bool get isPrebuffering => _isPrebuffering;
+  bool get isScenePrebuffered =>
+      _prebufferedAssetPath != null && _prebufferedAssetPath!.isNotEmpty;
+  String? get prebufferedSceneId => _prebufferedSceneId;
 
   bool get isLoaded => _isLoaded;
   bool get isCoStarSpeaking => _isCoStarSpeaking;
@@ -389,6 +397,63 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
         universalFallbackKey: 'curveball_generic',
       );
 
+  /// Pre-buffers the active scene's Co-Star & Director Intercom `.mp3` dialogue
+  /// tracks during `SoundstagePhase.scriptPrep` so there is ZERO audio start
+  /// delay when the 3-2-1 countdown finishes.
+  ///
+  /// Strictly preserves `AndroidAudioFocus.none` and NEVER starts playback
+  /// during prep — audio playback remains locked to `SoundstagePhase.rolling`.
+  Future<void> prebufferSceneDialogue({required String? sceneId}) async {
+    if (_isDisposed) return;
+    final String normalizedId = (sceneId ?? '').trim().toLowerCase();
+    if (_isPrebuffering && _prebufferedSceneId == normalizedId) return;
+    _isPrebuffering = true;
+    try {
+      await ensureManifestLoaded();
+      if (_isDisposed) return;
+      await _ensureNonFocusStealingAudioContext();
+      if (_isDisposed) return;
+
+      final DialogueClipSpec? openingSpec = resolveCoStarOpeningLine(sceneId);
+      final DialogueClipSpec? curveballSpec = resolveCurveballIntercom(sceneId);
+
+      // Warm Flutter asset bundle cache off the rolling critical path.
+      for (final spec in <DialogueClipSpec?>[openingSpec, curveballSpec]) {
+        if (spec == null || _isDisposed) continue;
+        final String fullAssetKey = spec.audioplayersAssetPath.startsWith('assets/')
+            ? spec.audioplayersAssetPath
+            : 'assets/${spec.audioplayersAssetPath}';
+        try {
+          await rootBundle.load(fullAssetKey);
+        } catch (_) {
+          // Non-fatal if an optional custom/fallback MP3 isn't bundled.
+        }
+      }
+
+      // Prepare the opening Co-Star MP3 source on the AudioPlayer at 0.0 volume
+      // (paused/stopped — NEVER calling play() during Script Prep or Countdown).
+      if (openingSpec != null &&
+          !_isDisposed &&
+          !isAnyDialoguePlaying &&
+          (canPlayStageDialogue == null || !canPlayStageDialogue!())) {
+        try {
+          await _dialoguePlayer.setReleaseMode(ReleaseMode.stop);
+          await _dialoguePlayer.setVolume(0.0);
+          await _dialoguePlayer.setSource(
+            AssetSource(openingSpec.audioplayersAssetPath),
+          );
+          _prebufferedSceneId = normalizedId;
+          _prebufferedAssetPath = openingSpec.audioplayersAssetPath;
+        } catch (_) {
+          _prebufferedAssetPath = null;
+        }
+      }
+    } finally {
+      _isPrebuffering = false;
+      _safeNotifyListeners();
+    }
+  }
+
   /// Plays (or stops if already playing) the Director Briefing MP3 during Script Prep.
   Future<void> togglePrepBriefing({
     required String? sceneId,
@@ -601,10 +666,24 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
 
     await SoundstageAudioController.instance.setDialogueDucking(true);
     try {
-      await _dialoguePlayer.stop();
+      final bool isAlreadyPrebuffered =
+          _prebufferedAssetPath == spec.audioplayersAssetPath &&
+          !isDirectorBriefingPlaying;
       await _dialoguePlayer.setReleaseMode(ReleaseMode.stop);
       await _dialoguePlayer.setVolume(vol);
-      await _dialoguePlayer.play(AssetSource(spec.audioplayersAssetPath));
+      if (isAlreadyPrebuffered) {
+        _prebufferedAssetPath = null;
+        try {
+          await _dialoguePlayer.resume();
+        } catch (_) {
+          await _dialoguePlayer.stop();
+          await _dialoguePlayer.play(AssetSource(spec.audioplayersAssetPath));
+        }
+      } else {
+        _prebufferedAssetPath = null;
+        await _dialoguePlayer.stop();
+        await _dialoguePlayer.play(AssetSource(spec.audioplayersAssetPath));
+      }
       await completer.future.timeout(
         _kMaxClipSafetyTimeout,
         onTimeout: () {},

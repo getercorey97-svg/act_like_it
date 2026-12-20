@@ -126,6 +126,20 @@ jobs:
           path: analyze_output.txt
           if-no-files-found: ignore
 
+      - name: Run Automated Test Suite
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter test --reporter expanded 2>&1 | tee test_output.txt
+
+      - name: Upload Automated Test Report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: act-like-it-test-report
+          path: test_output.txt
+          if-no-files-found: ignore
+
       - name: Preflight Public Runtime Config Check
         shell: bash
         env:

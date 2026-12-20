@@ -193,7 +193,12 @@ Critic's Verdict: "${widget.criticQuote}"
 Play Live: https://act-like-it.vercel.app
 ''';
     try {
-      await SharePlus.instance.share(ShareParams(text: payload.trim()));
+      await SharePlus.instance.share(
+        ShareParams(
+          text: payload.trim(),
+          sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+        ),
+      );
     } catch (_) {}
   }
 

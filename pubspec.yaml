@@ -61,6 +61,7 @@ flutter:
     - assets/audio/
     - assets/audio/dialogue/
     - assets/characters/
+    - assets/characters/loops/
     - assets/living_25d/
     - assets/videos/
     - assets/dashboard/loops/
@@ -68,4 +69,5 @@ flutter:
     - assets/story_mode/loops/
     - assets/story_mode/cutscenes/
     - assets/master_assets_manifest.json
+    - assets/new_assets101_manifest.json
 

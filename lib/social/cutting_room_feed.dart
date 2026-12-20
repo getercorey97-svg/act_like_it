@@ -979,7 +979,10 @@ ${take.scriptExcerpt}
 ''';
     try {
       await SharePlus.instance.share(
-        ShareParams(text: payload.trim()),
+        ShareParams(
+          text: payload.trim(),
+          sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+        ),
       );
     } catch (_) {}
   }

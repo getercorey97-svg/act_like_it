@@ -3,7 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../dashboard_marquee.dart';
+import '../lobby.dart';
+import '../platform/pending_room_invite_controller.dart';
 import '../ui/brand_logo.dart';
+import '../ui/escalade_vip_dashboard.dart';
 import '../ui/intro_cinematic.dart';
 import '../ui/soundstage_audio_controller.dart';
 import '../ui/studio_permissions_gate_sheet.dart';
@@ -129,6 +132,30 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
     );
   }
 
+  /// Fast-tracks authenticated users or Track B Guests straight into a pending
+  /// invited 6-digit Green Room without showing a Day-0 paywall.
+  Future<void> _navigateToPostAuthDestination() async {
+    if (!mounted) return;
+    final String? inviteCode =
+        PendingRoomInviteController.instance.consumePendingRoomCode();
+    if (inviteCode != null && inviteCode.length == 6) {
+      await BespokeTransitionEngine.navigateReplacement<void>(
+        context: context,
+        type: BespokeTransitionType.soundstageDoorSlam,
+        destination: LobbyMatchmakingScreen(
+          startInJoinMode: true,
+          autoJoinRoomCode: inviteCode,
+        ),
+      );
+      return;
+    }
+    await BespokeTransitionEngine.navigateReplacement<void>(
+      context: context,
+      type: BespokeTransitionType.crimsonVelvetCurtain,
+      destination: const EscaladeVipDashboardScreen(),
+    );
+  }
+
   Future<void> _handleAuthSubmit() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
@@ -158,11 +185,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
         if (!mounted) return;
         await _ensureUpfrontPermissionsBeforeStage();
         if (!mounted) return;
-        await BespokeTransitionEngine.navigateReplacement<void>(
-          context: context,
-          type: BespokeTransitionType.crimsonVelvetCurtain,
-          destination: const LivingMarqueeDashboardScreen(),
-        );
+        await _navigateToPostAuthDestination();
       } finally {
         if (mounted) {
           setState(() => _isSubmitting = false);
@@ -212,7 +235,8 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
         );
         await _ensureUpfrontPermissionsBeforeStage();
         if (!mounted) return;
-        if (!vipProfile.onboardingCompleted) {
+        if (!vipProfile.onboardingCompleted &&
+            !PendingRoomInviteController.instance.hasPendingInvite) {
           await Navigator.of(context).pushReplacement(
             MaterialPageRoute(
               builder: (_) => OnboardingQuestionnaireScreen(
@@ -223,11 +247,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
             ),
           );
         } else {
-          await BespokeTransitionEngine.navigateReplacement<void>(
-            context: context,
-            type: BespokeTransitionType.crimsonVelvetCurtain,
-            destination: const LivingMarqueeDashboardScreen(),
-          );
+          await _navigateToPostAuthDestination();
         }
       } catch (e) {
         if (!mounted) return;
@@ -309,7 +329,8 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
 
         await _ensureUpfrontPermissionsBeforeStage();
         if (!mounted) return;
-        if (!hydratedProfile.onboardingCompleted) {
+        if (!hydratedProfile.onboardingCompleted &&
+            !PendingRoomInviteController.instance.hasPendingInvite) {
           await Navigator.of(context).pushReplacement(
             MaterialPageRoute(
               builder: (_) => OnboardingQuestionnaireScreen(
@@ -320,11 +341,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
             ),
           );
         } else {
-          await BespokeTransitionEngine.navigateReplacement<void>(
-            context: context,
-            type: BespokeTransitionType.crimsonVelvetCurtain,
-            destination: const LivingMarqueeDashboardScreen(),
-          );
+          await _navigateToPostAuthDestination();
         }
       }
     } catch (e) {
@@ -414,6 +431,45 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (PendingRoomInviteController
+                                  .instance.hasPendingInvite) ...[
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 14),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 11,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0B0E17),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: const Color(0xFFFFD700),
+                                      width: 1.8,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: <Widget>[
+                                      const Icon(
+                                        Icons.confirmation_num_rounded,
+                                        color: Color(0xFFFFD700),
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          'VIP ROOM INVITE #${PendingRoomInviteController.instance.pendingRoomCode} · Sign in or tap Track B Guest to auto-join Green Room!',
+                                          style: const TextStyle(
+                                            fontFamily: 'monospace',
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFFFFD700),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                               if (existingProfile != null) ...[
                                 _buildInstantResumeBanner(existingProfile),
                                 const SizedBox(height: 16),
@@ -466,11 +522,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
       if (!mounted) return;
       await _ensureUpfrontPermissionsBeforeStage();
       if (!mounted) return;
-      await BespokeTransitionEngine.navigateReplacement<void>(
-        context: context,
-        type: BespokeTransitionType.crimsonVelvetCurtain,
-        destination: const LivingMarqueeDashboardScreen(),
-      );
+      await _navigateToPostAuthDestination();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -559,13 +611,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
             onPressed: () async {
               await _ensureUpfrontPermissionsBeforeStage();
               if (!mounted) return;
-              unawaited(
-                BespokeTransitionEngine.navigateReplacement<void>(
-                  context: context,
-                  type: BespokeTransitionType.crimsonVelvetCurtain,
-                  destination: const LivingMarqueeDashboardScreen(),
-                ),
-              );
+              unawaited(_navigateToPostAuthDestination());
             },
             child: const Text(
               'STAGE',
@@ -616,7 +662,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
       await BespokeTransitionEngine.navigateReplacement<void>(
         context: context,
         type: BespokeTransitionType.crimsonVelvetCurtain,
-        destination: const LivingMarqueeDashboardScreen(),
+        destination: const EscaladeVipDashboardScreen(),
       );
     } catch (e) {
       if (!mounted) return;

@@ -775,6 +775,8 @@ class ForensicVocalEngine extends ChangeNotifier {
   int _activeVoicedFrameCount = 0;
   bool _enableVoiceProcessing = false;
   bool _preferMicSource = false;
+  bool _manageBluetooth = false;
+  bool _isRebindingRoute = false;
   String _activeSourceLabel = 'voiceRecognition';
   String? _lastError;
 
@@ -987,7 +989,7 @@ class ForensicVocalEngine extends ChangeNotifier {
         noiseSuppress: _enableVoiceProcessing,
         androidConfig: AndroidRecordConfig(
           audioSource: entry.source,
-          manageBluetooth: false,
+          manageBluetooth: _manageBluetooth,
         ),
       );
 
@@ -1190,6 +1192,52 @@ class ForensicVocalEngine extends ChangeNotifier {
       );
     } catch (_) {
       return ForensicVocalDsp.encodePcm16ToWav(raw, maxBytes: maxBytes);
+    }
+  }
+
+  /// Cleanly re-binds the single-owner microphone stream when Bluetooth
+  /// headsets, AirPods, or USB-C audio devices connect/disconnect mid-session.
+  ///
+  /// Preserves all accumulated [_frames], [_capturedPcmBytes], and timing
+  /// counters so an in-progress take never loses audio or drops mic gain.
+  Future<bool> rebindForAudioRouteChange({
+    bool manageBluetooth = true,
+  }) async {
+    if (_isDisposed || !_isStreaming || _isRebindingRoute) return false;
+    _isRebindingRoute = true;
+    try {
+      _enableVoiceProcessing = true;
+      _preferMicSource = true;
+      _manageBluetooth = manageBluetooth;
+
+      if (kIsWeb) {
+        _webPollTimer?.cancel();
+        _webPollTimer = null;
+        try {
+          _webAudioBridge?.stopStandaloneMicMonitor();
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        if (_isDisposed) return false;
+        return await _startWebAudioMonitor();
+      }
+
+      _failoverTimer?.cancel();
+      _failoverTimer = null;
+      await _pcmSub?.cancel();
+      _pcmSub = null;
+      try {
+        if (await _recorder.isRecording()) {
+          await _recorder.stop();
+        }
+      } catch (_) {}
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (_isDisposed) return false;
+
+      _audioSourceAttemptIdx = 0;
+      return await _openNativePcmStreamAttempt(0);
+    } finally {
+      _isRebindingRoute = false;
     }
   }
 

@@ -1273,17 +1273,14 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
   Future<void> _shareVipSetPass(LobbySession session) async {
     HapticFeedback.mediumImpact();
     final joinUrl = CrossPlatformRuntime.buildUniversalJoinUrl(session.roomCode);
-    final passMessage = '🎬 VIP SET PASS · ACT LIKE IT\n'
-        'Join my live cross-platform Soundstage on Android, iPhone/iPad, or Computer!\n'
-        '6-Digit Room Code: ${session.roomCode}\n'
-        'Featured Reel: ${session.selectedCategory.label}\n'
-        'Instant Join Link: $joinUrl';
-    await Clipboard.setData(ClipboardData(text: session.roomCode));
+    final passMessage =
+        'Join my ACT LIKE IT™ Soundstage Room #${session.roomCode}: $joinUrl';
+    await Clipboard.setData(ClipboardData(text: joinUrl));
     try {
       await SharePlus.instance.share(
         ShareParams(
           text: passMessage,
-          subject: 'ACT LIKE IT · VIP Set Pass #${session.roomCode}',
+          sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
         ),
       );
     } catch (_) {
@@ -1291,7 +1288,7 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'VIP Set Pass #${session.roomCode} & Join URL copied to clipboard!',
+            'VIP Set Pass #${session.roomCode} & Invite Link copied: $joinUrl',
           ),
         ),
       );
