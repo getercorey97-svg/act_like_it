@@ -1,0 +1,117 @@
+{
+  "version": "3.0",
+  "characters": {
+    "char_manager_ricky": {
+      "video": "assets/characters/loops/char_manager_ricky.mp4",
+      "still": "assets/characters/char_manager_ricky.webp",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 3.87,
+      "sourceVideo": "334495740_1797741273487775.mp4",
+      "description": "Talent manager holding gold contract clipboard and fountain pen.",
+      "sourceStill": "984053571_1797741273686038.jpg"
+    }
+  },
+  "dashboard_loops": {
+    "dash1_04_settings": {
+      "still": "assets/dashboard/loops/dash1_04_settings.webp",
+      "width": 1280,
+      "height": 720,
+      "sourceStill": "1053901662_1797741270776889.jpg",
+      "description": "Showrunner at mixing console with glowing cyan VU meters.",
+      "video": "assets/dashboard/loops/dash1_04_settings.mp4",
+      "durationSec": 7.5,
+      "sourceVideo": "353591536_1797741270249871.mp4"
+    },
+    "dash2_daily_call_sheet": {
+      "video": "assets/dashboard/loops/dash2_daily_call_sheet.mp4",
+      "still": "assets/dashboard/loops/dash2_daily_call_sheet.webp",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 7.5,
+      "sourceVideo": "123770236_1797741269044821.mp4",
+      "description": "Art Deco callboard with marquee bulbs, golden ticket, and flame.",
+      "sourceStill": "63692286_1797741269312320.jpg"
+    },
+    "dash1_03_invites": {
+      "still": "assets/dashboard/loops/dash1_03_invites.webp",
+      "width": 1280,
+      "height": 720,
+      "sourceStill": "237884915_1797741271354456.jpg",
+      "description": "Studio heir holding a glowing VIP pass near red velvet rope.",
+      "video": "assets/dashboard/loops/dash1_03_invites.mp4",
+      "durationSec": 5.5,
+      "sourceVideo": "587448830_1797741271109836.mp4"
+    },
+    "dash2_career_radar_hub": {
+      "video": "assets/dashboard/loops/dash2_career_radar_hub.mp4",
+      "still": "assets/dashboard/loops/dash2_career_radar_hub.webp",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 7.5,
+      "sourceVideo": "398800963_1797741267575352.mp4",
+      "description": "Art Deco luxury star trailer with glowing holographic skill radar.",
+      "sourceStill": "812940164_1797741267899327.jpg"
+    },
+    "dash1_01_single_player": {
+      "still": "assets/dashboard/loops/dash1_01_single_player.webp",
+      "width": 1280,
+      "height": 720,
+      "sourceStill": "430359039_1797741272518093.jpg",
+      "description": "Lone actor standing center-stage in a single blazing gold spotlight",
+      "video": "assets/dashboard/loops/dash1_01_single_player.mp4",
+      "durationSec": 7.5,
+      "sourceVideo": "472167184_1797741272312446.mp4"
+    },
+    "dash2_warmup_dojo": {
+      "still": "assets/dashboard/loops/dash2_warmup_dojo.webp",
+      "width": 1280,
+      "height": 720,
+      "sourceStill": "490412747_1797741269930560.jpg",
+      "description": "Gritty backstage acting rehearsal dojo with ring light and decibel meter.",
+      "video": "assets/dashboard/loops/dash2_warmup_dojo.mp4",
+      "durationSec": 5.5,
+      "sourceVideo": "87609721_1797741269608615.mp4"
+    },
+    "dash1_02_multiplayer": {
+      "still": "assets/dashboard/loops/dash1_02_multiplayer.webp",
+      "width": 1280,
+      "height": 720,
+      "sourceStill": "582382624_1797741272014596.jpg",
+      "description": "Three rival stars striking poses under crisscrossing colorful spotlights",
+      "video": "assets/dashboard/loops/dash1_02_multiplayer.mp4",
+      "durationSec": 5.5,
+      "sourceVideo": "732087673_1797741271691781.mp4"
+    },
+    "dash2_custom_scene_studio": {
+      "video": "assets/dashboard/loops/dash2_custom_scene_studio.mp4",
+      "still": "assets/dashboard/loops/dash2_custom_scene_studio.webp",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 5.5,
+      "sourceVideo": "598597728_1797741268208943.mp4",
+      "description": "Moody midnight writers room desk with typewriter, lamp and corkboard.",
+      "sourceStill": "801926353_1797741268540284.jpg"
+    },
+    "dash1_escalade_limo_bg": {
+      "video": "assets/dashboard/loops/dash1_escalade_limo_bg.mp4",
+      "still": "assets/dashboard/loops/dash1_escalade_limo_bg.webp",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 7.5,
+      "sourceVideo": "859206833_1797741272850885.mp4",
+      "description": "First person POV inside luxury limousine with manager and entourage",
+      "sourceStill": "933561745_1797741273196930.jpg"
+    }
+  },
+  "transitions": {
+    "trans_limo_door_step_out": {
+      "video": "assets/videos/trans_limo_door_step_out.mp4",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 2.53,
+      "sourceVideo": "608908163_1797741826667475.mp4",
+      "description": "POV inside Escalade pivoting right as door opens onto red carpet"
+    }
+  }
+}
