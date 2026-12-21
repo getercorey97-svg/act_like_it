@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'ui/crisp_cinema_backdrop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -992,28 +992,27 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
 
   Widget _buildStageCredentialsCard() {
     final digits = _codeController.text.trim();
+    final double hairline = crispPhysicalHairlineWidth(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(22),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: const Color(0xD90A0D16),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
-              width: 1.4,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xAA000000),
-                blurRadius: 24,
-                offset: Offset(0, 10),
-              ),
-            ],
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: kCrispObsidianSurface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: const Color(0xAAF5DEB3),
+            width: hairline,
           ),
-          child: Column(
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0xAA000000),
+              blurRadius: 20,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
@@ -1266,8 +1265,7 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   Future<void> _shareVipSetPass(LobbySession session) async {

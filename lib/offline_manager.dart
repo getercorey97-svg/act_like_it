@@ -1219,17 +1219,18 @@ Return strict JSON:
   }
 
   static final RegExp _kUuidPattern = RegExp(
-    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
   );
 
   /// Inserts a single `MatchHistoryRecord` into Supabase `public.match_history`
-  /// with schema-column fallback and exact `PostgrestException` diagnostic capture.
-  /// Returns `({bool synced, bool isNetworkError, String? errorMessage})`.
+  /// ONLY when an active authenticated Supabase session with a valid RFC 4122
+  /// UUID exists. Guests / unauthenticated sessions store cleanly locally with
+  /// `"Sign in to Cloud Account to Sync"` instead of triggering a PostgREST UUID error.
   Future<({bool synced, bool isNetworkError, String? errorMessage})>
       insertMatchHistoryRowToSupabase(MatchHistoryRecord entry) async {
     final client = supabaseOrNull;
     if (client == null) {
-      const msg = 'Supabase client unconfigured in this build.';
+      const msg = 'Sign in to Cloud Account to Sync';
       recordMatchHistorySyncDiagnostic(msg);
       return (synced: false, isNetworkError: false, errorMessage: msg);
     }
@@ -1241,48 +1242,34 @@ Return strict JSON:
       );
     }
 
-    var authUser = client.auth.currentUser;
-    if (authUser == null) {
-      try {
-        final anonRes = await client.auth.signInAnonymously();
-        authUser = anonRes.user;
-      } on AuthException catch (e) {
-        final msg = 'Supabase Auth (${e.statusCode ?? "anon"}): ${e.message}';
-        debugPrint('[MatchHistorySync] $msg');
-        recordMatchHistorySyncDiagnostic(msg);
-      } catch (e) {
-        debugPrint('[MatchHistorySync] Anonymous sign-in failed: $e');
-      }
-    }
-
-    final String resolvedPlayerId = (authUser?.id != null &&
-            _kUuidPattern.hasMatch(authUser!.id))
-        ? authUser.id
-        : entry.playerId;
-
-    if (!_kUuidPattern.hasMatch(resolvedPlayerId)) {
-      final msg =
-          'Match history sync requires a UUID player_id (got "${entry.playerId}" with no active Supabase auth session).';
-      debugPrint('[MatchHistorySync] $msg');
+    final session = client.auth.currentSession;
+    final authUser = client.auth.currentUser;
+    if (session == null ||
+        authUser == null ||
+        !_kUuidPattern.hasMatch(authUser.id)) {
+      const msg = 'Sign in to Cloud Account to Sync';
+      debugPrint(
+        '[MatchHistorySync] Local-only save (no authenticated RFC 4122 Supabase session for "${entry.playerId}").',
+      );
       recordMatchHistorySyncDiagnostic(msg);
       return (synced: false, isNetworkError: false, errorMessage: msg);
     }
 
-    if (authUser != null) {
-      try {
-        await client.from('profiles').upsert(
-          <String, dynamic>{
-            'id': authUser.id,
-            'username':
-                'actor_${authUser.id.substring(0, 8)}_${DateTime.now().millisecondsSinceEpoch % 10000}',
-            'display_name': 'Stage Actor',
-          },
-          onConflict: 'id',
-          ignoreDuplicates: true,
-        );
-      } catch (e) {
-        debugPrint('[MatchHistorySync] Profile upsert warning: $e');
-      }
+    final String resolvedPlayerId = authUser.id;
+
+    try {
+      await client.from('profiles').upsert(
+        <String, dynamic>{
+          'id': authUser.id,
+          'username':
+              'actor_${authUser.id.substring(0, 8)}_${DateTime.now().millisecondsSinceEpoch % 10000}',
+          'display_name': 'Stage Actor',
+        },
+        onConflict: 'id',
+        ignoreDuplicates: true,
+      );
+    } catch (e) {
+      debugPrint('[MatchHistorySync] Profile upsert warning: $e');
     }
 
     try {

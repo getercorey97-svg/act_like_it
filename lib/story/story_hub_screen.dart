@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../auth/auth_service.dart';
 import '../ui/lobby_models_and_realtime.dart';
+import '../ui/crisp_cinema_backdrop.dart';
 import '../ui/soundstage_audio_controller.dart';
 import 'living_media_card.dart';
 import 'story_asset_registry.dart';
@@ -110,7 +111,16 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
           ),
         ),
       ),
-      body: SafeArea(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const Positioned.fill(
+            child: CrispCinemaBackdrop(
+              palette: CrispCinemaPalette.premiereGold,
+              intensity: 0.85,
+            ),
+          ),
+          SafeArea(
         child: ListenableBuilder(
           listenable: Listenable.merge(<Listenable>[
             StoryStateManager.instance,
@@ -828,6 +838,8 @@ class _StoryHubScreenState extends State<StoryHubScreen> {
             );
           },
         ),
+      ),
+        ],
       ),
     );
   }

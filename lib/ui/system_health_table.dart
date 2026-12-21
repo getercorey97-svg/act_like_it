@@ -330,7 +330,7 @@ class _SystemHealthTableState extends State<SystemHealthTable> {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'STUDIO TELEMETRY · $pct% ONLINE · AUTO 48s',
+                    'STUDIO TELEMETRY · ${pct >= 100 ? "100% ONLINE" : health.statusLabel} · AUTO 48s',
                     style: TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 10.5,

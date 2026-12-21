@@ -211,7 +211,7 @@ Map<String, dynamic> _parseOpenAiCompatibleEnvelopeInIsolate(
 /// 4-Tier Cascade locked to minimum `MEDIUM` thinking/reasoning depth:
 /// - Tier 0 (Optional): Supabase Edge Proxy `ai-judge-proxy` when `USE_AI_EDGE_PROXY=true`
 /// - Tier 1 (Primary): Google Gemini Developer API (`GEMINI_API_KEY`, then `GEMINI_API_KEY_BACKUP`)
-///   Models: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`
+///   Models: `gemini-3.5-flash-lite` (primary), `gemini-3.6-flash` (secondary)
 /// - Tier 2 (Primary Backup): Groq Cloud (`GROQ_API_KEY`)
 ///   Step 2A: Whisper STT (`whisper-large-v3-turbo` -> `whisper-large-v3`)
 ///   Step 2B: Multimodal (`qwen/qwen3.8-27b`) -> TPM/Vision step-down (`openai/gpt-oss-120b` -> `openai/gpt-oss-20b`)
@@ -224,13 +224,11 @@ class AiFailoverRouter extends ChangeNotifier {
   static final AiFailoverRouter instance = AiFailoverRouter._internal();
 
   // ---------------------------------------------------------------------------
-  // LIVE-VERIFIED NOV 2026 MODEL CHAINS (ZERO RETIRED MODELS)
+  // LIVE-VERIFIED DEC 2026 MODEL CHAINS (ZERO RETIRED MODELS)
   // ---------------------------------------------------------------------------
   static const List<String> kGeminiModels = <String>[
-    'gemini-3.8-flash',
-    'gemini-3.6-flash',
     'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite',
+    'gemini-3.6-flash',
   ];
 
   static const List<String> kGroqWhisperModels = <String>[
@@ -366,11 +364,15 @@ class AiFailoverRouter extends ChangeNotifier {
   String _activeProviderName = 'GEMINI';
   String _activeModelUsed = kGeminiModels.first;
   String? _lastFailoverReason;
+  int? _lastHttpStatusCode;
+  String? _lastCloudErrorSummary;
 
   AiThinkingDepth get thinkingDepth => _thinkingDepth;
   String get activeThinkingDepthLabel => _thinkingDepth.geminiLevel;
   String get activeModelUsed => _activeModelUsed;
   String? get lastFailoverReason => _lastFailoverReason;
+  int? get lastHttpStatusCode => _lastHttpStatusCode;
+  String? get lastCloudErrorSummary => _lastCloudErrorSummary;
 
   bool get hasPrimaryGeminiConfigured =>
       _resolvedGeminiPrimaryKey.isNotEmpty ||
@@ -531,6 +533,8 @@ class AiFailoverRouter extends ChangeNotifier {
     }
     _lastErrorByProvider.clear();
     _lastFailoverReason = null;
+    _lastHttpStatusCode = null;
+    _lastCloudErrorSummary = null;
     simulatePrimaryQuotaExhausted = false;
     if (hasPrimaryGeminiConfigured || useAiEdgeProxy) {
       _activeProviderName = 'GEMINI';
@@ -546,6 +550,90 @@ class AiFailoverRouter extends ChangeNotifier {
       _activeModelUsed = 'on-device-biometric';
     }
     notifyListeners();
+  }
+
+  /// Lightweight live reachability probe against the primary Dec-2026 Gemini
+  /// model endpoint (`gemini-3.5-flash-lite`) for honest Studio Telemetry.
+  Future<({bool ok, int? statusCode, String model, String message})>
+      probeGeminiEndpoint() async {
+    final String primaryModel = kGeminiModels.first;
+    final String apiKey = _resolvedGeminiPrimaryKey.isNotEmpty
+        ? _resolvedGeminiPrimaryKey
+        : _resolvedGeminiBackupKey;
+    if (apiKey.isEmpty) {
+      if (useAiEdgeProxy) {
+        return (
+          ok: _lastHttpStatusCode == null ||
+              (_lastHttpStatusCode! >= 200 && _lastHttpStatusCode! < 300),
+          statusCode: _lastHttpStatusCode,
+          model: primaryModel,
+          message: _lastCloudErrorSummary ??
+              'Server Edge Proxy configured ($primaryModel)',
+        );
+      }
+      return (
+        ok: false,
+        statusCode: null,
+        model: primaryModel,
+        message: 'GEMINI_API_KEY missing in build',
+      );
+    }
+
+    try {
+      final uri = Uri.parse('$_kGeminiBaseUrl/$primaryModel');
+      final response = await http
+          .get(
+            uri,
+            headers: <String, String>{
+              'x-goog-api-key': apiKey,
+            },
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        _lastHttpStatusCode = response.statusCode;
+        _lastCloudErrorSummary = null;
+        return (
+          ok: true,
+          statusCode: response.statusCode,
+          model: primaryModel,
+          message: '$primaryModel reachable (HTTP ${response.statusCode})',
+        );
+      }
+      final String detail = _extractConciseApiError(response.body);
+      final String summary = detail.isNotEmpty
+          ? 'HTTP ${response.statusCode} ($primaryModel): $detail'
+          : 'HTTP ${response.statusCode} ($primaryModel)';
+      _lastHttpStatusCode = response.statusCode;
+      _lastCloudErrorSummary = summary;
+      _lastErrorByProvider['GEMINI'] = summary;
+      notifyListeners();
+      return (
+        ok: false,
+        statusCode: response.statusCode,
+        model: primaryModel,
+        message: summary,
+      );
+    } on TimeoutException {
+      const String summary = 'HTTP 504 ($primaryModel): Reachability timeout';
+      _lastHttpStatusCode = 504;
+      _lastCloudErrorSummary = summary;
+      notifyListeners();
+      return (
+        ok: false,
+        statusCode: 504,
+        model: primaryModel,
+        message: summary,
+      );
+    } catch (e) {
+      final String summary = 'Network error ($primaryModel): ${_safeErrSummary(e)}';
+      _lastCloudErrorSummary = summary;
+      return (
+        ok: false,
+        statusCode: _lastHttpStatusCode,
+        model: primaryModel,
+        message: summary,
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -827,7 +915,12 @@ class AiFailoverRouter extends ChangeNotifier {
         .timeout(kUpstreamHttpTimeout);
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('ai-judge-proxy HTTP ${response.statusCode}');
+      final detail = _extractConciseApiError(response.body);
+      _lastHttpStatusCode = response.statusCode;
+      _lastCloudErrorSummary = detail.isNotEmpty
+          ? 'ai-judge-proxy HTTP ${response.statusCode}: $detail'
+          : 'ai-judge-proxy HTTP ${response.statusCode}';
+      throw Exception(_lastCloudErrorSummary);
     }
 
     final decodedEnvelope = jsonDecode(response.body);
@@ -978,10 +1071,17 @@ class AiFailoverRouter extends ChangeNotifier {
 
         lastStatusCode = response.statusCode;
         lastResponseBody = response.body;
-        lastError = Exception('Gemini $model HTTP ${response.statusCode}');
+        final String conciseReason = _extractConciseApiError(response.body);
+        final String errSummary = conciseReason.isNotEmpty
+            ? 'Gemini $model HTTP ${response.statusCode}: $conciseReason'
+            : 'Gemini $model HTTP ${response.statusCode}';
+        _lastHttpStatusCode = response.statusCode;
+        _lastCloudErrorSummary = errSummary;
+        _lastErrorByProvider[providerId] = errSummary;
+        lastError = Exception(errSummary);
 
         if (_isFailoverStatusCode(response.statusCode)) {
-          // 404 may only affect one deprecated model; keep cascading across remaining Gemini models
+          // 404 may only affect one model; keep cascading across remaining Gemini models
           if (response.statusCode == 404) {
             continue;
           }
@@ -997,11 +1097,15 @@ class AiFailoverRouter extends ChangeNotifier {
         hitQuotaOrServerError = true;
         lastStatusCode = 504;
         lastResponseBody = 'TimeoutException after 30s';
+        _lastHttpStatusCode = 504;
+        _lastCloudErrorSummary = 'Gemini $model HTTP 504: Request timed out (30s)';
         lastError = e;
       } catch (e) {
         hitQuotaOrServerError = true;
         lastStatusCode = 503;
         lastResponseBody = _safeErrSummary(e);
+        _lastHttpStatusCode = 503;
+        _lastCloudErrorSummary = 'Gemini $model HTTP 503: $lastResponseBody';
         lastError = e;
       }
     }
@@ -1425,12 +1529,37 @@ class AiFailoverRouter extends ChangeNotifier {
     _activeModelUsed = modelUsed;
     _lastModelByProvider[providerName] = modelUsed;
     _lastErrorByProvider[providerName] = null;
+    _lastHttpStatusCode = 200;
+    _lastCloudErrorSummary = null;
     if (providerName == 'GEMINI') {
       _lastFailoverReason = null;
     } else if (failoverReason != null) {
       _lastFailoverReason = failoverReason;
     }
     notifyListeners();
+  }
+
+  static String _extractConciseApiError(String body) {
+    final trimmed = body.trim();
+    if (trimmed.isEmpty) return '';
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map) {
+        final dynamic errObj = decoded['error'];
+        if (errObj is Map) {
+          final msg = (errObj['message'] ?? errObj['status'] ?? '').toString().trim();
+          if (msg.isNotEmpty) {
+            return msg.length > 110 ? '${msg.substring(0, 110)}...' : msg;
+          }
+        }
+        final topMsg = (decoded['message'] ?? decoded['error'] ?? '').toString().trim();
+        if (topMsg.isNotEmpty) {
+          return topMsg.length > 110 ? '${topMsg.substring(0, 110)}...' : topMsg;
+        }
+      }
+    } catch (_) {}
+    final cleaned = trimmed.replaceAll(RegExp(r'\s+'), ' ');
+    return cleaned.length > 110 ? '${cleaned.substring(0, 110)}...' : cleaned;
   }
 
   static String _safeErrSummary(Object err) {

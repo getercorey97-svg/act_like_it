@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../auth/auth_service.dart';
 import '../judging_engine.dart';
 import '../main.dart';
 import '../offline_manager.dart';
@@ -175,29 +176,52 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
     return const Color(0xFFE11342);
   }
 
+  DateTime? _lastGeminiProbeAt;
+  ({bool ok, int? statusCode, String model, String message})?
+      _cachedGeminiProbe;
+
   String get statusLabel {
     final pct = healthPercent;
+    final aiCheck = _checks.where((c) => c.id == 'gemini_ai').firstOrNull;
+    final dbCheck =
+        _checks.where((c) => c.id == 'supabase_realtime').firstOrNull;
+    if (aiCheck != null && aiCheck.label.contains('AI MODEL ERROR')) {
+      return 'AI MODEL ERROR';
+    }
+    if (dbCheck != null &&
+        dbCheck.label.contains('LOCAL ONLY — NO AUTH SESSION')) {
+      return 'LOCAL ONLY — NO AUTH SESSION';
+    }
     if (AiFailoverRouter.instance.activeProviderName == 'LOCAL') {
       return 'LOCAL FALLBACK';
     }
-    if (pct >= 100) return 'LIVE 100%';
-    if (pct >= 75) return 'LIVE $pct%';
+    if (pct >= 100) return '100% ONLINE';
+    if (pct >= 75) return 'DEGRADED $pct%';
     return 'CHECK $pct%';
   }
 
   String get statusSummary {
     final pct = healthPercent;
     final router = AiFailoverRouter.instance;
+    final aiCheck = _checks.where((c) => c.id == 'gemini_ai').firstOrNull;
+    final dbCheck =
+        _checks.where((c) => c.id == 'supabase_realtime').firstOrNull;
+    if (aiCheck != null && aiCheck.label.contains('AI MODEL ERROR')) {
+      return aiCheck.detail;
+    }
+    if (dbCheck != null &&
+        dbCheck.label.contains('LOCAL ONLY — NO AUTH SESSION')) {
+      return dbCheck.detail;
+    }
     if (router.activeProviderName == 'LOCAL') {
       return router.hasCloudFailoverConfigured
           ? 'AI: LOCAL FALLBACK · Cloud tiers in cooldown or offline.'
           : 'LOCAL FALLBACK ONLY — CLOUD FAILOVER UNCONFIGURED';
     }
     if (pct >= 100) {
-      return 'All core services online & synchronized.';
+      return 'All core services online, authenticated & synchronized.';
     }
     if (pct >= 75) {
-      final aiCheck = _checks.where((c) => c.id == 'gemini_ai').firstOrNull;
       if (aiCheck != null &&
           !aiCheck.isHealthy &&
           aiCheck.label.startsWith('AI:')) {
@@ -261,8 +285,8 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
       now: now,
     );
 
-    // 3. Gemini AI Judging Engine (25 pts)
-    final SystemServiceCheck geminiCheck = _evaluateGeminiCheck(
+    // 3. Gemini AI Judging Engine (25 pts) — verified with live model probe
+    final SystemServiceCheck geminiCheck = await _evaluateGeminiCheck(
       isOnline: connectivityOnline,
       now: now,
     );
@@ -292,25 +316,44 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
     final bool hasCloud = AppConfig.hasCloudSupabase;
     SupabaseClient? client;
     bool realtimeAvailable = false;
-    bool authAvailable = false;
+    bool hasValidAuthSession = false;
     if (hasCloud) {
       try {
         client = Supabase.instance.client;
         realtimeAvailable = client.realtime.endPoint.isNotEmpty;
-        authAvailable = true;
+        final session = client.auth.currentSession;
+        final uid = client.auth.currentUser?.id;
+        hasValidAuthSession =
+            session != null && AuthService.isValidRfc4122Uuid(uid);
       } catch (_) {
         client = null;
       }
     }
 
-    if (hasCloud && client != null && isOnline && realtimeAvailable && authAvailable) {
+    if (hasCloud &&
+        client != null &&
+        isOnline &&
+        realtimeAvailable &&
+        hasValidAuthSession) {
       return SystemServiceCheck(
         id: 'supabase_realtime',
         shortCode: 'DB/RT',
         label: 'Supabase & Realtime Link',
         score: 25,
         state: SystemServiceHealthState.healthy,
-        detail: 'Cloud PostgreSQL, Auth & Realtime WS initialized.',
+        detail: 'Authenticated Cloud Auth session + PostgreSQL & Realtime WS live.',
+        checkedAtUtc: now,
+      );
+    }
+    if (hasCloud && client != null && isOnline && realtimeAvailable) {
+      return SystemServiceCheck(
+        id: 'supabase_realtime',
+        shortCode: 'DB/RT',
+        label: 'LOCAL ONLY — NO AUTH SESSION',
+        score: 15,
+        state: SystemServiceHealthState.degraded,
+        detail:
+            'Supabase reachable, but no active Cloud Auth session — Sign in to Cloud Account to Sync.',
         checkedAtUtc: now,
       );
     }
@@ -386,19 +429,41 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
-  SystemServiceCheck _evaluateGeminiCheck({
+  Future<SystemServiceCheck> _evaluateGeminiCheck({
     required bool isOnline,
     required DateTime now,
-  }) {
+  }) async {
     final router = AiFailoverRouter.instance;
     final hasCascade = TriModalJudgingEngine.kGeminiModelCascade.isNotEmpty;
     final pendingQueue = OfflineManager.instance.pendingQueueCount;
     final activeProvider = router.activeProviderName;
     final thinkingLabel = router.activeThinkingDepthLabel;
 
+    // Run a lightweight cached live reachability probe (every 60s) when online
+    // so Studio Telemetry never blindly claims 100% ONLINE on a 404/401/403 model error.
+    if (isOnline &&
+        (router.hasPrimaryGeminiConfigured || AiFailoverRouter.useAiEdgeProxy)) {
+      final bool probeStale = _lastGeminiProbeAt == null ||
+          now.difference(_lastGeminiProbeAt!) > const Duration(seconds: 60);
+      if (probeStale) {
+        _lastGeminiProbeAt = now;
+        _cachedGeminiProbe = await router.probeGeminiEndpoint();
+      }
+    }
+
+    final int? recentStatus =
+        router.lastHttpStatusCode ?? _cachedGeminiProbe?.statusCode;
+    final bool hasRecentHttpFailure =
+        recentStatus != null && (recentStatus < 200 || recentStatus >= 300);
+    final bool probeFailed = _cachedGeminiProbe != null &&
+        !_cachedGeminiProbe!.ok &&
+        isOnline;
+
     final bool primaryHealthy = isOnline &&
         hasCascade &&
         !router.isPrimaryGeminiInCooldown &&
+        !hasRecentHttpFailure &&
+        !probeFailed &&
         (router.hasPrimaryGeminiConfigured || AiFailoverRouter.useAiEdgeProxy) &&
         activeProvider == 'GEMINI';
 
@@ -410,7 +475,7 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
         score: 25,
         state: SystemServiceHealthState.healthy,
         detail:
-            'Primary ${router.activeModelUsed} ($thinkingLabel thinking) active · 4-tier failover armed.',
+            'Primary ${router.activeModelUsed} ($thinkingLabel thinking) verified live · 4-tier failover armed.',
         checkedAtUtc: now,
       );
     }
@@ -448,6 +513,21 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
       );
     }
 
+    if (isOnline && (hasRecentHttpFailure || probeFailed)) {
+      final String errMsg = router.lastCloudErrorSummary ??
+          _cachedGeminiProbe?.message ??
+          'Cloud AI model returned HTTP ${recentStatus ?? "ERR"}';
+      return SystemServiceCheck(
+        id: 'gemini_ai',
+        shortCode: 'AI',
+        label: 'AI MODEL ERROR',
+        score: 10,
+        state: SystemServiceHealthState.degraded,
+        detail: 'AI MODEL ERROR — $errMsg',
+        checkedAtUtc: now,
+      );
+    }
+
     if (hasCascade) {
       final fallbackReason = !isOnline
           ? 'Offline biometric fallback + store-and-forward queue active ($pendingQueue queued).'
@@ -466,7 +546,7 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
     return SystemServiceCheck(
       id: 'gemini_ai',
       shortCode: 'AI',
-      label: 'AI Judging Engine',
+      label: 'AI MODEL ERROR',
       score: 5,
       state: SystemServiceHealthState.down,
       detail: 'AI Judging pipeline unavailable.',

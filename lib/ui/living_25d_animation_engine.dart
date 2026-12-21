@@ -69,52 +69,38 @@ class Native4KLiving25DImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dpr = MediaQuery.devicePixelRatioOf(context).clamp(2.0, 4.0);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final targetLogicalWidth = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : 384.0;
-        final cacheWidthPx = (targetLogicalWidth * dpr).round().clamp(
-          768,
-          2160,
-        );
-
-        Widget content = AspectRatio(
-          aspectRatio: kLiving25dNativeAspectRatio,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.asset(
-                assetPath,
-                fit: BoxFit.contain,
-                alignment: Alignment.center,
-                filterQuality: FilterQuality.high,
-                isAntiAlias: true,
-                cacheWidth: cacheWidthPx,
-                errorBuilder: (context, _, __) => const ColoredBox(
-                  color: Color(0xFF090C15),
-                  child: Center(
-                    child: Icon(
-                      Icons.movie_creation_outlined,
-                      color: Color(0xFFFFD700),
-                      size: 32,
-                    ),
-                  ),
+    Widget content = AspectRatio(
+      aspectRatio: kLiving25dNativeAspectRatio,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            assetPath,
+            fit: BoxFit.contain,
+            alignment: Alignment.center,
+            filterQuality: FilterQuality.high,
+            isAntiAlias: true,
+            errorBuilder: (context, _, __) => const ColoredBox(
+              color: Color(0xFF090C15),
+              child: Center(
+                child: Icon(
+                  Icons.movie_creation_outlined,
+                  color: Color(0xFFFFD700),
+                  size: 32,
                 ),
               ),
-              if (overlayPainterWidget != null)
-                Positioned.fill(child: overlayPainterWidget!),
-            ],
+            ),
           ),
-        );
-
-        if (borderRadius != null) {
-          content = ClipRRect(borderRadius: borderRadius!, child: content);
-        }
-        return content;
-      },
+          if (overlayPainterWidget != null)
+            Positioned.fill(child: overlayPainterWidget!),
+        ],
+      ),
     );
+
+    if (borderRadius != null) {
+      content = ClipRRect(borderRadius: borderRadius!, child: content);
+    }
+    return content;
   }
 }
 

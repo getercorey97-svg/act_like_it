@@ -489,9 +489,10 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
   bool _isSheetOpen = false;
   bool _isCapturingScreenshot = false;
   bool _isAutoDocked = false;
+  bool _isExpandedFromEdge = false;
   bool _hasUserDraggedFab = false;
   double _fabRightOffset = 8.0;
-  double _fabBottomOffset = 220.0;
+  double _fabBottomOffset = 132.0;
 
   @override
   void initState() {
@@ -511,6 +512,7 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
     if (_isAutoDocked != next) {
       setState(() {
         _isAutoDocked = next;
+        if (next) _isExpandedFromEdge = false;
       });
     }
   }
@@ -642,7 +644,7 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
     }
   }
 
-  Widget _buildAutoDockedSideTab() {
+  Widget _buildAutoDockedSideTab({bool tapToExpand = false}) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -650,28 +652,45 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
           topLeft: Radius.circular(10),
           bottomLeft: Radius.circular(10),
         ),
-        onTap: () => _triggerBugReportCapture(
-          triggerSource: 'DOCKED_QA_SIDE_TAB',
-        ),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          if (tapToExpand && !_isAutoDocked) {
+            setState(() => _isExpandedFromEdge = true);
+            return;
+          }
+          _triggerBugReportCapture(
+            triggerSource: 'DOCKED_QA_SIDE_TAB',
+          );
+        },
         child: Container(
-          width: 28,
-          height: 48,
+          width: 26,
+          height: 52,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: const Color(0xFF140C1C).withValues(alpha: 0.52),
+            color: const Color(0xFF0E1320).withValues(alpha: 0.78),
             borderRadius: const BorderRadius.only(
               topLeft: Radius.circular(10),
               bottomLeft: Radius.circular(10),
             ),
-            border: Border.all(
-              color: const Color(0xFFFFD700).withValues(alpha: 0.45),
-              width: 1.0,
+            border: Border(
+              top: BorderSide(
+                color: const Color(0xFFFFD700).withValues(alpha: 0.55),
+                width: 1.0,
+              ),
+              left: BorderSide(
+                color: const Color(0xFFFFD700).withValues(alpha: 0.55),
+                width: 1.0,
+              ),
+              bottom: BorderSide(
+                color: const Color(0xFFFFD700).withValues(alpha: 0.55),
+                width: 1.0,
+              ),
             ),
           ),
           child: const Icon(
             Icons.bug_report_rounded,
             size: 14,
-            color: Color(0xCCFFD700),
+            color: Color(0xDDFFD700),
           ),
         ),
       ),
@@ -679,57 +698,89 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
   }
 
   Widget _buildQaFabPill({bool isDragging = false}) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
+    return Container(
+      decoration: BoxDecoration(
+        color: isDragging
+            ? const Color(0xFF1F122B)
+            : const Color(0xEE140C1C),
         borderRadius: BorderRadius.circular(999),
-        onTap: () => _triggerBugReportCapture(
-          triggerSource: 'FLOATING_QA_FAB',
+        border: Border.all(
+          color: const Color(0xFFFFD700),
+          width: 1.6,
         ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0xCC05070B),
+            offset: Offset(0, 3),
+            blurRadius: 0,
           ),
-          decoration: BoxDecoration(
-            color: isDragging
-                ? const Color(0xFF1F122B)
-                : const Color(0xEE140C1C),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: const Color(0xFFFFD700),
-              width: 2.0,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xCC05070B),
-                offset: Offset(0, 3),
-                blurRadius: 0,
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(999),
               ),
-            ],
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.bug_report_rounded,
-                size: 16,
-                color: Color(0xFFFFD700),
-              ),
-              SizedBox(width: 6),
-              Text(
-                'QA BUG',
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.8,
-                  color: Color(0xFFF5DEB3),
+              onTap: () {
+                if (mounted) {
+                  setState(() => _isExpandedFromEdge = false);
+                }
+                _triggerBugReportCapture(
+                  triggerSource: 'FLOATING_QA_FAB',
+                );
+              },
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(12, 8, 8, 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.bug_report_rounded,
+                      size: 16,
+                      color: Color(0xFFFFD700),
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      'QA BUG',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.8,
+                        color: Color(0xFFF5DEB3),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+          if (!isDragging)
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: const BorderRadius.horizontal(
+                  right: Radius.circular(999),
+                ),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _isExpandedFromEdge = false);
+                },
+                child: const Padding(
+                  padding: EdgeInsets.fromLTRB(4, 8, 9, 8),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: Color(0xAAFFD700),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -741,21 +792,23 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
     final screenSize = MediaQuery.sizeOf(context);
     final safePadding = MediaQuery.paddingOf(context);
     final maxRight =
-        (screenSize.width - 110.0).clamp(8.0, 2000.0).toDouble();
+        (screenSize.width - 128.0).clamp(8.0, 2000.0).toDouble();
     final maxBottom =
-        (screenSize.height - safePadding.top - safePadding.bottom - 96.0)
-            .clamp(16.0, 2000.0)
+        (screenSize.height - safePadding.top - safePadding.bottom - 110.0)
+            .clamp(100.0, 2000.0)
             .toDouble();
     final clampedRight =
         (_hasUserDraggedFab ? _fabRightOffset : 8.0)
             .clamp(8.0, maxRight)
             .toDouble();
-    final double defaultCenteredBottom =
-        (screenSize.height * 0.44).clamp(150.0, maxBottom).toDouble();
+    final double defaultEdgeBottom =
+        124.0.clamp(100.0, maxBottom).toDouble();
     final clampedBottom =
-        (_hasUserDraggedFab ? _fabBottomOffset : defaultCenteredBottom)
-            .clamp(16.0, maxBottom)
+        (_hasUserDraggedFab ? _fabBottomOffset : defaultEdgeBottom)
+            .clamp(100.0, maxBottom)
             .toDouble();
+
+    final bool showCollapsedEdgeTab = _isAutoDocked || !_isExpandedFromEdge;
 
     return RepaintBoundary(
       key: _repaintBoundaryKey,
@@ -763,13 +816,14 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
         fit: StackFit.expand,
         children: [
           widget.child,
-          if (_isTester && !hideForBroadcast && _isAutoDocked)
+          if (_isTester && !hideForBroadcast && showCollapsedEdgeTab)
             Positioned(
               right: 0,
-              top: (screenSize.height * 0.42).clamp(110.0, 540.0).toDouble(),
+              bottom: clampedBottom,
               child: SafeArea(
                 left: false,
-                child: _buildAutoDockedSideTab(),
+                top: false,
+                child: _buildAutoDockedSideTab(tapToExpand: !_isAutoDocked),
               ),
             )
           else if (_isTester && !hideForBroadcast)
@@ -777,6 +831,7 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
               bottom: clampedBottom,
               right: clampedRight,
               child: SafeArea(
+                top: false,
                 child: Draggable<String>(
                   data: 'qa_bug_fab',
                   feedback: _buildQaFabPill(isDragging: true),
@@ -788,7 +843,7 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
                     setState(() {
                       _hasUserDraggedFab = true;
                       final newRight =
-                          screenSize.width - details.offset.dx - 96.0;
+                          screenSize.width - details.offset.dx - 110.0;
                       final newBottom = screenSize.height -
                           details.offset.dy -
                           safePadding.bottom -
@@ -796,7 +851,7 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
                       _fabRightOffset =
                           newRight.clamp(8.0, maxRight).toDouble();
                       _fabBottomOffset =
-                          newBottom.clamp(16.0, maxBottom).toDouble();
+                          newBottom.clamp(100.0, maxBottom).toDouble();
                     });
                   },
                   child: _buildQaFabPill(),

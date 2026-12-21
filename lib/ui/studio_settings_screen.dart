@@ -18,6 +18,7 @@ import '../qa/qa_overlay.dart';
 import '../services/hardware_profile_service.dart';
 import '../services/studio_permissions_service.dart';
 import '../story/living_media_card.dart';
+import 'crisp_cinema_backdrop.dart';
 import 'founder_command_dashboard.dart';
 import 'game_settings_modal.dart';
 import 'soundstage_audio_controller.dart';
@@ -73,6 +74,8 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
   final GlobalKey _accountSectionKey = GlobalKey();
 
   late StudioSettingsSection _activeSection;
+  bool _isProgrammaticScroll = false;
+  Timer? _programmaticScrollTimer;
   NeutralFaceBaseline? _faceBaseline;
   VoiceBaseline? _voiceBaseline;
 
@@ -90,6 +93,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
   void initState() {
     super.initState();
     _activeSection = widget.initialSection;
+    _scrollController.addListener(_handleSettingsScrollSpy);
     unawaited(
       SoundstageAudioController.instance.enterZone(SoundstageZone.vipLounge),
     );
@@ -109,8 +113,43 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
 
   @override
   void dispose() {
+    _programmaticScrollTimer?.cancel();
+    _scrollController.removeListener(_handleSettingsScrollSpy);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _handleSettingsScrollSpy() {
+    if (_isProgrammaticScroll || !mounted || !_scrollController.hasClients) {
+      return;
+    }
+    final pos = _scrollController.position;
+    StudioSettingsSection detected = StudioSettingsSection.audio;
+    if (pos.maxScrollExtent > 0 && pos.pixels >= pos.maxScrollExtent - 28.0) {
+      detected = StudioSettingsSection.account;
+    } else {
+      const double headerCutoffY = 290.0;
+      final List<(StudioSettingsSection, GlobalKey)> sections =
+          <(StudioSettingsSection, GlobalKey)>[
+        (StudioSettingsSection.audio, _audioSectionKey),
+        (StudioSettingsSection.calib, _calibSectionKey),
+        (StudioSettingsSection.gameplay, _gameplaySectionKey),
+        (StudioSettingsSection.account, _accountSectionKey),
+      ];
+      for (final (StudioSettingsSection sec, GlobalKey key) in sections) {
+        final ctx = key.currentContext;
+        if (ctx == null) continue;
+        final renderObj = ctx.findRenderObject();
+        if (renderObj is! RenderBox || !renderObj.hasSize) continue;
+        final double dy = renderObj.localToGlobal(Offset.zero).dy;
+        if (dy <= headerCutoffY) {
+          detected = sec;
+        }
+      }
+    }
+    if (detected != _activeSection && mounted) {
+      setState(() => _activeSection = detected);
+    }
   }
 
   Future<void> _loadStudioPrefs() async {
@@ -150,6 +189,11 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
 
   void _jumpToSection(StudioSettingsSection section) {
     if (!mounted) return;
+    _isProgrammaticScroll = true;
+    _programmaticScrollTimer?.cancel();
+    _programmaticScrollTimer = Timer(const Duration(milliseconds: 420), () {
+      _isProgrammaticScroll = false;
+    });
     setState(() => _activeSection = section);
     final GlobalKey targetKey;
     switch (section) {
@@ -349,8 +393,15 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFF07090E),
-      body: SafeArea(
-        child: ListenableBuilder(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const CrispCinemaBackdrop(
+            palette: CrispCinemaPalette.obsidianStudio,
+            intensity: 0.72,
+          ),
+          SafeArea(
+            child: ListenableBuilder(
           listenable: Listenable.merge(<Listenable>[
             audio,
             hw,
@@ -547,6 +598,8 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
             );
           },
         ),
+          ),
+        ],
       ),
     );
   }

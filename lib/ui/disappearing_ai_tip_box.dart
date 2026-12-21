@@ -20,6 +20,7 @@ class DisappearingAiTipBox extends StatefulWidget {
   final Alignment alignment;
   final EdgeInsets padding;
   final VoidCallback? onDismissed;
+  final VoidCallback? onShown;
   final String? actionLabel;
   final VoidCallback? onActionTap;
 
@@ -32,6 +33,7 @@ class DisappearingAiTipBox extends StatefulWidget {
     this.alignment = Alignment.topCenter,
     this.padding = const EdgeInsets.fromLTRB(14, 12, 14, 0),
     this.onDismissed,
+    this.onShown,
     this.actionLabel,
     this.onActionTap,
   });
@@ -111,6 +113,7 @@ class DisappearingAiTipBoxState extends State<DisappearingAiTipBox>
     });
     _visibilityController.forward();
     _countdownController.forward(from: 0.0);
+    widget.onShown?.call();
   }
 
   /// Dismisses the floating tip box smoothly into the compact 💡 recall button.

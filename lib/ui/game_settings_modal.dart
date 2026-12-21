@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -296,15 +295,13 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
       ),
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xF807090E),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-              border: const Border(
-                top: BorderSide(color: Color(0xFFF5DEB3), width: 3.0),
-              ),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color.fromRGBO(9, 12, 20, 0.94),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            border: const Border(
+              top: BorderSide(color: Color(0xFFF5DEB3), width: 2.0),
+            ),
               boxShadow: [
                 const BoxShadow(
                   color: Color(0xFF05070B),
@@ -992,7 +989,6 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
       ],
     ),
   ),
-),
 ),
 ),
     );

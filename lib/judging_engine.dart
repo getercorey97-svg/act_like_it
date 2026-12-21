@@ -22,6 +22,7 @@ import 'judging/feedback_engine.dart';
 import 'monetization/paywall_placeholder_service.dart';
 import 'qa/qa_overlay.dart';
 import 'social/cutting_room_feed.dart';
+import 'ui/crisp_cinema_backdrop.dart';
 import 'ui/disappearing_ai_tip_box.dart';
 import 'ui/game_app_bar.dart';
 import 'ui/game_settings_modal.dart';
@@ -227,7 +228,7 @@ class AiTelemetricsReport {
     this.undercoverPillars = const <String, double>{},
     this.baselineCalibrated = false,
     this.aiProviderUsed = 'GEMINI',
-    this.aiModelUsed = 'gemini-3.8-flash',
+    this.aiModelUsed = 'gemini-3.5-flash-lite',
     this.aiThinkingLevel = 'MEDIUM',
     this.voiceTeleprompterReport,
   })  : compositeAiScore = compositeAiScore ?? overallAiScore,
@@ -521,7 +522,7 @@ class AiTelemetricsReport {
       undercoverPillars: parsedUndercover,
       baselineCalibrated: json['baselineCalibrated'] == true,
       aiProviderUsed: (json['aiProviderUsed'] ?? 'GEMINI').toString(),
-      aiModelUsed: (json['aiModelUsed'] ?? 'gemini-3.8-flash').toString(),
+      aiModelUsed: (json['aiModelUsed'] ?? 'gemini-3.5-flash-lite').toString(),
       aiThinkingLevel: (json['aiThinkingLevel'] ?? 'MEDIUM').toString(),
     );
   }
@@ -578,8 +579,21 @@ class AiTelemetricsReport {
     String? aiThinkingLevelOverride,
   }) {
     final safeMaxMs = recordedDurationMs.clamp(1000, 30000).toInt();
+    final double calibratedNoiseFloorDbfs =
+        ((audioProsodySummary?['calibratedNoiseFloorDbfs'] as num?)?.toDouble() ??
+                (audioProsodySummary?['calibrated_noise_floor_db'] as num?)
+                    ?.toDouble() ??
+                -52.0)
+            .clamp(-68.0, -24.0)
+            .toDouble();
+    final double effectiveVoiceFloor =
+        (calibratedNoiseFloorDbfs + 5.5).clamp(-54.0, -36.0).toDouble();
+    final double snrDb =
+        (avgDecibels - calibratedNoiseFloorDbfs).clamp(0.0, 60.0).toDouble();
+    final bool hasActiveSpokenDelivery =
+        snrDb >= 6.0 || avgDecibels >= effectiveVoiceFloor;
     final isHardwareSilenceOrAborted =
-        recordedDurationMs < 2000 || avgDecibels < -38.0;
+        recordedDurationMs < 2000 || !hasActiveSpokenDelivery;
 
     // Anti-Cheese Guardrail #1: Camera-away / zero-variance video take
     bool isAntiFakeVideoTriggered = false;
@@ -805,10 +819,10 @@ class AiTelemetricsReport {
 
 class TriModalJudgingEngine extends ChangeNotifier {
   static const String storageBucket = 'performance-loops';
-  static const String kPrimaryGeminiModel = 'gemini-3.8-flash';
+  static const String kPrimaryGeminiModel = 'gemini-3.5-flash-lite';
   static const String kGeminiV1BetaEndpointBase =
       'https://generativelanguage.googleapis.com/v1beta/models';
-  // Locked Nov 2026 Resilient Gemini Model Cascade (minimum MEDIUM thinking via AiFailoverRouter)
+  // Locked Dec 2026 Resilient Gemini Model Cascade (minimum MEDIUM thinking via AiFailoverRouter)
   static const List<String> kGeminiModelFallbackOrder =
       AiFailoverRouter.kGeminiModels;
   static const List<String> kGeminiModelCascade = kGeminiModelFallbackOrder;
@@ -875,10 +889,13 @@ class TriModalJudgingEngine extends ChangeNotifier {
   String? _supabaseLoopUrl;
   bool _isEvaluatingAi = false;
   bool _usedOfflineFallbackPreview = false;
+  bool _hasActiveSpokenDelivery = false;
   bool _isUploadingLoop = false;
   bool _isDisposed = false;
   String? _errorMessage;
   String? _lastMatchHistorySyncError;
+  int? _lastCloudHttpStatus;
+  String? _lastCloudJudgingError;
 
   // 100% Real Factual Peer Votes (Zero dummy/hardcoded initial votes)
   final List<double> _peerVotes = <double>[];
@@ -950,6 +967,9 @@ class TriModalJudgingEngine extends ChangeNotifier {
   String? get supabaseLoopUrl => _supabaseLoopUrl;
   bool get isEvaluatingAi => _isEvaluatingAi;
   bool get usedOfflineFallbackPreview => _usedOfflineFallbackPreview;
+  bool get hasActiveSpokenDelivery => _hasActiveSpokenDelivery;
+  int? get lastCloudHttpStatus => _lastCloudHttpStatus;
+  String? get lastCloudJudgingError => _lastCloudJudgingError;
   bool get hasFinalizedVerdict => !_isEvaluatingAi && _aiReport != null;
   bool get isUploadingLoop => _isUploadingLoop;
   String? get errorMessage => _errorMessage;
@@ -961,6 +981,8 @@ class TriModalJudgingEngine extends ChangeNotifier {
     if (_isDisposed) return;
     _aiReport = cloudReport;
     _usedOfflineFallbackPreview = false;
+    _lastCloudHttpStatus = 200;
+    _lastCloudJudgingError = null;
     _lockedCompositeScore = _computeDeterministicComposite();
     _safeNotifyListeners();
   }
@@ -1682,9 +1704,30 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         primaryTip: ensuredTips.isNotEmpty ? ensuredTips.first : null,
       );
       _usedOfflineFallbackPreview = false;
+      _lastCloudHttpStatus = 200;
+      _lastCloudJudgingError = null;
+      final double resolvedNoiseFloorSuccess =
+          ((audioProsodySummary?['calibratedNoiseFloorDbfs'] as num?)
+                      ?.toDouble() ??
+                  (audioProsodySummary?['calibrated_noise_floor_db'] as num?)
+                      ?.toDouble() ??
+                  -52.0)
+              .clamp(-68.0, -24.0)
+              .toDouble();
+      final double resolvedVoiceFloorSuccess =
+          (resolvedNoiseFloorSuccess + 5.5).clamp(-54.0, -36.0).toDouble();
+      final double resolvedSnrSuccess =
+          (avgDecibels - resolvedNoiseFloorSuccess).clamp(0.0, 60.0).toDouble();
+      _hasActiveSpokenDelivery =
+          resolvedSnrSuccess >= 6.0 || avgDecibels >= resolvedVoiceFloorSuccess;
       return _aiReport!;
-    } catch (_) {
+    } catch (cloudErr) {
       _usedOfflineFallbackPreview = true;
+      _lastCloudHttpStatus = AiFailoverRouter.instance.lastHttpStatusCode;
+      final String rawErr = AiFailoverRouter.instance.lastCloudErrorSummary ??
+          cloudErr.toString().replaceFirst('Exception: ', '');
+      _lastCloudJudgingError =
+          rawErr.length > 150 ? '${rawErr.substring(0, 150)}...' : rawErr;
       final avgDecibels = samples.isEmpty
           ? -48.0
           : samples.fold<double>(0.0, (a, b) => a + b.audioDecibels) /
@@ -1694,6 +1737,22 @@ Return strict JSON matching this exact schema (preserving required top-level cam
           : samples
               .map((s) => s.audioDecibels)
               .reduce((a, b) => a > b ? a : b);
+      final double calibratedNoiseFloorDbfs =
+          ((audioProsodySummary?['calibratedNoiseFloorDbfs'] as num?)
+                      ?.toDouble() ??
+                  (audioProsodySummary?['calibrated_noise_floor_db'] as num?)
+                      ?.toDouble() ??
+                  -52.0)
+              .clamp(-68.0, -24.0)
+              .toDouble();
+      final double effectiveVoiceFloor =
+          (calibratedNoiseFloorDbfs + 5.5).clamp(-54.0, -36.0).toDouble();
+      final double snrDb =
+          (avgDecibels - calibratedNoiseFloorDbfs).clamp(0.0, 60.0).toDouble();
+      final bool hasActiveSpokenDelivery =
+          snrDb >= 6.0 || avgDecibels >= effectiveVoiceFloor;
+      final bool strongTheatricalProjection = snrDb >= 12.0;
+      _hasActiveSpokenDelivery = hasActiveSpokenDelivery;
       final bool hasAudioProsody = audioProsodySummary != null &&
           audioProsodySummary['available'] == true &&
           ((audioProsodySummary['sampleCount'] as num?)?.toInt() ?? 0) >= 5;
@@ -1702,7 +1761,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
                   0.65)
               .clamp(0.0, 1.0)
               .toDouble()
-          : (avgDecibels >= -35.0 ? 0.72 : 0.08);
+          : (hasActiveSpokenDelivery ? 0.72 : 0.08);
       final double dynamicRangeDb = hasAudioProsody
           ? ((audioProsodySummary['rmsDynamicRangeDb'] as num?)?.toDouble() ??
                   (peakDecibels - avgDecibels))
@@ -1802,9 +1861,9 @@ Return strict JSON matching this exact schema (preserving required top-level cam
           ((hasAudioProsody && activeSpeechRatio < 0.15) ||
               isSilentSpeechSyncFail);
 
-      final bool belowStudioDbFloor = avgDecibels < -38.0;
+      final bool belowAdaptiveVoiceFloor = !hasActiveSpokenDelivery;
       final bool isLowEnergyOrSilence = (!androidMicLockBypassed &&
-              (samples.length < 2 || belowStudioDbFloor)) ||
+              (samples.length < 2 || belowAdaptiveVoiceFloor)) ||
           isAntiCheeseSilenceFail;
 
       // P1.4: Silent / anti-cheese failed takes never receive a contradictory
@@ -1854,8 +1913,10 @@ Return strict JSON matching this exact schema (preserving required top-level cam
             (20.0 + (mouthActivity * 0.15)).clamp(16.0, 37.5).toDouble();
         vocalScore = (isLowEnergyOrSilence
                 ? 18.0
-                : 54.0 + ((avgDecibels + 38.0).clamp(0.0, 24.0) * 0.8))
-            .clamp(12.0, isAntiCheeseSilenceFail ? 22.0 : 74.0)
+                : 54.0 +
+                    (snrDb.clamp(0.0, 24.0) * 0.85) +
+                    (strongTheatricalProjection ? 4.0 : 0.0))
+            .clamp(12.0, isAntiCheeseSilenceFail ? 22.0 : 76.0)
             .toDouble();
         curveballScore = isAntiCheeseSilenceFail ? 12.0 : 32.0;
         calibratedScore = ((facialScore +
@@ -1872,7 +1933,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
       } else if (isLowEnergyOrSilence) {
         final lowBase = 24.0 +
             (samples.length.clamp(0, 5).toInt() * 1.4) +
-            ((avgDecibels + 50.0).clamp(0.0, 12.0) * 0.30);
+            (snrDb.clamp(0.0, 12.0) * 0.35);
         calibratedScore = lowBase
             .clamp(10.0, isAntiCheeseSilenceFail ? 28.0 : 48.5)
             .toDouble();
@@ -1895,13 +1956,13 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         final String syncDetail = voiceTeleprompterReport != null
             ? '${voiceTeleprompterReport.spokenWordCount}/${voiceTeleprompterReport.totalScriptWords} words (${voiceTeleprompterReport.wordSyncAccuracyPct.round()}% sync, ${voiceTeleprompterReport.deadAirSeconds.toStringAsFixed(1)}s dead air)'
             : '${(activeSpeechRatio * 100.0).toStringAsFixed(0)}% active speech';
-        calibratedCritique = belowStudioDbFloor
-            ? 'Quiet on set wasn\'t meant for YOU, star! Low vocal level detected ($syncDetail · ${avgDecibels.toStringAsFixed(1)} dBFS, below the -38.0 dBFS studio floor). Deliver "${scene.directorCue}" clearly into the mic on the next take!'
-            : 'Script delivery did not register cleanly ($syncDetail · avg ${avgDecibels.toStringAsFixed(1)} dBFS). Articulate each cue in "${scene.title}" clearly on the next take!';
+        calibratedCritique = belowAdaptiveVoiceFloor
+            ? 'Quiet on set wasn\'t meant for YOU, star! Low vocal signal-to-noise detected ($syncDetail · ${avgDecibels.toStringAsFixed(1)} dBFS, +${snrDb.toStringAsFixed(1)} dB SNR vs ${calibratedNoiseFloorDbfs.toStringAsFixed(1)} dBFS room floor). Project "${scene.directorCue}" cleanly above room ambience on the next take!'
+            : 'Script delivery did not register cleanly ($syncDetail · avg ${avgDecibels.toStringAsFixed(1)} dBFS, +${snrDb.toStringAsFixed(1)} dB SNR). Articulate each cue in "${scene.title}" clearly on the next take!';
       } else {
         final durationFactor = (samples.length.clamp(2, 20).toInt() / 20.0) * 10.0;
-        final projectionFactor =
-            (((avgDecibels + 38.0).clamp(0.0, 28.0)) / 28.0) * 11.0;
+        final projectionFactor = ((snrDb.clamp(0.0, 28.0) / 28.0) * 11.0) +
+            (strongTheatricalProjection ? 2.5 : 0.0);
         final dynamicsFactor = (dynamicRangeDb / 18.0).clamp(0.0, 1.0) * 7.0;
 
         // Tier-4 Forensic Biometric Mahalanobis Boost when fused super-templates exist
@@ -2066,10 +2127,10 @@ Return strict JSON matching this exact schema (preserving required top-level cam
           ? peakVocalLabels.first.toString()
           : secondProofStamp;
       final String vocalReceiptText = isLowEnergyOrSilence
-          ? (belowStudioDbFloor
-              ? 'Vocal energy below -38.0 dBFS studio floor (${avgDecibels.toStringAsFixed(1)} dBFS)'
-              : 'Mic level ${avgDecibels.toStringAsFixed(1)} dBFS — spoken script cue not recognized')
-          : '${vocalBurstCount > 0 ? "$vocalBurstCount vocal surges" : "Dynamic delivery"} (+${dynamicRangeDb.toStringAsFixed(1)} dB range)';
+          ? (belowAdaptiveVoiceFloor
+              ? 'Vocal energy near calibrated room floor (${avgDecibels.toStringAsFixed(1)} dBFS · +${snrDb.toStringAsFixed(1)} dB SNR)'
+              : 'Mic level ${avgDecibels.toStringAsFixed(1)} dBFS (+${snrDb.toStringAsFixed(1)} dB SNR) — spoken script cue not recognized')
+          : '${vocalBurstCount > 0 ? "$vocalBurstCount vocal surges" : (strongTheatricalProjection ? "Strong theatrical projection" : "Active spoken delivery")} (+${snrDb.toStringAsFixed(1)} dB SNR · +${dynamicRangeDb.toStringAsFixed(1)} dB range)';
       final List<String> fallbackReceipts = <String>[
         '$firstProofStamp — ${isAntiFakeFail ? "Face dropped out of frame (${(facePresence * 100.0).toStringAsFixed(0)}% presence)" : "Opening gaze & brow lock (${eyeLineLock.toStringAsFixed(0)}% eyeline)"}',
         '$vocalReceiptLabel — $vocalReceiptText',
@@ -2078,7 +2139,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
       final String fallbackTip = isAntiFakeFail
           ? 'Center your eyes in the key light and keep your face locked in frame for the entire 30s take.'
           : (isLowEnergyOrSilence
-              ? 'Project from the diaphragm above -35 dBFS and eliminate dead-air pauses between lines.'
+              ? 'Project cleanly above your calibrated room floor (+6 dB to +12 dB SNR) and eliminate dead-air pauses between lines.'
               : (detectedLaughBreak
                   ? 'Hold your Stone-Faced neutral jaw through the 15s curveball—exhale through the nose to suppress the smirk.'
                   : 'Pause half a beat before the final line of "${scene.title}" and lean slightly into the lens on "${scene.directorCue}".'));
@@ -2113,16 +2174,20 @@ Return strict JSON matching this exact schema (preserving required top-level cam
           VocalProsodyShiftTelemetry(
             timestampMs: earlyTimestampMs,
             prosodyShift: isLowEnergyOrSilence
-                ? (belowStudioDbFloor
-                    ? 'Sub-threshold mumble / below -38.0 dBFS studio floor'
+                ? (belowAdaptiveVoiceFloor
+                    ? 'Low vocal projection near ambient floor (+${snrDb.toStringAsFixed(1)} dB SNR)'
                     : 'Ambient mic input (${avgDecibels.toStringAsFixed(1)} dBFS) without clear spoken lines')
-                : 'Crisp diaphragm attack & deliberate cadence pacing',
+                : (strongTheatricalProjection
+                    ? 'Strong theatrical projection (+${snrDb.toStringAsFixed(1)} dB SNR)'
+                    : 'Crisp diaphragm attack & deliberate cadence pacing (+${snrDb.toStringAsFixed(1)} dB SNR)'),
             decibelLevelDb: avgDecibels,
             impactOnScore: isLowEnergyOrSilence
-                ? (belowStudioDbFloor
-                    ? '-16.0 pts · Below -38.0 dBFS casting floor'
-                    : '-16.0 pts · Unrecognized spoken script lines')
-                : '+7.0 pts · Clean studio mic presence',
+                ? (belowAdaptiveVoiceFloor
+                    ? '-12.0 pts · Below +6.0 dB calibrated voice SNR'
+                    : '-12.0 pts · Unrecognized spoken script lines')
+                : (strongTheatricalProjection
+                    ? '+8.5 pts · Commanding calibrated SNR projection'
+                    : '+7.0 pts · Clean studio mic presence'),
           ),
           VocalProsodyShiftTelemetry(
             timestampMs: climaxTimestampMs,
@@ -2529,6 +2594,7 @@ Return strict JSON matching this exact schema (preserving required top-level cam
     final criticQuote = FeedbackEngine.getFeedbackForScore(
       compositeTriModalScore,
       seed: roundNumber,
+      suppressRobotRoast: _hasActiveSpokenDelivery,
     );
     final stamp = compositeTriModalScore >= 85.0
         ? 'STANDING OVATION · CERTIFIED FRESH'
@@ -2812,6 +2878,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   bool _directorMegaphoneReadingAloud = false;
   bool _hasAdvancedFromJudging = false;
   bool _showVerdictEnvelopeStinger = true;
+  bool _isFloatingAiTipBannerVisible = true;
   bool _onlineVerdictPublished = false;
   bool _judgingDoneAckEmitted = false;
   int _onlineWrapCountdownSec = 4;
@@ -2979,55 +3046,66 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
           profileIdOverride: widget.performerUserId,
         ),
       );
-      // Phase 2 Feature 4: If cloud judging hit offline Tier 4 fallback, safely
-      // enqueue the take into OfflineManager (`offline_gemini_ai_queue_v1`) and
-      // subscribe for automatic verdict refresh when connectivity returns.
+      // Phase 2 Feature 4 & Pass 2 Honest Online Error Diagnostic:
+      // - When genuinely OFFLINE, enqueue into OfflineManager and show
+      //   "Verdict queued — will auto-score when reconnected".
+      // - When ONLINE (active Wi-Fi/5G) and cloud judging returned an HTTP
+      //   error, show the exact HTTP status & concise reason instead of
+      //   falsely claiming the device is offline!
       if (_engine.usedOfflineFallbackPreview) {
-        final queued = await OfflineManager.instance.enqueueOfflineTakeForRecovery(
-          performerName: widget.performerDisplayName,
-          category: widget.lobbySession.selectedCategory,
-          scene: _scene,
-          localVideoPath: widget.localRecordedVideoPath ?? '',
-          previewAiScore: report.compositeAiScore,
-          facialTelemetrySummary: widget.facialTelemetrySummary,
-          audioProsodySummary: widget.audioProsodySummary,
-        );
-        if (mounted) {
-          setState(() {
-            _queuedOfflineTakeId = queued.id;
-            _showOfflineQueuedBanner = true;
-          });
-          _offlineRecoverySub?.cancel();
-          _offlineRecoverySub = OfflineManager.instance.onQueuedTakeFinalized
-              .listen((QueuedOfflinePerformance finalized) {
-            if (!mounted) return;
-            if (_queuedOfflineTakeId != null &&
-                finalized.id != _queuedOfflineTakeId) {
-              return;
-            }
-            if (finalized.finalizedReportJson != null) {
-              final cloudReport = AiTelemetricsReport.fromJson(
-                finalized.finalizedReportJson!,
-              );
-              _engine.applyReconnectedCloudReport(cloudReport);
-            }
+        if (!OfflineManager.instance.isOnline) {
+          final queued =
+              await OfflineManager.instance.enqueueOfflineTakeForRecovery(
+            performerName: widget.performerDisplayName,
+            category: widget.lobbySession.selectedCategory,
+            scene: _scene,
+            localVideoPath: widget.localRecordedVideoPath ?? '',
+            previewAiScore: report.compositeAiScore,
+            facialTelemetrySummary: widget.facialTelemetrySummary,
+            audioProsodySummary: widget.audioProsodySummary,
+          );
+          if (mounted) {
             setState(() {
-              _showOfflineQueuedBanner = false;
+              _queuedOfflineTakeId = queued.id;
+              _showOfflineQueuedBanner = true;
             });
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                backgroundColor: Color(0xFF065F46),
-                duration: Duration(seconds: 3),
-                content: Text(
-                  '✅ Reconnected — Official Cloud AI Verdict Updated!',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
+            _offlineRecoverySub?.cancel();
+            _offlineRecoverySub = OfflineManager.instance.onQueuedTakeFinalized
+                .listen((QueuedOfflinePerformance finalized) {
+              if (!mounted) return;
+              if (_queuedOfflineTakeId != null &&
+                  finalized.id != _queuedOfflineTakeId) {
+                return;
+              }
+              if (finalized.finalizedReportJson != null) {
+                final cloudReport = AiTelemetricsReport.fromJson(
+                  finalized.finalizedReportJson!,
+                );
+                _engine.applyReconnectedCloudReport(cloudReport);
+              }
+              setState(() {
+                _showOfflineQueuedBanner = false;
+              });
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  backgroundColor: Color(0xFF065F46),
+                  duration: Duration(seconds: 3),
+                  content: Text(
+                    '✅ Reconnected — Official Cloud AI Verdict Updated!',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-              ),
-            );
+              );
+            });
+          }
+        } else if (mounted) {
+          setState(() {
+            _queuedOfflineTakeId = null;
+            _showOfflineQueuedBanner = true;
           });
         }
       }
@@ -3574,9 +3652,30 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     );
   }
 
-  /// Phase 2 Feature 4: Clean, non-blocking Obsidian & Amber top banner when
-  /// cloud judging fell back offline and the take is queued for auto-scoring.
+  /// Phase 2 Feature 4 & Pass 2 Honest Cloud Diagnostic Banner:
+  /// - When genuinely offline (`!isOnline`), displays the amber reconnect queue notice.
+  /// - When online (`isOnline`) and cloud judging returned an API error, displays
+  ///   the exact HTTP status code and concise error reason instead of falsely
+  ///   claiming the device is offline.
   Widget _buildOfflineTakeRecoveryBanner() {
+    final bool isOnlineApiFailure =
+        OfflineManager.instance.isOnline && _queuedOfflineTakeId == null;
+    final int? httpCode =
+        _engine.lastCloudHttpStatus ?? AiFailoverRouter.instance.lastHttpStatusCode;
+    final String errDetail = _engine.lastCloudJudgingError ??
+        AiFailoverRouter.instance.lastCloudErrorSummary ??
+        'Cloud AI model unavailable — scored locally with calibrated biometrics.';
+    final Color accentColor =
+        isOnlineApiFailure ? const Color(0xFFE11342) : const Color(0xFFF59E0B);
+    final String headline = isOnlineApiFailure
+        ? (httpCode != null
+            ? 'Cloud AI Model Error (HTTP $httpCode) — Local Biometric Score'
+            : 'Cloud AI Model Error — Local Biometric Score')
+        : 'Verdict queued — will auto-score when reconnected';
+    final String subtitle = isOnlineApiFailure
+        ? errDetail
+        : 'Showing instant on-device biometric & acoustic preview score below.';
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -3584,7 +3683,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
         color: const Color(0xFF07090E),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: const Color(0xFFF59E0B),
+          color: accentColor,
           width: 1.8,
         ),
         boxShadow: const <BoxShadow>[
@@ -3602,34 +3701,38 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
             height: 30,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: const Color(0x26F59E0B),
-              border: Border.all(color: const Color(0xFFF59E0B), width: 1.4),
+              color: accentColor.withValues(alpha: 0.16),
+              border: Border.all(color: accentColor, width: 1.4),
             ),
-            child: const Icon(
-              Icons.cloud_sync_rounded,
+            child: Icon(
+              isOnlineApiFailure
+                  ? Icons.error_outline_rounded
+                  : Icons.cloud_sync_rounded,
               size: 16,
-              color: Color(0xFFF59E0B),
+              color: accentColor,
             ),
           ),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
-                  'Verdict queued — will auto-score when reconnected',
+                  headline,
                   style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 11.2,
                     fontWeight: FontWeight.w900,
-                    color: Color(0xFFF59E0B),
+                    color: accentColor,
                   ),
                 ),
-                SizedBox(height: 2),
+                const SizedBox(height: 2),
                 Text(
-                  'Showing instant on-device biometric & acoustic preview score below.',
-                  style: TextStyle(
+                  subtitle,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFFE2E8F0),
@@ -3950,21 +4053,15 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
           ),
         ],
       ),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0.0, -0.55),
-            radius: 1.35,
-            colors: [
-              Color(0xFF520002),
-              Color(0xFF1A050A),
-              Color(0xFF07090E),
-            ],
-            stops: [0.0, 0.48, 1.0],
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const CrispCinemaBackdrop(
+            palette: CrispCinemaPalette.crimsonVelvet,
+            intensity: 0.85,
           ),
-        ),
-        child: SafeArea(
-          child: ListView(
+          SafeArea(
+            child: ListView(
             controller: _verdictScrollController,
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 100),
             children: [
@@ -4118,13 +4215,16 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
               const SizedBox(height: 14),
               _buildStaggeredThreePillarCounters(),
               if (_engine.hasFinalizedVerdict) ...[
-                _buildApplyAiTipsRetakeCard(),
+                if (!_isFloatingAiTipBannerVisible ||
+                    _showVerdictEnvelopeStinger)
+                  _buildApplyAiTipsRetakeCard(),
                 const SizedBox(height: 14),
                 _buildShowstopperArchetypeBadgeCard(),
                 const SizedBox(height: 12),
                 DynamicFeedbackBanner(
                   compositeScore: _engine.compositeTriModalScore,
                   seed: widget.lobbySession.roundNumber,
+                  suppressRobotRoast: _engine.hasActiveSpokenDelivery,
                 ),
               ],
               const SizedBox(height: 16),
@@ -5300,7 +5400,10 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                     _engine.hasSavedMatchHistory
                         ? (_engine.lastMatchHistorySyncError == null
                             ? 'Auto-saved to match_history & Cutting Room Floor (Final: ${_engine.compositeTriModalScore.toStringAsFixed(1)}/100 · Academy Win: ${_engine.compositeTriModalScore >= 85.0 ? "YES" : "NO"}).'
-                            : 'Saved locally (${_engine.compositeTriModalScore.toStringAsFixed(1)}/100). Cloud sync diagnostic: ${_engine.lastMatchHistorySyncError}')
+                            : (_engine.lastMatchHistorySyncError ==
+                                    'Sign in to Cloud Account to Sync'
+                                ? 'Saved locally (${_engine.compositeTriModalScore.toStringAsFixed(1)}/100) · Sign in to Cloud Account to Sync.'
+                                : 'Saved locally (${_engine.compositeTriModalScore.toStringAsFixed(1)}/100). Cloud sync diagnostic: ${_engine.lastMatchHistorySyncError}'))
                         : 'Saving final Tri-Modal result to match_history...',
                     style: const TextStyle(
                       fontSize: 12,
@@ -5823,7 +5926,8 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
             const SizedBox(height: 20),
           ],
         ),
-        ),
+          ),
+        ],
       ),
       ),
           if (_engine.hasFinalizedVerdict &&
@@ -5837,6 +5941,14 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
               displayDuration: const Duration(seconds: 6),
               initiallyVisible: true,
               padding: const EdgeInsets.fromLTRB(14, 58, 14, 0),
+              onDismissed: () {
+                if (!mounted) return;
+                setState(() => _isFloatingAiTipBannerVisible = false);
+              },
+              onShown: () {
+                if (!mounted) return;
+                setState(() => _isFloatingAiTipBannerVisible = true);
+              },
               actionLabel: 'RE-TAKE FOR HIGHER SCORE',
               onActionTap: _launchOneTapRetakeWithAiTips,
             ),
@@ -6483,6 +6595,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
     final criticQuote = FeedbackEngine.getFeedbackForScore(
       composite,
       seed: widget.lobbySession.roundNumber,
+      suppressRobotRoast: _engine.hasActiveSpokenDelivery,
     );
     final hasWatermarkPro = AuthService.instance.hasWatermarkFreePro;
 

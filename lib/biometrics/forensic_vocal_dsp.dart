@@ -94,7 +94,7 @@ class ForensicVocalSummary {
     required this.audioSnrDb,
     required this.pitchAgilitySemitonesPerSec,
     required this.hasRealPcmTelemetry,
-    this.activeAudioSourceLabel = 'voiceRecognition',
+    this.activeAudioSourceLabel = 'camcorder',
   });
 
   factory ForensicVocalSummary.empty() {
@@ -424,7 +424,7 @@ class ForensicVocalDsp {
   static ForensicVocalSummary summarizeFrames(
     List<ForensicAudioFrameMetrics> frames, {
     double? knownNoiseFloorDbfs,
-    String activeAudioSourceLabel = 'voiceRecognition',
+    String activeAudioSourceLabel = 'camcorder',
   }) {
     if (frames.isEmpty) return ForensicVocalSummary.empty();
 
@@ -701,7 +701,7 @@ Map<String, dynamic> _analyzePcmBufferInIsolate(Map<String, dynamic> input) {
   final Uint8List pcmBytes = input['pcmBytes'] as Uint8List;
   final double? noiseFloor = (input['noiseFloorDbfs'] as num?)?.toDouble();
   final String sourceLabel =
-      (input['audioSource'] ?? 'voiceRecognition').toString();
+      (input['audioSource'] ?? 'camcorder').toString();
   final Int16List samples = ForensicVocalDsp.bytesToInt16(pcmBytes);
   final frames = <ForensicAudioFrameMetrics>[];
   for (int offset = 0;
@@ -738,8 +738,8 @@ Uint8List _encodePcm16ToWavInIsolate(Map<String, dynamic> payload) {
 /// 1. Explicitly pauses all background music & releases audio focus before capture.
 /// 2. Enforces a 250ms hardware settle delay so previous camera/audio streams release cleanly.
 /// 3. Streams raw 16kHz Mono 16-bit PCM with automatic 1,200ms Android AudioSource
-///    failover (`voiceRecognition` -> `mic` -> `unprocessed`), permanently fixing
-///    the `-60.0 dB / MICROPHONE CALIBRATION PAUSED` bug!
+///    failover (`camcorder` -> `mic` -> `unprocessed`) to bypass aggressive AGC
+///    voice-call suppression on Samsung Galaxy devices.
 /// 4. Maintains an in-memory PCM16 ring/take buffer (capped <= 1.45 MB WAV) so
 ///    live takes simultaneously power real-time DSP, Voice-Activity Teleprompter
 ///    pacing, AND clean audio upload to Gemini.
@@ -777,12 +777,12 @@ class ForensicVocalEngine extends ChangeNotifier {
   bool _preferMicSource = false;
   bool _manageBluetooth = false;
   bool _isRebindingRoute = false;
-  String _activeSourceLabel = 'voiceRecognition';
+  String _activeSourceLabel = 'camcorder';
   String? _lastError;
 
   static const List<({AndroidAudioSource source, String label})>
       _kAndroidFailoverChain = <({AndroidAudioSource source, String label})>[
-    (source: AndroidAudioSource.voiceRecognition, label: 'voiceRecognition'),
+    (source: AndroidAudioSource.camcorder, label: 'camcorder'),
     (source: AndroidAudioSource.mic, label: 'mic'),
     (source: AndroidAudioSource.unprocessed, label: 'unprocessed'),
   ];
@@ -790,8 +790,8 @@ class ForensicVocalEngine extends ChangeNotifier {
   static const List<({AndroidAudioSource source, String label})>
       _kSoundstageMicFirstFailoverChain =
       <({AndroidAudioSource source, String label})>[
+    (source: AndroidAudioSource.camcorder, label: 'camcorder'),
     (source: AndroidAudioSource.mic, label: 'mic'),
-    (source: AndroidAudioSource.voiceRecognition, label: 'voiceRecognition'),
     (source: AndroidAudioSource.unprocessed, label: 'unprocessed'),
   ];
 
@@ -959,7 +959,7 @@ class ForensicVocalEngine extends ChangeNotifier {
     final chain = _activeFailoverChain;
     if (attemptIdx >= chain.length) {
       _lastError =
-          'No live microphone PCM16 frames arrived across mic, voiceRecognition, or unprocessed sources. Check Android mic permission or close apps holding the microphone.';
+          'No live microphone PCM16 frames arrived across camcorder, mic, or unprocessed sources. Check Android mic permission or close apps holding the microphone.';
       _isStreaming = false;
       notifyListeners();
       return false;

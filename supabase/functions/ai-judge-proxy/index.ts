@@ -3,8 +3,8 @@
 // Required Supabase Edge Function Secrets (100% server-side):
 //   GEMINI_API_KEY, GEMINI_API_KEY_BACKUP, GROQ_API_KEY, OPENROUTER_API_KEY
 //
-// Mirrors the live-verified Nov/Dec 2026 4-Tier Cascade locked to minimum MEDIUM thinking:
-//   Tier 1: Gemini Developer API (gemini-3.8-flash -> 3.6-flash -> 3.5-flash-lite -> 3.1-flash-lite)
+// Mirrors the live-verified Dec 2026 4-Tier Cascade locked to minimum MEDIUM thinking:
+//   Tier 1: Gemini Developer API (gemini-3.5-flash-lite -> gemini-3.6-flash)
 //   Tier 2: Groq Cloud (whisper-large-v3-turbo/v3 + qwen/qwen3.8-27b -> openai/gpt-oss-120b -> openai/gpt-oss-20b)
 //   Tier 3: OpenRouter :free (google/gemma-4-26b-a4b-it:free -> google/gemma-4-31b-it:free -> openrouter/free)
 
@@ -36,10 +36,8 @@ const AI_JUDGE_RATE_LIMIT = {
 } as const;
 
 const GEMINI_MODELS = [
-  'gemini-3.8-flash',
-  'gemini-3.6-flash',
   'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
+  'gemini-3.6-flash',
 ] as const;
 
 const GROQ_WHISPER_MODELS = [

@@ -19,6 +19,7 @@ import '../services/system_health_service.dart';
 import '../story/living_media_card.dart';
 import '../story/story_asset_registry.dart';
 import 'brand_logo.dart';
+import 'crisp_cinema_backdrop.dart';
 import 'founder_command_dashboard.dart';
 import 'lobby_models_and_realtime.dart';
 import 'soundstage_audio_controller.dart';
@@ -745,6 +746,12 @@ class _EscaladeVipDashboardScreenState extends State<EscaladeVipDashboardScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
+          const Positioned.fill(
+            child: CrispCinemaBackdrop(
+              palette: CrispCinemaPalette.premiereGold,
+              intensity: 0.9,
+            ),
+          ),
           // Full-bleed 2027 Escalade VIP Arrival ambient loop (top 60%+ unobstructed)
           const IgnorePointer(
             ignoring: true,

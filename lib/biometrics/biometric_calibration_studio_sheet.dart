@@ -8,8 +8,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../audio/voice_baseline.dart';
 import '../camera/facial_telemetry.dart';
 import '../qa/qa_overlay.dart';
+import '../ui/crisp_cinema_backdrop.dart';
 import '../ui/soundstage_audio_controller.dart';
 import 'biometric_calibration_models.dart';
 import 'calibration_persistence_service.dart';
@@ -142,6 +144,35 @@ class _BiometricCalibrationStudioSheetState
   final List<FacialCueSample> _stage4UpperFaceSamples = <FacialCueSample>[];
   final List<FacialCueSample> _stage5OcularJawSamples = <FacialCueSample>[];
 
+  // Guided Sequential Checklist State (Stages 2–5)
+  static const int _kGuidedPoseHoldTargetMs = 900;
+  Timer? _guidedAutoAdvanceTimer;
+
+  int _stage2StepIndex = 0; // 0: LEFT, 1: RIGHT, 2: UP, 3: DOWN
+  int _stage2HoldMs = 0;
+  bool _stage2IsHittingPose = false;
+  bool _stage2AllLockedFlash = false;
+  final List<bool> _stage2StepsCompleted = <bool>[false, false, false, false];
+
+  int _stage3StepIndex = 0; // 0: BIG LAUGHING SMILE, 1: COOL POKER SMIRK
+  int _stage3HoldMs = 0;
+  bool _stage3IsHittingPose = false;
+  bool _stage3AllLockedFlash = false;
+  final List<bool> _stage3StepsCompleted = <bool>[false, false];
+
+  int _stage4StepIndex = 0; // 0: INTENSE MENACE, 1: WIDE-EYED SHOCK, 2: SOFT GRIEF
+  int _stage4HoldMs = 0;
+  int _stage4CueElapsedMs = 0;
+  bool _stage4IsHittingPose = false;
+  bool _stage4AllLockedFlash = false;
+  final List<bool> _stage4StepsCompleted = <bool>[false, false, false];
+
+  bool _stage5BlinksCompleted = false;
+  int _stage5JawHoldMs = 0;
+  bool _stage5IsJawArticulating = false;
+  bool _stage5JawCompleted = false;
+  bool _stage5AllLockedFlash = false;
+
   // Vocal Studio State
   _VocalStage _vocalStage = _VocalStage.idle;
   int? _targetVocalSlotIndex;
@@ -242,6 +273,8 @@ class _BiometricCalibrationStudioSheetState
     _facialTickTimer = null;
     _vocalTickTimer?.cancel();
     _vocalTickTimer = null;
+    _guidedAutoAdvanceTimer?.cancel();
+    _guidedAutoAdvanceTimer = null;
     _facialEngine.stopCalibration();
     await _vocalEngine.stopStreaming();
     await _teardownCamera();
@@ -317,6 +350,7 @@ class _BiometricCalibrationStudioSheetState
     _facialBlinkCount = 0;
     _wasEyesOpenInStage5 = true;
     _targetFacialSlotIndex = replaceSlotPosition;
+    _resetGuidedStageTrackers();
 
     if (!mounted) return;
     setState(() {
@@ -427,9 +461,88 @@ class _BiometricCalibrationStudioSheetState
     }
   }
 
+  void _resetGuidedStageTrackers() {
+    _guidedAutoAdvanceTimer?.cancel();
+    _guidedAutoAdvanceTimer = null;
+
+    _stage2StepIndex = 0;
+    _stage2HoldMs = 0;
+    _stage2IsHittingPose = false;
+    _stage2AllLockedFlash = false;
+    for (int i = 0; i < _stage2StepsCompleted.length; i++) {
+      _stage2StepsCompleted[i] = false;
+    }
+
+    _stage3StepIndex = 0;
+    _stage3HoldMs = 0;
+    _stage3IsHittingPose = false;
+    _stage3AllLockedFlash = false;
+    for (int i = 0; i < _stage3StepsCompleted.length; i++) {
+      _stage3StepsCompleted[i] = false;
+    }
+
+    _stage4StepIndex = 0;
+    _stage4HoldMs = 0;
+    _stage4CueElapsedMs = 0;
+    _stage4IsHittingPose = false;
+    _stage4AllLockedFlash = false;
+    for (int i = 0; i < _stage4StepsCompleted.length; i++) {
+      _stage4StepsCompleted[i] = false;
+    }
+
+    _stage5BlinksCompleted = false;
+    _stage5JawHoldMs = 0;
+    _stage5IsJawArticulating = false;
+    _stage5JawCompleted = false;
+    _stage5AllLockedFlash = false;
+  }
+
+  Future<void> _playGuidedStepConfirmChime() async {
+    HapticFeedback.mediumImpact();
+    try {
+      final audio = SoundstageAudioController.instance;
+      if (audio.masterEnabled && audio.sfxEnabled) {
+        await audio.playClickSfx();
+      }
+    } catch (_) {}
+  }
+
+  void _scheduleGuidedAutoAdvance(Duration delay) {
+    _guidedAutoAdvanceTimer?.cancel();
+    _guidedAutoAdvanceTimer = Timer(delay, () {
+      if (!mounted) return;
+      _advanceFacialStage();
+    });
+  }
+
+  double _neutralBrowBaselineMean() {
+    if (_stage1FrontalSamples.isEmpty) return 0.32;
+    return _stage1FrontalSamples.fold<double>(
+          0.0,
+          (sum, s) => sum + s.browGapRatio,
+        ) /
+        _stage1FrontalSamples.length;
+  }
+
+  double _perceivedFrontCameraYaw(double rawHeadEulerAngleY) {
+    final bool isAndroidFront =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        _frontCamera?.lensDirection == hw_cam.CameraLensDirection.front;
+    // Account for mirrored front-camera preview yaw on Android ML Kit so
+    // perceived LEFT maps to negative yaw (<= -20°) and RIGHT to positive (>= +20°).
+    return isAndroidFront ? -rawHeadEulerAngleY : rawHeadEulerAngleY;
+  }
+
   void _onLiveFacialFrame() {
     final sample = _facialEngine.latestFrameSampleNotifier.value;
-    if (sample == null || !sample.faceDetected) return;
+    if (sample == null || !sample.faceDetected) {
+      _stage2IsHittingPose = false;
+      _stage3IsHittingPose = false;
+      _stage4IsHittingPose = false;
+      _stage5IsJawArticulating = false;
+      return;
+    }
     if (_facialStage == _FacialStage.idle ||
         _facialStage == _FacialStage.locking ||
         _facialStage == _FacialStage.complete) {
@@ -454,36 +567,71 @@ class _BiometricCalibrationStudioSheetState
         }
         break;
       case _FacialStage.multiAngle3dSweep:
-        if (sample.headYaw <= -18.0) {
-          _stage2LeftSamples.add(sample);
-        } else if (sample.headYaw >= 18.0) {
-          _stage2RightSamples.add(sample);
-        }
-        if (sample.headPitch >= 10.0) {
-          _stage2UpSamples.add(sample);
-        } else if (sample.headPitch <= -10.0) {
-          _stage2DownSamples.add(sample);
+        final double perceivedYaw = _perceivedFrontCameraYaw(sample.headYaw);
+        final bool hitLeft = perceivedYaw <= -20.0;
+        final bool hitRight = perceivedYaw >= 20.0;
+        final bool hitUp = sample.headPitch >= 12.0;
+        final bool hitDown = sample.headPitch <= -10.0;
+
+        if (hitLeft) _stage2LeftSamples.add(sample);
+        if (hitRight) _stage2RightSamples.add(sample);
+        if (hitUp) _stage2UpSamples.add(sample);
+        if (hitDown) _stage2DownSamples.add(sample);
+
+        if (!_stage2AllLockedFlash) {
+          _stage2IsHittingPose = switch (_stage2StepIndex) {
+            0 => hitLeft,
+            1 => hitRight,
+            2 => hitUp,
+            3 => hitDown,
+            _ => false,
+          };
         }
         break;
       case _FacialStage.duchenneVsSmirk:
-        if (_facialStageElapsedMs < 8000) {
-          _stage3DuchenneSamples.add(sample);
+        if (_stage3StepIndex == 0) {
+          if (sample.smileProb >= 0.58) {
+            _stage3DuchenneSamples.add(sample);
+            _stage3IsHittingPose = true;
+          } else {
+            _stage3IsHittingPose = false;
+          }
         } else {
-          _stage3SmirkSamples.add(sample);
+          if (sample.smileProb >= 0.14 && sample.smileProb <= 0.72) {
+            _stage3SmirkSamples.add(sample);
+            _stage3IsHittingPose = true;
+          } else {
+            _stage3IsHittingPose = false;
+          }
         }
         break;
       case _FacialStage.upperFaceDynamics:
         _stage4UpperFaceSamples.add(sample);
+        final double baseBrow = _neutralBrowBaselineMean();
+        final double browDelta = sample.browGapRatio - baseBrow;
+        _stage4IsHittingPose = switch (_stage4StepIndex) {
+          0 => browDelta <= -0.025 || sample.browTensionIndex >= 0.45,
+          1 => browDelta >= 0.025 ||
+              ((sample.leftEyeOpen + sample.rightEyeOpen) * 0.5) >= 0.90,
+          2 => sample.smileProb <= 0.18 && sample.headPitch <= 8.0,
+          _ => false,
+        };
         break;
       case _FacialStage.ocularAndJaw:
         _stage5OcularJawSamples.add(sample);
         final avgEye = (sample.leftEyeOpen + sample.rightEyeOpen) * 0.5;
-        if (_wasEyesOpenInStage5 && avgEye < 0.35) {
+        if (_wasEyesOpenInStage5 && avgEye < 0.38) {
           _facialBlinkCount += 1;
           _wasEyesOpenInStage5 = false;
-        } else if (!_wasEyesOpenInStage5 && avgEye > 0.65) {
+          if (!_stage5BlinksCompleted && _facialBlinkCount >= 3) {
+            _stage5BlinksCompleted = true;
+            unawaited(_playGuidedStepConfirmChime());
+          }
+        } else if (!_wasEyesOpenInStage5 && avgEye > 0.62) {
           _wasEyesOpenInStage5 = true;
         }
+        _stage5IsJawArticulating =
+            _stage5BlinksCompleted && sample.mouthAperture >= 0.14;
         break;
       default:
         break;
@@ -492,10 +640,104 @@ class _BiometricCalibrationStudioSheetState
 
   void _tickFacialStage() {
     if (!mounted) return;
-    _facialStageElapsedMs += 120;
+
+    // Guided sequential state-machine ticks for Stages 2–5
+    if (_facialStage == _FacialStage.multiAngle3dSweep) {
+      if (!_stage2AllLockedFlash) {
+        if (_stage2IsHittingPose) {
+          _stage2HoldMs += 120;
+          if (_stage2HoldMs >= _kGuidedPoseHoldTargetMs) {
+            _stage2StepsCompleted[_stage2StepIndex] = true;
+            _stage2HoldMs = 0;
+            _stage2IsHittingPose = false;
+            unawaited(_playGuidedStepConfirmChime());
+            if (_stage2StepIndex < 3) {
+              _stage2StepIndex += 1;
+            } else {
+              _stage2AllLockedFlash = true;
+              _scheduleGuidedAutoAdvance(const Duration(milliseconds: 600));
+            }
+          }
+        } else {
+          _stage2HoldMs = math.max(0, _stage2HoldMs - 60);
+          _facialStageElapsedMs += 120;
+        }
+      }
+    } else if (_facialStage == _FacialStage.duchenneVsSmirk) {
+      if (!_stage3AllLockedFlash) {
+        if (_stage3IsHittingPose) {
+          _stage3HoldMs += 120;
+          if (_stage3HoldMs >= _kGuidedPoseHoldTargetMs) {
+            _stage3StepsCompleted[_stage3StepIndex] = true;
+            _stage3HoldMs = 0;
+            _stage3IsHittingPose = false;
+            unawaited(_playGuidedStepConfirmChime());
+            if (_stage3StepIndex == 0) {
+              _stage3StepIndex = 1;
+            } else {
+              _stage3AllLockedFlash = true;
+              _scheduleGuidedAutoAdvance(const Duration(milliseconds: 550));
+            }
+          }
+        } else {
+          _stage3HoldMs = math.max(0, _stage3HoldMs - 50);
+          _facialStageElapsedMs += 120;
+        }
+      }
+    } else if (_facialStage == _FacialStage.upperFaceDynamics) {
+      if (!_stage4AllLockedFlash) {
+        _stage4CueElapsedMs += 120;
+        if (_stage4IsHittingPose) {
+          _stage4HoldMs += 120;
+        } else {
+          _stage4HoldMs = math.max(0, _stage4HoldMs - 40);
+        }
+        final bool cueDone = _stage4HoldMs >= _kGuidedPoseHoldTargetMs ||
+            _stage4CueElapsedMs >= 4600;
+        if (cueDone) {
+          _stage4StepsCompleted[_stage4StepIndex] = true;
+          _stage4HoldMs = 0;
+          _stage4CueElapsedMs = 0;
+          _stage4IsHittingPose = false;
+          unawaited(_playGuidedStepConfirmChime());
+          if (_stage4StepIndex < 2) {
+            _stage4StepIndex += 1;
+          } else {
+            _stage4AllLockedFlash = true;
+            _scheduleGuidedAutoAdvance(const Duration(milliseconds: 550));
+          }
+        }
+        _facialStageElapsedMs += 120;
+      }
+    } else if (_facialStage == _FacialStage.ocularAndJaw) {
+      if (!_stage5AllLockedFlash) {
+        if (_stage5BlinksCompleted && !_stage5JawCompleted) {
+          if (_stage5IsJawArticulating) {
+            _stage5JawHoldMs += 120;
+          } else {
+            _stage5JawHoldMs = math.max(0, _stage5JawHoldMs - 30);
+          }
+          if (_stage5JawHoldMs >= _kGuidedPoseHoldTargetMs) {
+            _stage5JawCompleted = true;
+            _stage5AllLockedFlash = true;
+            unawaited(_playGuidedStepConfirmChime());
+            _scheduleGuidedAutoAdvance(const Duration(milliseconds: 550));
+          }
+        }
+        if (!_stage5IsJawArticulating) {
+          _facialStageElapsedMs += 120;
+        }
+      }
+    } else {
+      _facialStageElapsedMs += 120;
+    }
 
     final int targetMs = _targetMsForFacialStage(_facialStage);
-    if (_facialStageElapsedMs >= targetMs) {
+    final bool waitingOnAutoFlash = _stage2AllLockedFlash ||
+        _stage3AllLockedFlash ||
+        _stage4AllLockedFlash ||
+        _stage5AllLockedFlash;
+    if (!waitingOnAutoFlash && _facialStageElapsedMs >= targetMs) {
       HapticFeedback.selectionClick();
       _advanceFacialStage();
       return;
@@ -521,21 +763,29 @@ class _BiometricCalibrationStudioSheetState
   }
 
   void _advanceFacialStage() {
+    _guidedAutoAdvanceTimer?.cancel();
+    _guidedAutoAdvanceTimer = null;
     _facialStageElapsedMs = 0;
+    if (!mounted) return;
     switch (_facialStage) {
       case _FacialStage.frontalNeutral:
+        _resetGuidedStageTrackers();
         setState(() => _facialStage = _FacialStage.multiAngle3dSweep);
         break;
       case _FacialStage.multiAngle3dSweep:
+        _stage2AllLockedFlash = false;
         setState(() => _facialStage = _FacialStage.duchenneVsSmirk);
         break;
       case _FacialStage.duchenneVsSmirk:
+        _stage3AllLockedFlash = false;
         setState(() => _facialStage = _FacialStage.upperFaceDynamics);
         break;
       case _FacialStage.upperFaceDynamics:
+        _stage4AllLockedFlash = false;
         setState(() => _facialStage = _FacialStage.ocularAndJaw);
         break;
       case _FacialStage.ocularAndJaw:
+        _stage5AllLockedFlash = false;
         unawaited(_finalizeFacialSession());
         break;
       default:
@@ -1098,23 +1348,37 @@ class _BiometricCalibrationStudioSheetState
             _facialStage != _FacialStage.complete ||
         _vocalStage != _VocalStage.idle && _vocalStage != _VocalStage.complete;
 
+    final double hairline = crispPhysicalHairlineWidth(context);
     return SafeArea(
       child: Container(
-        margin: const EdgeInsets.only(top: 12),
+        margin: const EdgeInsets.only(top: 10),
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.94,
         ),
-        decoration: const BoxDecoration(
-          color: Color(0xFF07090E),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: const Color(0xFF07090E),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
           border: Border(
-            top: BorderSide(color: Color(0xFFFFD700), width: 2.0),
+            top: BorderSide(
+              color: const Color(0xFFFFD700),
+              width: math.max(1.4, hairline * 2.0),
+            ),
           ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
+            const Positioned.fill(
+              child: CrispCinemaBackdrop(
+                palette: CrispCinemaPalette.soundstageCyan,
+                intensity: 0.65,
+              ),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
             const SizedBox(height: 10),
             Center(
               child: Container(
@@ -1207,12 +1471,13 @@ class _BiometricCalibrationStudioSheetState
                 ),
               ),
             ),
-            // Modular Tab Bar
+            // Modular Tab Bar — FittedBox prevents right-edge clipping on 390–412px phones
             TabBar(
               controller: _tabController,
               indicatorColor: const Color(0xFFFFD700),
               labelColor: const Color(0xFFFFD700),
               unselectedLabelColor: const Color(0xFF94A3B8),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 8),
               labelStyle: const TextStyle(
                 fontFamily: 'monospace',
                 fontSize: 11,
@@ -1220,12 +1485,22 @@ class _BiometricCalibrationStudioSheetState
               ),
               tabs: [
                 Tab(
-                  text:
-                      '3D FACIAL (${_facialProfile?.slotCount ?? 0}/3 SLOTS)',
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '3D FACE (${_facialProfile?.slotCount ?? 0}/3)',
+                      maxLines: 1,
+                    ),
+                  ),
                 ),
                 Tab(
-                  text:
-                      'FORENSIC VOICE (${_vocalProfile?.slotCount ?? 0}/3 SLOTS)',
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'FORENSIC VOICE (${_vocalProfile?.slotCount ?? 0}/3)',
+                      maxLines: 1,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1245,6 +1520,8 @@ class _BiometricCalibrationStudioSheetState
                       ],
                     ),
             ),
+              ],
+            ),
           ],
         ),
       ),
@@ -1258,32 +1535,34 @@ class _BiometricCalibrationStudioSheetState
         _facialStage != _FacialStage.complete;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildSlotManagerCard(
-            title: '3D FACIAL BIOMETRIC REEL SLOTS',
-            slotCount: profile?.slotCount ?? 0,
-            confidencePct: fused?.confidenceScorePct,
-            dates: profile?.sessions.map((s) => s.formattedDate).toList() ??
-                const <String>[],
-            accentColor: const Color(0xFFFFD700),
-            isBusy: isActive,
-            onRecordSlot: (int? replaceIdx) =>
-                _startFacialRecording(replaceSlotPosition: replaceIdx),
-            onDeleteSlot: (int idx) async {
-              final next = await CalibrationPersistenceService.instance
-                  .deleteFacialCalibrationSlot(
-                slotPosition: idx,
-                profileId: widget.resolvedOwnerKey,
-                ownerKey: widget.resolvedOwnerKey,
-                isGuest: widget.resolvedIsGuest,
-              );
-              if (mounted) setState(() => _facialProfile = next);
-            },
-          ),
-          const SizedBox(height: 14),
+          if (!isActive) ...[
+            _buildSlotManagerCard(
+              title: '3D FACIAL BIOMETRIC REEL SLOTS',
+              slotCount: profile?.slotCount ?? 0,
+              confidencePct: fused?.confidenceScorePct,
+              dates: profile?.sessions.map((s) => s.formattedDate).toList() ??
+                  const <String>[],
+              accentColor: const Color(0xFFFFD700),
+              isBusy: isActive,
+              onRecordSlot: (int? replaceIdx) =>
+                  _startFacialRecording(replaceSlotPosition: replaceIdx),
+              onDeleteSlot: (int idx) async {
+                final next = await CalibrationPersistenceService.instance
+                    .deleteFacialCalibrationSlot(
+                  slotPosition: idx,
+                  profileId: widget.resolvedOwnerKey,
+                  ownerKey: widget.resolvedOwnerKey,
+                  isGuest: widget.resolvedIsGuest,
+                );
+                if (mounted) setState(() => _facialProfile = next);
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
           if (_facialError != null) _buildErrorBanner(_facialError!),
           if (isActive)
             _buildActiveFacialStageCard()
@@ -1292,6 +1571,176 @@ class _BiometricCalibrationStudioSheetState
           else
             _buildFacialIdleOverviewCard(fused),
         ],
+      ),
+    );
+  }
+
+  ({String banner, Color accent, bool locked}) _activeGuidedBannerForStage() {
+    switch (_facialStage) {
+      case _FacialStage.multiAngle3dSweep:
+        if (_stage2AllLockedFlash) {
+          return (
+            banner: '✓ 3D ANGLES LOCKED!',
+            accent: const Color(0xFF10B981),
+            locked: true,
+          );
+        }
+        return switch (_stage2StepIndex) {
+          0 => (
+              banner: '⬅️ LOOK LEFT & HOLD',
+              accent: const Color(0xFFFFD700),
+              locked: false,
+            ),
+          1 => (
+              banner: '➡️ LOOK RIGHT & HOLD',
+              accent: const Color(0xFFFFD700),
+              locked: false,
+            ),
+          2 => (
+              banner: '⬆️ TILT UP & HOLD',
+              accent: const Color(0xFF0CB6D4),
+              locked: false,
+            ),
+          _ => (
+              banner: '⬇️ TILT DOWN & HOLD',
+              accent: const Color(0xFF0CB6D4),
+              locked: false,
+            ),
+        };
+      case _FacialStage.duchenneVsSmirk:
+        if (_stage3AllLockedFlash) {
+          return (
+            banner: '✓ SMILE & SMIRK LOCKED!',
+            accent: const Color(0xFF10B981),
+            locked: true,
+          );
+        }
+        return _stage3StepIndex == 0
+            ? (
+                banner: '😄 BIG LAUGHING SMILE & HOLD',
+                accent: const Color(0xFFFFD700),
+                locked: false,
+              )
+            : (
+                banner: '😏 COOL POKER SMIRK & HOLD',
+                accent: const Color(0xFF0CB6D4),
+                locked: false,
+              );
+      case _FacialStage.upperFaceDynamics:
+        if (_stage4AllLockedFlash) {
+          return (
+            banner: '✓ UPPER-FACE RANGE LOCKED!',
+            accent: const Color(0xFF10B981),
+            locked: true,
+          );
+        }
+        return switch (_stage4StepIndex) {
+          0 => (
+              banner: '😠 FURROW BROWS · INTENSE MENACE',
+              accent: const Color(0xFFE11342),
+              locked: false,
+            ),
+          1 => (
+              banner: '😲 LIFT BROWS · WIDE-EYED SHOCK',
+              accent: const Color(0xFFFFD700),
+              locked: false,
+            ),
+          _ => (
+              banner: '🥺 SOFTEN GAZE · SOFT GRIEF',
+              accent: const Color(0xFF0CB6D4),
+              locked: false,
+            ),
+        };
+      case _FacialStage.ocularAndJaw:
+        if (_stage5AllLockedFlash) {
+          return (
+            banner: '✓ BLINK & JAW KINETICS LOCKED!',
+            accent: const Color(0xFF10B981),
+            locked: true,
+          );
+        }
+        return !_stage5BlinksCompleted
+            ? (
+                banner:
+                    '👁️ BLINK NATURALLY (${_facialBlinkCount.clamp(0, 3).toInt()}/3)',
+                accent: const Color(0xFFFFD700),
+                locked: false,
+              )
+            : (
+                banner: '🗣️ MOUTH WIDE: "AH · OH · EE"',
+                accent: const Color(0xFF0CB6D4),
+                locked: false,
+              );
+      default:
+        return (
+          banner: 'LOOK NATURALLY INTO THE LENS',
+          accent: const Color(0xFFFFD700),
+          locked: false,
+        );
+    }
+  }
+
+  Widget _buildGuidedStepPill({
+    required String label,
+    required bool completed,
+    required bool isActive,
+    double holdProgress = 0.0,
+  }) {
+    final double clampedProgress = holdProgress.clamp(0.0, 1.0).toDouble();
+    final Color borderColor = completed
+        ? const Color(0xFF10B981)
+        : (isActive ? const Color(0xFFFFD700) : const Color(0xFF334155));
+    final Color textColor = completed
+        ? const Color(0xFF34D399)
+        : (isActive ? const Color(0xFFFFD700) : const Color(0xFF94A3B8));
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(9),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 30),
+        decoration: BoxDecoration(
+          color: completed
+              ? const Color(0x2B10B981)
+              : (isActive ? const Color(0x22FFD700) : const Color(0xFF07090E)),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: borderColor,
+            width: isActive || completed ? 1.4 : 1.0,
+          ),
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (isActive && !completed && clampedProgress > 0.01)
+              Positioned.fill(
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: clampedProgress,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.34),
+                    ),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  completed ? '$label ✓' : label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w900,
+                    color: textColor,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1305,216 +1754,413 @@ class _BiometricCalibrationStudioSheetState
         (_facialStageElapsedMs / math.max(1, targetMs)).clamp(0.0, 1.0).toDouble();
     final double remSec =
         ((targetMs - _facialStageElapsedMs) / 1000.0).clamp(0.0, 60.0).toDouble();
+    final double hairline = crispPhysicalHairlineWidth(context);
 
     final ({String title, String script, String badge}) stageCopy =
         _copyForFacialStage(_facialStage);
+    final guidedBanner = _activeGuidedBannerForStage();
+    final double stage2HoldPct =
+        (_stage2HoldMs / _kGuidedPoseHoldTargetMs).clamp(0.0, 1.0).toDouble();
+    final double stage3HoldPct =
+        (_stage3HoldMs / _kGuidedPoseHoldTargetMs).clamp(0.0, 1.0).toDouble();
+    final double stage4HoldPct = math
+        .max(
+          _stage4HoldMs / _kGuidedPoseHoldTargetMs,
+          _stage4CueElapsedMs / 4600.0,
+        )
+        .clamp(0.0, 1.0)
+        .toDouble();
+    final double stage5JawPct =
+        (_stage5JawHoldMs / _kGuidedPoseHoldTargetMs).clamp(0.0, 1.0).toDouble();
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0E1320),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFFFD700), width: 1.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    stageCopy.title,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFFFFD700),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '${remSec.toStringAsFixed(1)}s',
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  fontWeight: FontWeight.w900,
-                  color: Color(0xFF0CB6D4),
-                ),
-              ),
-            ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double ringSize =
+            (constraints.maxWidth * 0.50).clamp(162.0, 206.0).toDouble();
+        final double previewSize = (ringSize - 24.0).clamp(138.0, 182.0).toDouble();
+
+        return Container(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          decoration: BoxDecoration(
+            color: kCrispObsidianSurface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: const Color(0xCCFFD700),
+              width: math.max(1.2, hairline * 1.8),
+            ),
           ),
-          const SizedBox(height: 12),
-          Center(
-            child: SizedBox(
-              width: 248,
-              height: 248,
-              child: Stack(
-                alignment: Alignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _HeadTurn3dHaloPainter(
-                        progress: progress,
-                        is3dSweepStage:
-                            _facialStage == _FacialStage.multiAngle3dSweep,
-                        leftLocked: _stage2LeftSamples.length >= 3,
-                        rightLocked: _stage2RightSamples.length >= 3,
-                        upLocked: _stage2UpSamples.length >= 2,
-                        downLocked: _stage2DownSamples.length >= 2,
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        stageCopy.title,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFFFFD700),
+                        ),
                       ),
                     ),
                   ),
-                  ClipOval(
-                    child: SizedBox(
-                      width: 214,
-                      height: 214,
-                      child: camReady
-                          ? Builder(
-                              builder: (ctx) {
-                                final rawAspect = cam.value.aspectRatio;
-                                final bool isPortrait =
-                                    MediaQuery.of(ctx).orientation ==
-                                        Orientation.portrait;
-                                final double normAspect =
-                                    (rawAspect.isFinite && rawAspect > 0)
-                                        ? (isPortrait && rawAspect > 1.0
-                                            ? (1.0 / rawAspect)
-                                            : rawAspect)
-                                        : (9.0 / 16.0);
-                                return ClipRect(
-                                  child: FittedBox(
-                                    fit: BoxFit.cover,
-                                    child: SizedBox(
-                                      width: 1000.0 * normAspect,
-                                      height: 1000.0,
-                                      child: hw_cam.CameraPreview(cam),
-                                    ),
-                                  ),
-                                );
-                              },
-                            )
-                          : Container(
-                              color: const Color(0xFF07090E),
-                              alignment: Alignment.center,
-                              child: _cameraInitializing
-                                  ? const CircularProgressIndicator(
-                                      color: Color(0xFFFFD700),
-                                    )
-                                  : const Icon(
-                                      Icons.videocam_rounded,
-                                      color: Color(0xFF475569),
-                                      size: 40,
-                                    ),
-                            ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF07090E),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: const Color(0xFF0CB6D4),
+                        width: hairline,
+                      ),
+                    ),
+                    child: Text(
+                      '${remSec.toStringAsFixed(1)}s',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF0CB6D4),
+                      ),
                     ),
                   ),
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_facialStage == _FacialStage.multiAngle3dSweep)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              alignment: WrapAlignment.center,
-              children: [
-                _angleChip('◀ LEFT -35°', _stage2LeftSamples.length >= 3),
-                _angleChip('RIGHT +35° ▶', _stage2RightSamples.length >= 3),
-                _angleChip('▲ TILT UP', _stage2UpSamples.length >= 2),
-                _angleChip('▼ TILT DOWN', _stage2DownSamples.length >= 2),
-              ],
-            ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF07090E),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF1E293B)),
-            ),
-            child: Text(
-              stageCopy.script,
-              textAlign: TextAlign.center,
-              maxLines: 3,
-              softWrap: true,
-              style: const TextStyle(
-                fontSize: 12.5,
-                height: 1.4,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFFF5DEB3),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'YAW ${(live?.headYaw ?? 0.0).toStringAsFixed(0)}° · PITCH ${(live?.headPitch ?? 0.0).toStringAsFixed(0)}°',
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 10,
-                  color: Color(0xFF0CB6D4),
-                ),
-              ),
-              Text(
-                'FRAMES: $_facialTotalValidFrames',
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 10,
-                  color: Color(0xFF10B981),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    unawaited(_stopAllCaptureHardware());
-                    setState(() {
-                      _facialStage = _FacialStage.idle;
-                      _runningFullSuite = false;
-                    });
-                  },
-                  child: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text('CANCEL'),
+              const SizedBox(height: 8),
+              // Large, unmistakable active instruction banner
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: guidedBanner.locked
+                      ? const Color(0x3310B981)
+                      : guidedBanner.accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: guidedBanner.accent,
+                    width: 1.5,
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0CB6D4),
-                    foregroundColor: const Color(0xFF07090E),
-                  ),
-                  onPressed: _advanceFacialStage,
-                  child: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'NEXT STAGE ▶',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontWeight: FontWeight.w900,
-                      ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    guidedBanner.banner,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.8,
+                      color: guidedBanner.locked
+                          ? const Color(0xFF34D399)
+                          : Colors.white,
                     ),
                   ),
                 ),
               ),
+              const SizedBox(height: 8),
+              Center(
+                child: SizedBox(
+                  width: ringSize,
+                  height: ringSize,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _HeadTurn3dHaloPainter(
+                            progress: progress,
+                            is3dSweepStage:
+                                _facialStage == _FacialStage.multiAngle3dSweep,
+                            leftLocked: _stage2StepsCompleted[0],
+                            rightLocked: _stage2StepsCompleted[1],
+                            upLocked: _stage2StepsCompleted[2],
+                            downLocked: _stage2StepsCompleted[3],
+                            activeDirectionIndex:
+                                _facialStage == _FacialStage.multiAngle3dSweep &&
+                                        !_stage2AllLockedFlash
+                                    ? _stage2StepIndex
+                                    : null,
+                            activeHoldProgress: stage2HoldPct,
+                          ),
+                        ),
+                      ),
+                      ClipOval(
+                        child: SizedBox(
+                          width: previewSize,
+                          height: previewSize,
+                          child: camReady
+                              ? Builder(
+                                  builder: (ctx) {
+                                    final rawAspect = cam.value.aspectRatio;
+                                    final bool isPortrait =
+                                        MediaQuery.of(ctx).orientation ==
+                                            Orientation.portrait;
+                                    final double normAspect =
+                                        (rawAspect.isFinite && rawAspect > 0)
+                                            ? (isPortrait && rawAspect > 1.0
+                                                ? (1.0 / rawAspect)
+                                                : rawAspect)
+                                            : (9.0 / 16.0);
+                                    return ClipRect(
+                                      child: FittedBox(
+                                        fit: BoxFit.cover,
+                                        child: SizedBox(
+                                          width: 1000.0 * normAspect,
+                                          height: 1000.0,
+                                          child: hw_cam.CameraPreview(cam),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                )
+                              : Container(
+                                  color: const Color(0xFF07090E),
+                                  alignment: Alignment.center,
+                                  child: _cameraInitializing
+                                      ? const CircularProgressIndicator(
+                                          color: Color(0xFFFFD700),
+                                        )
+                                      : const Icon(
+                                          Icons.videocam_rounded,
+                                          color: Color(0xFF475569),
+                                          size: 36,
+                                        ),
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              // Stage-Specific Guided Sequential Checklist Pills
+              if (_facialStage == _FacialStage.multiAngle3dSweep)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _buildGuidedStepPill(
+                      label: '1. LOOK LEFT',
+                      completed: _stage2StepsCompleted[0],
+                      isActive: !_stage2AllLockedFlash && _stage2StepIndex == 0,
+                      holdProgress: _stage2StepIndex == 0 ? stage2HoldPct : 0.0,
+                    ),
+                    _buildGuidedStepPill(
+                      label: '2. LOOK RIGHT',
+                      completed: _stage2StepsCompleted[1],
+                      isActive: !_stage2AllLockedFlash && _stage2StepIndex == 1,
+                      holdProgress: _stage2StepIndex == 1 ? stage2HoldPct : 0.0,
+                    ),
+                    _buildGuidedStepPill(
+                      label: '3. TILT UP',
+                      completed: _stage2StepsCompleted[2],
+                      isActive: !_stage2AllLockedFlash && _stage2StepIndex == 2,
+                      holdProgress: _stage2StepIndex == 2 ? stage2HoldPct : 0.0,
+                    ),
+                    _buildGuidedStepPill(
+                      label: '4. TILT DOWN',
+                      completed: _stage2StepsCompleted[3],
+                      isActive: !_stage2AllLockedFlash && _stage2StepIndex == 3,
+                      holdProgress: _stage2StepIndex == 3 ? stage2HoldPct : 0.0,
+                    ),
+                  ],
+                )
+              else if (_facialStage == _FacialStage.duchenneVsSmirk)
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildGuidedStepPill(
+                        label: '[1] BIG LAUGHING SMILE',
+                        completed: _stage3StepsCompleted[0],
+                        isActive:
+                            !_stage3AllLockedFlash && _stage3StepIndex == 0,
+                        holdProgress:
+                            _stage3StepIndex == 0 ? stage3HoldPct : 0.0,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _buildGuidedStepPill(
+                        label: '[2] COOL POKER SMIRK',
+                        completed: _stage3StepsCompleted[1],
+                        isActive:
+                            !_stage3AllLockedFlash && _stage3StepIndex == 1,
+                        holdProgress:
+                            _stage3StepIndex == 1 ? stage3HoldPct : 0.0,
+                      ),
+                    ),
+                  ],
+                )
+              else if (_facialStage == _FacialStage.upperFaceDynamics)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _buildGuidedStepPill(
+                      label: '[1] INTENSE MENACE',
+                      completed: _stage4StepsCompleted[0],
+                      isActive: !_stage4AllLockedFlash && _stage4StepIndex == 0,
+                      holdProgress: _stage4StepIndex == 0 ? stage4HoldPct : 0.0,
+                    ),
+                    _buildGuidedStepPill(
+                      label: '[2] WIDE-EYED SHOCK',
+                      completed: _stage4StepsCompleted[1],
+                      isActive: !_stage4AllLockedFlash && _stage4StepIndex == 1,
+                      holdProgress: _stage4StepIndex == 1 ? stage4HoldPct : 0.0,
+                    ),
+                    _buildGuidedStepPill(
+                      label: '[3] SOFT GRIEF',
+                      completed: _stage4StepsCompleted[2],
+                      isActive: !_stage4AllLockedFlash && _stage4StepIndex == 2,
+                      holdProgress: _stage4StepIndex == 2 ? stage4HoldPct : 0.0,
+                    ),
+                  ],
+                )
+              else if (_facialStage == _FacialStage.ocularAndJaw)
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildGuidedStepPill(
+                        label:
+                            'BLINKS (${_facialBlinkCount.clamp(0, 3).toInt()}/3)',
+                        completed: _stage5BlinksCompleted,
+                        isActive: !_stage5BlinksCompleted,
+                        holdProgress:
+                            (_facialBlinkCount / 3.0).clamp(0.0, 1.0).toDouble(),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _buildGuidedStepPill(
+                        label: 'JAW: AH · OH · EE',
+                        completed: _stage5JawCompleted,
+                        isActive:
+                            _stage5BlinksCompleted && !_stage5JawCompleted,
+                        holdProgress: stage5JawPct,
+                      ),
+                    ),
+                  ],
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF07090E),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: const Color(0xFF1E293B),
+                      width: hairline,
+                    ),
+                  ),
+                  child: Text(
+                    stageCopy.script,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      height: 1.32,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFFF5DEB3),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'YAW ${_perceivedFrontCameraYaw(live?.headYaw ?? 0.0).toStringAsFixed(0)}° · PITCH ${(live?.headPitch ?? 0.0).toStringAsFixed(0)}° · SMILE ${((live?.smileProb ?? 0.0) * 100).round()}%',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 9.5,
+                          color: Color(0xFF0CB6D4),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'FRAMES: $_facialTotalValidFrames',
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 9.5,
+                      color: Color(0xFF10B981),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 42),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      onPressed: () {
+                        unawaited(_stopAllCaptureHardware());
+                        setState(() {
+                          _facialStage = _FacialStage.idle;
+                          _runningFullSuite = false;
+                        });
+                      },
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('CANCEL'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 42),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        backgroundColor: const Color(0xFF0CB6D4),
+                        foregroundColor: const Color(0xFF07090E),
+                      ),
+                      onPressed: _advanceFacialStage,
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'NEXT STAGE ▶',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1578,13 +2224,18 @@ class _BiometricCalibrationStudioSheetState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'WHAT THIS 6-STAGE 3D SCAN CALIBRATES',
-            style: TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 11,
-              fontWeight: FontWeight.w900,
-              color: Color(0xFFFFD700),
+          const FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'WHAT THIS 6-STAGE 3D SCAN CALIBRATES',
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 11,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.4,
+                color: Color(0xFFFFD700),
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -2125,7 +2776,60 @@ class _BiometricCalibrationStudioSheetState
               backgroundColor: const Color(0xFFFFD700),
               foregroundColor: const Color(0xFF07090E),
             ),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () async {
+              HapticFeedback.mediumImpact();
+              final String ownerKey =
+                  (widget.resolvedOwnerKey?.trim().isNotEmpty == true)
+                      ? widget.resolvedOwnerKey!.trim()
+                      : 'local_actor';
+              try {
+                final double floorDb =
+                    fused.noiseFloorDbfs.mean.clamp(-70.0, -26.0).toDouble();
+                final double normalDb =
+                    fused.conversationalDbfs.mean.clamp(-46.0, -6.0).toDouble();
+                final double peakDb =
+                    fused.peakProjectionDbfs.mean.clamp(-28.0, -0.5).toDouble();
+                final double rangeDb = fused.personalDynamicRangeDb.mean
+                    .clamp(6.0, 52.0)
+                    .toDouble();
+                await VoiceBaselineStore.saveForProfile(
+                  ownerKey,
+                  VoiceBaseline(
+                    ambientNoiseDb: floorDb,
+                    normalSpeechDb: normalDb,
+                    peakProjectionDb: peakDb,
+                    dynamicRangeDb: rangeDb,
+                    recommendedMicGain: 1.0,
+                    calibratedAt: DateTime.now().toUtc(),
+                    sampleCount: math.max(12, fused.totalVoicedFrames),
+                    isCustomCalibrated: true,
+                  ),
+                );
+                await CalibrationPersistenceService.instance
+                    .refreshActiveActorProfiles(
+                  profileId: ownerKey,
+                  isGuest: widget.resolvedIsGuest ?? false,
+                );
+              } catch (_) {}
+              if (!mounted) return;
+              final messenger = ScaffoldMessenger.maybeOf(context);
+              Navigator.of(context).pop();
+              messenger?.showSnackBar(
+                const SnackBar(
+                  backgroundColor: Color(0xFF0E1320),
+                  behavior: SnackBarBehavior.floating,
+                  duration: Duration(seconds: 3),
+                  content: Text(
+                    'Biometric & Vocal Profile Applied ✓',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF34D399),
+                    ),
+                  ),
+                ),
+              );
+            },
             icon: const Icon(Icons.check_circle_rounded, size: 18),
             label: const FittedBox(
               fit: BoxFit.scaleDown,
@@ -2310,28 +3014,6 @@ class _BiometricCalibrationStudioSheetState
     );
   }
 
-  Widget _angleChip(String label, bool locked) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: locked ? const Color(0x2810B981) : const Color(0xFF07090E),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: locked ? const Color(0xFF10B981) : const Color(0xFF334155),
-        ),
-      ),
-      child: Text(
-        locked ? '$label ✓' : label,
-        style: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 9.5,
-          fontWeight: FontWeight.w900,
-          color: locked ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
-        ),
-      ),
-    );
-  }
-
   Widget _metricPill(String label, String value) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
@@ -2374,7 +3056,7 @@ class _BiometricCalibrationStudioSheetState
 }
 
 /// 24K Gold circular 3D Head-Turn Halo painter displaying directional glowing
-/// arcs (`LEFT`, `RIGHT`, `UP`, `DOWN`) during Stage 2 Multi-Angle Sweep.
+/// arcs (`LEFT`, `RIGHT`, `UP`, `DOWN`) and active hold-progress glow during Stage 2.
 class _HeadTurn3dHaloPainter extends CustomPainter {
   final double progress;
   final bool is3dSweepStage;
@@ -2382,6 +3064,8 @@ class _HeadTurn3dHaloPainter extends CustomPainter {
   final bool rightLocked;
   final bool upLocked;
   final bool downLocked;
+  final int? activeDirectionIndex; // 0: LEFT, 1: RIGHT, 2: UP, 3: DOWN
+  final double activeHoldProgress;
 
   const _HeadTurn3dHaloPainter({
     required this.progress,
@@ -2390,6 +3074,8 @@ class _HeadTurn3dHaloPainter extends CustomPainter {
     required this.rightLocked,
     required this.upLocked,
     required this.downLocked,
+    this.activeDirectionIndex,
+    this.activeHoldProgress = 0.0,
   });
 
   @override
@@ -2399,31 +3085,56 @@ class _HeadTurn3dHaloPainter extends CustomPainter {
     final rect = Rect.fromCircle(center: center, radius: radius);
 
     final track = Paint()
+      ..isAntiAlias = true
       ..color = const Color(0xFF1E293B)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 7.0;
+      ..strokeWidth = 6.5;
     canvas.drawCircle(center, radius, track);
 
     if (is3dSweepStage) {
-      void drawQuadrant(double startAngle, bool locked) {
-        final p = Paint()
+      void drawQuadrant(
+        double startAngle,
+        bool locked,
+        bool isActiveTarget,
+      ) {
+        final Paint baseArc = Paint()
+          ..isAntiAlias = true
           ..color = locked
-              ? const Color(0xFFFFD700)
-              : const Color(0xFF0CB6D4).withValues(alpha: 0.45)
+              ? const Color(0xFF10B981)
+              : (isActiveTarget
+                  ? const Color(0xFFFFD700)
+                  : const Color(0xFF334155))
           ..style = PaintingStyle.stroke
-          ..strokeWidth = locked ? 8.5 : 5.5
+          ..strokeWidth = locked ? 8.5 : (isActiveTarget ? 8.0 : 5.0)
           ..strokeCap = StrokeCap.round;
-        canvas.drawArc(rect, startAngle, math.pi * 0.40, false, p);
+        canvas.drawArc(rect, startAngle, math.pi * 0.42, false, baseArc);
+
+        if (isActiveTarget && !locked && activeHoldProgress > 0.01) {
+          final Paint fillArc = Paint()
+            ..isAntiAlias = true
+            ..color = const Color(0xFF34D399)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 9.0
+            ..strokeCap = StrokeCap.round;
+          canvas.drawArc(
+            rect,
+            startAngle,
+            (math.pi * 0.42) * activeHoldProgress.clamp(0.0, 1.0).toDouble(),
+            false,
+            fillArc,
+          );
+        }
       }
 
-      // Top (UP), Right, Bottom (DOWN), Left
-      drawQuadrant(-math.pi * 0.70, upLocked);
-      drawQuadrant(-math.pi * 0.20, rightLocked);
-      drawQuadrant(math.pi * 0.30, downLocked);
-      drawQuadrant(math.pi * 0.80, leftLocked);
+      // 0: LEFT, 1: RIGHT, 2: UP, 3: DOWN
+      drawQuadrant(math.pi * 0.79, leftLocked, activeDirectionIndex == 0);
+      drawQuadrant(-math.pi * 0.21, rightLocked, activeDirectionIndex == 1);
+      drawQuadrant(-math.pi * 0.71, upLocked, activeDirectionIndex == 2);
+      drawQuadrant(math.pi * 0.29, downLocked, activeDirectionIndex == 3);
     } else {
       final sweep = progress.clamp(0.0, 1.0).toDouble() * 2.0 * math.pi;
       final ring = Paint()
+        ..isAntiAlias = true
         ..color = const Color(0xFFFFD700)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 7.5
@@ -2439,6 +3150,8 @@ class _HeadTurn3dHaloPainter extends CustomPainter {
         oldDelegate.leftLocked != leftLocked ||
         oldDelegate.rightLocked != rightLocked ||
         oldDelegate.upLocked != upLocked ||
-        oldDelegate.downLocked != downLocked;
+        oldDelegate.downLocked != downLocked ||
+        oldDelegate.activeDirectionIndex != activeDirectionIndex ||
+        oldDelegate.activeHoldProgress != activeHoldProgress;
   }
 }

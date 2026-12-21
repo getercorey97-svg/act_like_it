@@ -479,7 +479,8 @@ class _BoondocksCharacterRigState extends State<BoondocksCharacterRig>
                     widget.archetype.assetPath,
                     fit: BoxFit.cover,
                     alignment: Alignment.topCenter,
-                    filterQuality: FilterQuality.medium,
+                    filterQuality: FilterQuality.high,
+                    isAntiAlias: true,
                     errorBuilder: (context, error, stackTrace) {
                       return CustomPaint(
                         painter: _BoondocksCellShadedPortraitPainter(

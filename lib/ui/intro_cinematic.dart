@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -438,16 +437,11 @@ class _CellShadedIntroCinematicScreenState
                             onTap: _triggerChoreographedGlideToAuth,
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(999),
-                              child: BackdropFilter(
-                                filter: ImageFilter.blur(
-                                  sigmaX: 12,
-                                  sigmaY: 12,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
                                 ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 7,
-                                  ),
                                   decoration: BoxDecoration(
                                     gradient: const LinearGradient(
                                       colors: <Color>[
@@ -483,7 +477,6 @@ class _CellShadedIntroCinematicScreenState
                                           ),
                                         ),
                                       ],
-                                    ),
                                   ),
                                 ),
                               ),

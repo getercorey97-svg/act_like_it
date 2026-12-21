@@ -180,9 +180,13 @@ class _ActLikeItBrandLogoState extends State<ActLikeItBrandLogo>
                             child: Image.asset(
                               'assets/app_logo.png',
                               fit: BoxFit.cover,
+                              filterQuality: FilterQuality.high,
+                              isAntiAlias: true,
                               errorBuilder: (_, __, ___) => Image.asset(
                                 'assets/app_logo.jpg',
                                 fit: BoxFit.cover,
+                                filterQuality: FilterQuality.high,
+                                isAntiAlias: true,
                                 errorBuilder: (_, __, ___) =>
                                     const SizedBox.shrink(),
                               ),

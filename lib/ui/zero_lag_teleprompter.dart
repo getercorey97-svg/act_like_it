@@ -10,19 +10,17 @@ enum TeleprompterPosition {
 /// Zero-Lag Hybrid Voice-Synced Teleprompter for "ACT LIKE IT™".
 ///
 /// Architecture:
-/// - **Layer A (0ms Local Mic VAD & Syllable Clock)**: Consumes live PCM16 /
-///   Web Audio dBFS vs calibrated noise floor (`liveMicDbfs` / `noiseFloorDbfs`)
-///   so active word highlighting responds with zero network/cloud latency and
-///   pauses instantaneously during dramatic silence.
-/// - **Layer B (Continuous Speech-Recognition Lookahead Anchor)**: Tracks live
-///   O(k) 1–6 word fuzzy lookahead jumps from [VoiceTeleprompterAligner],
-///   automatically snapping to the actor's true spoken word even if they ad-lib
-///   or skip a phrase, while falling back cleanly to Layer A on mic-contention
-///   browsers or Android single-owner PCM capture.
-/// - **85%+ Unobstructed Viewfinder**: Strictly renders a slim 2–3 line
-///   semi-transparent strip positioned either lens-adjacent at the top or in
-///   the lower-third, automatically hidden/dimmed during 3-2-1 pre-roll and
-///   snapped cleanly to Word 1 on "ACTION!".
+/// - **Layer A (0ms Local Mic VAD & Syllable-Weighted Clock)**: Consumes live
+///   PCM16 / Web Audio dBFS vs calibrated noise floor (`effectiveVoiceFloorDb`)
+///   so active word highlighting glides smoothly with zero cloud latency,
+///   pauses naturally for dramatic beats up to `1.8s`, and gently auto-glides
+///   forward so Word #1 NEVER stalls.
+/// - **Layer B (Optional Forward-Only `+1..+4` STT Anchor)**: Tracks forward
+///   lookahead nudges from [VoiceTeleprompterAligner] without ever jumping
+///   backward or blanking the highlight.
+/// - **Curveball & Intercom Cursor Lock**: Persists and restores `scrollOffset`
+///   and `activeWordIndex` directly in [VoiceTeleprompterAligner] so mid-take
+///   rebuilds or Director Intercom cues NEVER reset the actor back to Word #1.
 class ZeroLagTeleprompter extends StatefulWidget {
   final VoiceTeleprompterAligner aligner;
   final bool isPreRolling;
@@ -60,14 +58,29 @@ class ZeroLagTeleprompter extends StatefulWidget {
 }
 
 class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
-  final ScrollController _scrollController = ScrollController();
+  late final ScrollController _scrollController;
   final Map<int, GlobalKey> _wordKeys = <int, GlobalKey>{};
   int _lastCenteredWordIndex = -1;
 
   @override
   void initState() {
     super.initState();
+    _scrollController = ScrollController(
+      initialScrollOffset: widget.aligner.scrollOffset,
+    );
+    _scrollController.addListener(_persistScrollOffset);
     widget.aligner.addListener(_onAlignerUpdated);
+    if (widget.aligner.activeWordIndex > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _centerActiveWord(widget.aligner.activeWordIndex, animate: false);
+      });
+    }
+  }
+
+  void _persistScrollOffset() {
+    if (!mounted || !_scrollController.hasClients) return;
+    widget.aligner.updateScrollOffset(_scrollController.offset);
   }
 
   @override
@@ -77,32 +90,49 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
       oldWidget.aligner.removeListener(_onAlignerUpdated);
       widget.aligner.addListener(_onAlignerUpdated);
     }
-    // Snap cleanly back to word 1 the moment 3-2-1 pre-roll transitions to ACTION!
+    // Snap cleanly back to word 1 ONLY when 3-2-1 pre-roll transitions to ACTION!
+    // Mid-take Curveball/Intercom rebuilds preserve exact scrollOffset & cursor.
     if (oldWidget.isPreRolling && !widget.isPreRolling) {
       _lastCenteredWordIndex = -1;
+      widget.aligner.updateScrollOffset(0.0);
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0.0);
       }
+    } else if (oldWidget.isCoStarSpeaking && !widget.isCoStarSpeaking) {
+      // On Intercom / Curveball resume, smoothly keep exact active word centered.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _centerActiveWord(widget.aligner.activeWordIndex, animate: true);
+      });
+    }
+  }
+
+  void _centerActiveWord(int activeIdx, {bool animate = true}) {
+    final key = _wordKeys[activeIdx];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.35,
+        duration: animate ? const Duration(milliseconds: 140) : Duration.zero,
+        curve: Curves.easeOutCubic,
+      );
+    } else if (_scrollController.hasClients && widget.aligner.scrollOffset > 0) {
+      final double maxExtent = _scrollController.position.maxScrollExtent;
+      final double clampedTarget =
+          widget.aligner.scrollOffset.clamp(0.0, maxExtent).toDouble();
+      _scrollController.jumpTo(clampedTarget);
     }
   }
 
   void _onAlignerUpdated() {
     if (!mounted) return;
-    final int activeIdx = widget.aligner.currentWordIndex;
+    final int activeIdx = widget.aligner.activeWordIndex;
     if (activeIdx != _lastCenteredWordIndex) {
       _lastCenteredWordIndex = activeIdx;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final key = _wordKeys[activeIdx];
-        final ctx = key?.currentContext;
-        if (ctx != null) {
-          Scrollable.ensureVisible(
-            ctx,
-            alignment: 0.35,
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
-          );
-        }
+        _centerActiveWord(activeIdx, animate: true);
       });
     }
     setState(() {});
@@ -111,6 +141,7 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
   @override
   void dispose() {
     widget.aligner.removeListener(_onAlignerUpdated);
+    _scrollController.removeListener(_persistScrollOffset);
     _scrollController.dispose();
     super.dispose();
   }
@@ -127,9 +158,11 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
     final double clampedOpacity =
         widget.backgroundOpacity.clamp(0.32, 0.80).toDouble();
     final double clampedFont = widget.fontSize.clamp(13.0, 21.0).toDouble();
+    final double effectiveVoiceFloor =
+        (widget.noiseFloorDbfs + 5.5).clamp(-54.0, -36.0).toDouble();
     final bool voiceActiveNow = !widget.isCoStarSpeaking &&
-        widget.liveMicDbfs >= (widget.noiseFloorDbfs + 7.5);
-    final int activeIdx = widget.aligner.currentWordIndex;
+        widget.liveMicDbfs >= effectiveVoiceFloor;
+    final int activeIdx = widget.aligner.activeWordIndex;
 
     // Strictly cap visible height to 2–3 slim lines so 85%+ of face stays clear.
     final double maxStripHeight =
@@ -259,10 +292,12 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
                           token.index,
                           () => GlobalKey(),
                         );
-                        final bool isActive = token.state == WordState.active ||
-                            token.index == activeIdx;
-                        final bool isNextUp =
-                            !isActive && token.index == activeIdx + 1;
+                        final bool isActive = !token.isStageCue &&
+                            (token.state == WordState.active ||
+                                token.index == activeIdx);
+                        final bool isNextUp = !token.isStageCue &&
+                            !isActive &&
+                            token.index == activeIdx + 1;
                         final bool isSpoken = token.state == WordState.spoken ||
                             token.state == WordState.skipped;
 
@@ -349,7 +384,9 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: (clampedFont - 2.0).clamp(11.0, 15.0).toDouble(),
+                        fontSize: (clampedFont - 2.0)
+                            .clamp(11.0, 15.0)
+                            .toDouble(),
                         fontWeight: FontWeight.w800,
                         color: const Color(0xFF0CB6D4),
                       ),

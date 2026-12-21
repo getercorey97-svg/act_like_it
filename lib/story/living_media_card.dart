@@ -690,11 +690,15 @@ class _LivingMediaCardState extends State<LivingMediaCard>
       baseImage = Image.network(
         remoteStill,
         fit: widget.fit,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
         errorBuilder: (_, __, ___) {
           if (stillAsset != null && stillAsset.isNotEmpty) {
             return Image.asset(
               stillAsset,
               fit: widget.fit,
+              filterQuality: FilterQuality.high,
+              isAntiAlias: true,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             );
           }
@@ -705,6 +709,8 @@ class _LivingMediaCardState extends State<LivingMediaCard>
       baseImage = Image.asset(
         stillAsset,
         fit: widget.fit,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
       );
     }
@@ -1045,6 +1051,8 @@ class _LivingCharacterPortraitState extends State<LivingCharacterPortrait>
         width: widget.size,
         height: widget.size,
         fit: BoxFit.cover,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
         errorBuilder: (_, __, ___) {
           if (jpgFallback != null) {
             return Image.asset(
@@ -1052,6 +1060,8 @@ class _LivingCharacterPortraitState extends State<LivingCharacterPortrait>
               width: widget.size,
               height: widget.size,
               fit: BoxFit.cover,
+              filterQuality: FilterQuality.high,
+              isAntiAlias: true,
               errorBuilder: (_, __, ___) => buildRigFallback(),
             );
           }
@@ -1064,6 +1074,8 @@ class _LivingCharacterPortraitState extends State<LivingCharacterPortrait>
         width: widget.size,
         height: widget.size,
         fit: BoxFit.cover,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
         errorBuilder: (_, __, ___) => buildRigFallback(),
       );
     } else {

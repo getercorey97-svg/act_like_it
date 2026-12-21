@@ -20,7 +20,7 @@ import 'voice_baseline.dart';
 ///
 /// Permanently eliminates the Android `-60.0 dB / MICROPHONE CALIBRATION PAUSED`
 /// bug via BGM pause + 250ms hardware settle + automatic 1,200ms Android
-/// AudioSource failover (`voiceRecognition` -> `mic` -> `unprocessed`).
+/// AudioSource failover (`camcorder` -> `mic` -> `unprocessed`).
 class VoiceCalibrationSheet extends StatefulWidget {
   final String profileKey;
   final VoiceBaseline? existingBaseline;
@@ -327,7 +327,7 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
       _hardwareMicActive = false;
       _liveDb = -72.0;
       _errorMessage = _vocalEngine.lastError ??
-          'No live PCM16 microphone input detected across voiceRecognition, mic, or unprocessed sources. Close other recording apps and tap Retry Mic.';
+          'No live PCM16 microphone input detected across camcorder, mic, or unprocessed sources. Close other recording apps and tap Retry Mic.';
     });
   }
 

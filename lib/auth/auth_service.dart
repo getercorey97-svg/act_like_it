@@ -577,10 +577,21 @@ class AuthService extends ChangeNotifier {
     }
   }
 
+  /// Strict RFC 4122 UUID validator (`v1..v5`) used to guard all Supabase
+  /// PostgreSQL `uuid` foreign-key writes (`profiles`, `match_history`, etc.).
+  static final RegExp kRfc4122UuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+  );
+
+  static bool isValidRfc4122Uuid(String? value) {
+    if (value == null) return false;
+    return kRfc4122UuidPattern.hasMatch(value.trim());
+  }
+
   /// Authenticates Founder credentials (`founder88` or `admin88`), obtains a
-  /// server-validated 24-hour session token when online (with offline dual-prime
-  /// fallback so Founder is never locked out offline), unlocks all vaults &
-  /// 999,999 AI tokens, and hydrates/persists the Founder Tech-Staff profile.
+  /// server-validated 24-hour session token AND a real Supabase Auth session
+  /// (`client.auth.signInWithPassword`) when online so `currentUser.id` is a
+  /// genuine RFC 4122 UUID matching PostgreSQL `match_history.player_id`.
   Future<ActorProfileState> authenticateFounderAccount({
     required String username,
     required String password,
@@ -591,7 +602,10 @@ class AuthService extends ChangeNotifier {
       throw StateError('Invalid Founder Tech-Staff credentials.');
     }
 
-    // Attempt server-side session issuance whenever cloud Supabase is reachable.
+    const String founderEmail = 'getercorey97@gmail.com';
+    String? verifiedSupabaseUuid;
+
+    // Attempt server-side session issuance + real Supabase Auth sign-in when online.
     if (AppConfig.hasCloudSupabase) {
       final serverAuth = await requestFounderServerSession(
         username: username,
@@ -603,6 +617,26 @@ class AuthService extends ChangeNotifier {
           !serverAuth.error!.startsWith('Offline mode')) {
         throw StateError(serverAuth.error!);
       }
+
+      try {
+        final client = Supabase.instance.client;
+        final existingSession = client.auth.currentSession;
+        final existingUid = client.auth.currentUser?.id;
+        if (existingSession != null && isValidRfc4122Uuid(existingUid)) {
+          verifiedSupabaseUuid = existingUid!.trim();
+        } else {
+          final authRes = await client.auth.signInWithPassword(
+            email: founderEmail,
+            password: password,
+          );
+          final signedInUid = authRes.user?.id ?? client.auth.currentUser?.id;
+          if (authRes.session != null && isValidRfc4122Uuid(signedInUid)) {
+            verifiedSupabaseUuid = signedInUid!.trim();
+          }
+        }
+      } catch (e) {
+        debugPrint('Founder Supabase Auth signInWithPassword notice: $e');
+      }
     }
 
     final cleanHandle = username.trim().toLowerCase().replaceAll('@', '');
@@ -610,12 +644,14 @@ class AuthService extends ChangeNotifier {
     await setFounderAdminStatus(true, simulatePaywall: false);
 
     final base = _currentProfile;
+    final String resolvedUserId = verifiedSupabaseUuid ??
+        (isValidRfc4122Uuid(base?.userId)
+            ? base!.userId.trim()
+            : 'local_founder_$resolvedHandle');
+
     final founderProfile = ActorProfileState(
-      userId: base?.userId.isNotEmpty == true &&
-              base!.userId != 'local-s26-actor'
-          ? base.userId
-          : '00000000-0000-4000-8888-founder00088',
-      email: 'getercorey97@gmail.com',
+      userId: resolvedUserId,
+      email: founderEmail,
       username: resolvedHandle,
       birthYear: 1997,
       favoriteEras: base?.favoriteEras ?? const <String>['1970–1999', '2000–2026'],

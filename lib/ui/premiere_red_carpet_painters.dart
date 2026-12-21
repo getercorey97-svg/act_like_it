@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter, MaskFilter;
+import 'crisp_cinema_backdrop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -59,36 +59,35 @@ class HolographicLiveWireChyron extends StatelessWidget {
   Widget build(BuildContext context) {
     final joinedFeed = feedItems.join('   ✦   ');
 
+    final double hairline = crispPhysicalHairlineWidth(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(99),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              color: const Color(0xE607090E),
-              borderRadius: BorderRadius.circular(99),
-              border: Border.all(
-                color: const Color(0xFFF5DEB3),
-                width: 2.0,
-              ),
-              boxShadow: [
-                const BoxShadow(
-                  color: Color(0xFF05070B),
-                  blurRadius: 0,
-                  offset: Offset(4, 4),
-                ),
-                BoxShadow(
-                  color: const Color(0xFFF5DEB3).withValues(alpha: 0.22),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+        child: Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: kCrispObsidianSurface,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(
+              color: const Color(0xCCF5DEB3),
+              width: math.max(1.0, hairline * 2.0),
             ),
-            child: Row(
+            boxShadow: [
+              const BoxShadow(
+                color: Color(0xFF05070B),
+                blurRadius: 0,
+                offset: Offset(4, 4),
+              ),
+              BoxShadow(
+                color: const Color(0xFFF5DEB3).withValues(alpha: 0.22),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
               children: [
                 AnimatedBuilder(
                   animation: tickerAnimation,
@@ -178,8 +177,7 @@ class HolographicLiveWireChyron extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -224,16 +222,17 @@ class PaparazziRedCarpetPainter extends CustomPainter {
     final rightConeAngle = math.cos(phase * 0.85) * 0.35;
 
     final conePaint = Paint()
+      ..isAntiAlias = true
       ..shader = LinearGradient(
         begin: Alignment.bottomCenter,
         end: Alignment.topCenter,
         colors: [
           const Color(0xFFF5DEB3).withValues(alpha: 0.16),
-          const Color(0xFF0CB6D4).withValues(alpha: 0.05),
+          const Color(0xFF0CB6D4).withValues(alpha: 0.06),
           Colors.transparent,
         ],
-      ).createShader(bgRect)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18);
+        stops: const [0.0, 0.52, 1.0],
+      ).createShader(bgRect);
 
     final leftCone = Path()
       ..moveTo(size.width * 0.18, horizonY)
@@ -475,11 +474,19 @@ class PaparazziFlashOverlayPainter extends CustomPainter {
       final center = Offset(size.width * anchor.dx, size.height * anchor.dy);
       final bloomRadius = (85.0 + (i % 3) * 32.0) * (0.8 + 0.4 * intensity);
 
-      // a) Soft Radial Screen Bloom with MaskFilter.blur
+      // a) Crisp multi-stop radial vector flare (zero muddy MaskFilter.blur)
+      final bloomRect = Rect.fromCircle(center: center, radius: bloomRadius * 0.72);
       final bloomPaint = Paint()
-        ..color = const Color(0xFFF5DEB3).withValues(alpha: 0.36 * intensity)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 24);
-      canvas.drawCircle(center, bloomRadius * 0.65, bloomPaint);
+        ..isAntiAlias = true
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFFFF8DC).withValues(alpha: (0.42 * intensity).clamp(0.0, 0.6).toDouble()),
+            const Color(0xFFF5DEB3).withValues(alpha: (0.16 * intensity).clamp(0.0, 0.3).toDouble()),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.45, 1.0],
+        ).createShader(bloomRect);
+      canvas.drawCircle(center, bloomRadius * 0.72, bloomPaint);
 
       // b) Sharp 4-Point Star-Burst Path
       final spikeLen = 36.0 + 48.0 * intensity;
@@ -634,28 +641,27 @@ class VipCredentialHeaderBar extends StatelessWidget {
     final ledColor =
         isOnline ? const Color(0xFF0CB6D4) : const Color(0xFFF5DEB3);
 
+    final double hairline = crispPhysicalHairlineWidth(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(99),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: const Color(0xE607090E),
-            borderRadius: BorderRadius.circular(99),
-            border: Border.all(
-              color: const Color(0xFFF5DEB3),
-              width: 2.0,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xFF05070B),
-                blurRadius: 0,
-                offset: Offset(4, 4),
-              ),
-            ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: kCrispObsidianSurface,
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(
+            color: const Color(0xCCF5DEB3),
+            width: math.max(1.0, hairline * 2.0),
           ),
-          child: Row(
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0xFF05070B),
+              blurRadius: 0,
+              offset: Offset(4, 4),
+            ),
+          ],
+        ),
+        child: Row(
             children: [
               Expanded(
                 child: InkWell(
@@ -751,8 +757,7 @@ class VipCredentialHeaderBar extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

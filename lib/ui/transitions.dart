@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -402,10 +401,10 @@ class BespokeTransitionEngine {
             // 0ms-300ms (t: 0.0 -> 0.33): Golden radial flash bloom & blur
             final double flashOpacity =
                 t < 0.34 ? math.sin((t / 0.34) * math.pi) * 0.68 : 0.0;
-            final double blurSigma = (t < 0.5
-                    ? (t / 0.5) * 18.0
-                    : (1.0 - (t - 0.5) / 0.5) * 18.0)
-                .clamp(0.0, 18.0)
+            final double veilAlpha = (t < 0.5
+                    ? (t / 0.5) * 0.45
+                    : (1.0 - (t - 0.5) / 0.5) * 0.45)
+                .clamp(0.0, 0.45)
                 .toDouble();
             final double fadeIn = Curves.easeOutCubic.transform(
               ((t - 0.12) / 0.88).clamp(0.0, 1.0).toDouble(),
@@ -414,13 +413,11 @@ class BespokeTransitionEngine {
             return Stack(
               fit: StackFit.expand,
               children: [
-                if (blurSigma > 0.2)
-                  BackdropFilter(
-                    filter: ImageFilter.blur(
-                      sigmaX: blurSigma,
-                      sigmaY: blurSigma,
+                if (veilAlpha > 0.01)
+                  IgnorePointer(
+                    child: ColoredBox(
+                      color: Color.fromRGBO(9, 12, 20, veilAlpha),
                     ),
-                    child: const SizedBox.expand(),
                   ),
                 Opacity(
                   opacity: fadeIn,

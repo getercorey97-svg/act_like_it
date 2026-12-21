@@ -8,7 +8,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../audio/voice_baseline.dart';
 
-/// Visual & tracking state of each token in the Voice-Synced Teleprompter.
+/// Visual & tracking state of each token in the Zero-Lag Hybrid Teleprompter.
 enum WordState {
   spoken,
   active,
@@ -16,12 +16,15 @@ enum WordState {
   skipped,
 }
 
-/// Individual token rendered by the Voice-Synced Teleprompter.
+/// Individual token rendered by the Zero-Lag Hybrid Teleprompter.
 class TeleprompterToken {
   final int index;
   final String displayText;
   final String normalizedText;
   final bool isStageCue;
+  final int syllableCount;
+  final double punctuationBeatWeight;
+  final double wordWeightMs;
   WordState state;
 
   TeleprompterToken({
@@ -30,6 +33,9 @@ class TeleprompterToken {
     required this.normalizedText,
     required this.isStageCue,
     required this.state,
+    this.syllableCount = 1,
+    this.punctuationBeatWeight = 0.0,
+    this.wordWeightMs = 360.0,
   });
 }
 
@@ -61,7 +67,7 @@ class VoiceTeleprompterReport {
   });
 
   String get formattedReceiptChip => androidMicLockBypassed
-      ? 'AUTO-PACE (RECORDING AUDIO) · VOCALS SCORED FROM MP4'
+      ? 'HYBRID VAD TELEPROMPTER · VOCALS SCORED FROM LIVE PCM'
       : 'LINE SYNC: ${wordSyncAccuracyPct.round()}% · DEAD AIR: ${deadAirSeconds.toStringAsFixed(1)}s';
 
   Map<String, dynamic> toJson() {
@@ -83,18 +89,38 @@ class VoiceTeleprompterReport {
   }
 }
 
-/// Real-time Voice-Synced Teleprompter & Silence/Non-Speech Detection Controller.
+/// Zero-Lag Hybrid Acoustic-VAD + Syllable-Weighted Teleprompter Controller.
 ///
-/// Replaces blind timer-based highlighting with continuous `speech_to_text`
-/// streaming, a 5-word forward fuzzy sliding window (exact, Levenshtein <= 1,
-/// contraction equivalents), `[STAGE CUE]` bypass, and 3-signal silence fusion
-/// (time since last matched script word, live mic dB vs saved `VoiceBaseline`,
-/// and `FacialTelemetryEngine` live mouth-aperture cadence).
+/// Architecture:
+/// 1. **Pre-Calculated Syllable + Punctuation Weight Map**: Every speakable
+///    token (excluding bypassed bracketed `[STAGE CUES]`) receives a weight
+///    derived from syllable count + punctuation pauses (`.` `!` `?` `—` `,` `;`),
+///    scaled cleanly to 85% of the active take duration (`25.5s` for a `30s`
+///    take).
+/// 2. **Primary Acoustic-VAD Engine (~30Hz smooth tick)**: Consumes live PCM16 /
+///    microphone RMS against the calibrated adaptive voice floor
+///    `effectiveVoiceFloor = (calibratedNoiseFloorDbfs + 5.5).clamp(-54.0, -36.0)`.
+///    - Speaking (`dBFS > effectiveVoiceFloor`): glides smoothly through each
+///      word's pre-calculated duration.
+///    - Dramatic pause (`dBFS <= effectiveVoiceFloor`): holds naturally for up
+///      to `1.8s`, then gently auto-glides forward (`0.78x` cruise) so Word #1
+///      or quiet takes NEVER freeze or stall.
+/// 3. **Optional Forward-Only SpeechRecognizer Anchor**: When OS speech
+///    recognition is active (Web/iOS), word matches ONLY nudge the cursor
+///    forward strictly within `+1..+4` speakable words ahead — never jumping
+///    backward, never stalling on missing STT callbacks, and never blanking out
+///    the active highlight.
+/// 4. **Curveball & Director Intercom Cursor Lock**: Persists `activeWordIndex`,
+///    `pausedWordIndex`, `scrollOffset`, and `teleprompterElapsedMs` inside this
+///    controller so mid-take UI rebuilds or Intercom clips pause and resume at
+///    the EXACT word without resetting to Word #1.
 class VoiceTeleprompterAligner extends ChangeNotifier {
-  static const int _kLookaheadWindowWords = 5;
-  static const int _kSilenceFreezeThresholdMs = 1800;
-  static const int _kMonitorTickMs = 100;
-  static const int _kAutoPaceWordIntervalMs = 410;
+  static const int _kLookaheadMaxForwardWords = 4;
+  static const int _kSilenceGlideThresholdMs = 1800;
+  static const int _kMonitorTickMs = 33;
+  static const double _kSilenceAutoGlideFactor = 0.78;
+  static const double _kTargetTakeSpanFraction = 0.85;
+  static const int _kDefaultTakeDurationMs = 30000;
   static const int _kAndroidMicLockDetectMs = 1500;
 
   static const Map<String, String> _kContractionEquivalents = <String, String>{
@@ -171,7 +197,12 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   final SpeechToText _speechToText = SpeechToText();
 
   List<TeleprompterToken> _tokens = <TeleprompterToken>[];
+  String _preparedScriptSignature = '';
+  int _takeDurationMs = _kDefaultTakeDurationMs;
   int _currentWordIndex = 0;
+  int? _pausedWordIndex;
+  double _scrollOffset = 0.0;
+  int _teleprompterElapsedMs = 0;
   int _totalSpeakableWords = 0;
   bool _isScriptCompleted = false;
 
@@ -185,7 +216,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   bool _isRestartPending = false;
   bool _isDisposed = false;
 
-  // Calibrated forensic vocal baseline pacing (from FusedVocalSuperTemplate)
+  // Calibrated forensic vocal baseline pacing
   double _baselineSpeechRateSyllablesPerSec = 3.5; // ~145 WPM default
   double _calibratedNoiseFloorDb = -52.0;
   double _lastPcmLiveDbfs = -72.0;
@@ -194,7 +225,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   bool _pcmVoiceActivityDetected = false;
   bool _singleOwnerPcmVadMode = false;
   bool _externalCoStarSpeaking = false;
-  double _pcmWordProgressMs = 0.0;
+  double _activeWordElapsedMs = 0.0;
 
   // Android exclusive CameraController audio-recording mic lock detection
   bool _isRecordingVideoWithAudio = false;
@@ -211,7 +242,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   int _deadAirAccumulatedMs = 0;
   int _longestSilenceMs = 0;
   bool _isSilenceWarningActive = false;
-  int _autoPaceVoiceAccumulatorMs = 0;
+  bool _isAutoGliding = false;
 
   // Progressive transcript tracking across STT restarts
   final List<String> _committedTranscriptChunks = <String>[];
@@ -221,11 +252,17 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   Timer? _monitorTimer;
   Timer? _restartTimer;
 
-  List<TeleprompterToken> get tokens => List<TeleprompterToken>.unmodifiable(_tokens);
+  List<TeleprompterToken> get tokens =>
+      List<TeleprompterToken>.unmodifiable(_tokens);
   int get currentWordIndex => _currentWordIndex;
+  int get activeWordIndex => _currentWordIndex;
+  int? get pausedWordIndex => _pausedWordIndex;
+  double get scrollOffset => _scrollOffset;
+  int get teleprompterElapsedMs => _teleprompterElapsedMs;
   int get totalSpeakableWords => _totalSpeakableWords;
   bool get isScriptCompleted => _isScriptCompleted;
   bool get isActive => _isActive;
+  bool get isAutoGliding => _isAutoGliding;
   bool get isPausedForCoStar => _isPausedForCoStar || _externalCoStarSpeaking;
   bool get isSingleOwnerPcmVadMode => _singleOwnerPcmVadMode;
   bool get isAndroidMicLockAutoPace => _androidMicLockAutoPace;
@@ -235,11 +272,39 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       !_externalCoStarSpeaking &&
       !_androidMicLockAutoPace;
   bool get isSpeechAvailable =>
-      (_singleOwnerPcmVadMode || _isSpeechAvailable) && !_androidMicLockAutoPace;
+      (_singleOwnerPcmVadMode || _isSpeechAvailable) &&
+      !_androidMicLockAutoPace;
   bool get autoPaceFallbackEnabled => _autoPaceFallbackEnabled;
   double get deadAirSeconds =>
       _androidMicLockAutoPace ? 0.0 : (_deadAirAccumulatedMs / 1000.0);
   int get longestSilenceMs => _androidMicLockAutoPace ? 0 : _longestSilenceMs;
+
+  /// Fractional progress (`0.0..1.0`) through the currently highlighted word.
+  double get activeWordProgress {
+    if (_tokens.isEmpty ||
+        _currentWordIndex < 0 ||
+        _currentWordIndex >= _tokens.length) {
+      return 0.0;
+    }
+    final double weight = _tokens[_currentWordIndex].wordWeightMs;
+    if (weight <= 1.0) return 0.0;
+    return (_activeWordElapsedMs / weight).clamp(0.0, 1.0).toDouble();
+  }
+
+  /// Adaptive voice activity floor derived from the actor's calibrated ambient
+  /// room floor (`(calibratedNoiseFloorDbfs + 5.5).clamp(-54.0, -36.0)`).
+  double get effectiveVoiceFloorDb {
+    final double floor =
+        _voiceBaseline?.ambientFloorDb ?? _calibratedNoiseFloorDb;
+    return (floor + 5.5).clamp(-54.0, -36.0).toDouble();
+  }
+
+  /// Persists scroll offset directly inside this controller so Curveball or
+  /// Director Intercom rebuilds never lose the actor's reading line.
+  void updateScrollOffset(double offset) {
+    if (!offset.isFinite) return;
+    _scrollOffset = math.max(0.0, offset);
+  }
 
   int get spokenWordCount {
     int count = 0;
@@ -276,44 +341,67 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     return parts.join(' ').trim();
   }
 
-  double get _voiceThresholdDb {
-    final double floor = _voiceBaseline?.ambientFloorDb ?? _calibratedNoiseFloorDb;
-    return (floor + 7.5).clamp(-52.0, -24.0).toDouble();
+  double get _voiceThresholdDb => effectiveVoiceFloorDb;
+
+  double get _singleOwnerVadGateDb => effectiveVoiceFloorDb;
+
+  double _currentTokenDurationMs() {
+    if (_tokens.isEmpty ||
+        _currentWordIndex < 0 ||
+        _currentWordIndex >= _tokens.length) {
+      return 360.0;
+    }
+    return _tokens[_currentWordIndex].wordWeightMs.clamp(150.0, 1400.0).toDouble();
   }
 
-  /// Real-time VAD gate for single-owner Android PCM16 pacing:
-  /// `max(ambientFloorDb + 5.5, -44.0)` clamped cleanly into usable speech range.
-  double get _singleOwnerVadGateDb {
-    final double floor = _voiceBaseline?.ambientFloorDb ?? _calibratedNoiseFloorDb;
-    return math.max(floor + 5.5, -44.0).clamp(-52.0, -28.0).toDouble();
-  }
-
-  int get _calibratedAutoPaceWordIntervalMs {
-    final double wordsPerSec =
-        (_baselineSpeechRateSyllablesPerSec / 1.45).clamp(1.2, 4.8).toDouble();
-    return (1000.0 / wordsPerSec).round().clamp(210, 780).toInt();
-  }
-
-  /// Tokenizes a script into speakable words and auto-bypassed `[STAGE CUES]`.
+  /// Tokenizes a script into speakable words (with pre-calculated syllable +
+  /// punctuation weights scaled to 85% of [takeDurationMs]) and auto-bypassed
+  /// bracketed `[STAGE CUES]`.
+  ///
+  /// When [preserveActiveTakeProgress] is true and the script is unchanged while
+  /// a take is actively running, preserves the current cursor & scroll offset.
   void prepareScript(
     String rawScript, {
     VoiceBaseline? voiceBaseline,
     bool autoPaceFallback = true,
+    int takeDurationMs = _kDefaultTakeDurationMs,
+    bool preserveActiveTakeProgress = false,
   }) {
-    _voiceBaseline = voiceBaseline;
+    final String signature = rawScript.trim();
     if (voiceBaseline != null) {
+      _voiceBaseline = voiceBaseline;
       _calibratedNoiseFloorDb = voiceBaseline.ambientFloorDb;
+    } else if (_voiceBaseline == null) {
+      _voiceBaseline = null;
     }
     _autoPaceFallbackEnabled = autoPaceFallback;
-    _tokens = _tokenizeScript(rawScript);
+
+    if (preserveActiveTakeProgress &&
+        _isActive &&
+        _tokens.isNotEmpty &&
+        signature == _preparedScriptSignature) {
+      _safeNotifyListeners();
+      return;
+    }
+
+    _preparedScriptSignature = signature;
+    _takeDurationMs = takeDurationMs.clamp(8000, 120000).toInt();
+    _tokens = _tokenizeScript(
+      rawScript,
+      takeDurationMs: _takeDurationMs,
+      speechRateSyllablesPerSec: _baselineSpeechRateSyllablesPerSec,
+    );
     _totalSpeakableWords = _tokens.where((t) => !t.isStageCue).length;
     _currentWordIndex = 0;
+    _pausedWordIndex = null;
+    _scrollOffset = 0.0;
+    _teleprompterElapsedMs = 0;
     _isScriptCompleted = _totalSpeakableWords == 0;
     _currentSilenceRunMs = 0;
     _deadAirAccumulatedMs = 0;
     _longestSilenceMs = 0;
     _isSilenceWarningActive = false;
-    _autoPaceVoiceAccumulatorMs = 0;
+    _isAutoGliding = false;
     _isRecordingVideoWithAudio = false;
     _liveListenElapsedMs = 0;
     _receivedAnySttResult = false;
@@ -325,7 +413,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _pcmVoiceActivityDetected = false;
     _singleOwnerPcmVadMode = false;
     _externalCoStarSpeaking = false;
-    _pcmWordProgressMs = 0.0;
+    _activeWordElapsedMs = 0.0;
     _committedTranscriptChunks.clear();
     _currentSessionTranscript = '';
     _processedSessionWordCount = 0;
@@ -381,10 +469,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   }
 
   /// Feeds real-time single-owner microphone dBFS, facial mouth aperture, and
-  /// Co-Star speaking status into the teleprompter aligner (~50–100ms cadence).
-  ///
-  /// Drives Android Single-Owner PCM VAD + Speaking-Cadence Pacing without
-  /// launching `SpeechRecognizer` concurrently against `AudioRecorder`.
+  /// Co-Star speaking status into the teleprompter aligner.
   void ingestLiveMicTelemetry({
     required double dbFs,
     required double mouthAperture,
@@ -397,6 +482,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     }
     if (isCoStarSpeaking || _isPausedForCoStar) {
       _currentSilenceRunMs = 0;
+      _isAutoGliding = false;
       if (_isSilenceWarningActive) {
         _isSilenceWarningActive = false;
         _safeNotifyListeners();
@@ -407,11 +493,10 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _lastPcmLiveDbfs = dbFs.clamp(-72.0, 0.0).toDouble();
     _lastPcmFrameEpochMs = DateTime.now().millisecondsSinceEpoch;
 
-    final double gateDb =
-        _singleOwnerPcmVadMode ? _singleOwnerVadGateDb : _voiceThresholdDb;
-    if (_lastPcmLiveDbfs > gateDb) {
+    if (_lastPcmLiveDbfs > effectiveVoiceFloorDb) {
       _pcmVoiceActivityDetected = true;
       _currentSilenceRunMs = 0;
+      _isAutoGliding = false;
       if (_isSilenceWarningActive) {
         _isSilenceWarningActive = false;
         _safeNotifyListeners();
@@ -419,21 +504,22 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     }
   }
 
-  /// Manual tap-to-advance helper available during Calibrated Auto-Pace Mode.
+  /// Manual tap-to-advance helper available anytime during an active take.
   void advanceWordManually() {
     if (_isDisposed || !_isActive || _isScriptCompleted) return;
-    _autoPaceVoiceAccumulatorMs = 0;
-    _pcmWordProgressMs = 0.0;
+    _activeWordElapsedMs = 0.0;
+    _currentSilenceRunMs = 0;
+    _isAutoGliding = false;
     _advanceOneTokenForVoiceActiveFallback();
   }
 
-  /// Starts live teleprompter sync + silence monitoring.
+  /// Starts live hybrid teleprompter sync + silence monitoring.
   ///
-  /// When [useSingleOwnerPcmVadMode] is `true` (Android live takes where
-  /// `ForensicVocalEngine` owns the single hardware PCM16 mic stream), NEVER
-  /// starts `speech_to_text` (`SpeechRecognizer`) so Android never starves the
-  /// live mic stream. Instead drives Real-Time VAD + Speaking-Cadence Pacing
-  /// via `ingestLiveMicTelemetry(...)`.
+  /// Runs the high-frequency Acoustic-VAD + Syllable-Weighted engine on ALL
+  /// platforms (Android single-owner PCM, iOS, and Web) so Word #1 NEVER
+  /// stalls waiting for OS `SpeechRecognizer` callbacks. On non-single-owner
+  /// platforms where `speech_to_text` is available, `SpeechRecognizer` runs as
+  /// an optional forward-only `+1..+4` word lookahead anchor.
   Future<void> startListening({
     double Function()? liveMicDbProvider,
     bool Function()? mouthMotionProvider,
@@ -447,6 +533,11 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _isActive = true;
     _isPausedForCoStar = startPausedForCoStar;
     _externalCoStarSpeaking = startPausedForCoStar;
+    if (startPausedForCoStar) {
+      _pausedWordIndex = _currentWordIndex;
+    } else {
+      _pausedWordIndex = null;
+    }
     _isRecordingVideoWithAudio = isRecordingVideoWithAudio;
     _singleOwnerPcmVadMode = useSingleOwnerPcmVadMode;
     _liveListenElapsedMs = 0;
@@ -455,8 +546,10 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _androidMicLockAutoPace = false;
     _currentSilenceRunMs = 0;
     _isSilenceWarningActive = false;
-    _autoPaceVoiceAccumulatorMs = 0;
-    _pcmWordProgressMs = 0.0;
+    _isAutoGliding = false;
+    _activeWordElapsedMs = 0.0;
+    _advanceCursorPastStageCues();
+    _markActiveCursorToken();
 
     if (_singleOwnerPcmVadMode) {
       // Strictly keep OS SpeechRecognizer closed while AudioRecorder owns PCM16.
@@ -474,6 +567,10 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       return;
     }
 
+    // Start primary Acoustic-VAD ticker immediately before async STT init so
+    // Word #1 glides with zero delay.
+    _startMonitorLoop();
+
     if (!_isSpeechInitialized) {
       _isSpeechInitialized = true;
       try {
@@ -487,20 +584,26 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       }
     }
 
-    _startMonitorLoop();
     if (!_isPausedForCoStar && _isSpeechAvailable) {
       unawaited(_openSpeechListenSession());
     }
     _safeNotifyListeners();
   }
 
-  /// Half-Duplex Echo Guard: immediately pauses STT/VAD and freezes silence/dead-air
-  /// counters while a Single-Player Co-Star or Director Intercom `.mp3` plays.
+  /// Curveball & Director Intercom Cursor Lock:
+  /// Immediately freezes progression at the EXACT current word without
+  /// resetting `_currentWordIndex`, highlight state, or `_scrollOffset`.
+  Future<void> pauseForCurveballOrIntercom() => pauseForCoStarAudio();
+
+  /// Half-Duplex Echo Guard: immediately pauses STT/VAD and locks the exact
+  /// active word index while a Co-Star or Director Intercom `.mp3` plays.
   Future<void> pauseForCoStarAudio() async {
     if (_isDisposed) return;
+    _pausedWordIndex ??= _currentWordIndex;
     _isPausedForCoStar = true;
     _externalCoStarSpeaking = true;
     _isSilenceWarningActive = false;
+    _isAutoGliding = false;
     _currentSilenceRunMs = 0;
     _restartTimer?.cancel();
     _restartTimer = null;
@@ -513,18 +616,33 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
         await _speechToText.stop();
       } catch (_) {}
     }
+    // Keep current token visually highlighted while paused.
+    _markActiveCursorToken();
     _safeNotifyListeners();
   }
 
-  /// Resumes live voice-synced recognition cleanly after the 180ms echo-tail buffer.
+  /// Resumes cleanly from the EXACT locked `_pausedWordIndex` after Curveball
+  /// or Director Intercom finishes (never resetting back to Word #1).
+  Future<void> resumeFromExactWordIndex() => resumeAfterCoStarAudio();
+
+  /// Resumes live hybrid recognition cleanly from the exact paused word index
+  /// after the 180ms echo-tail buffer.
   Future<void> resumeAfterCoStarAudio() async {
     if (_isDisposed || !_isActive) return;
+    if (_pausedWordIndex != null && _tokens.isNotEmpty) {
+      _currentWordIndex =
+          _pausedWordIndex!.clamp(0, _tokens.length).toInt();
+      _advanceCursorPastStageCues();
+      _markActiveCursorToken();
+    }
+    _pausedWordIndex = null;
     _isPausedForCoStar = false;
     _externalCoStarSpeaking = false;
     _currentSilenceRunMs = 0;
     _isSilenceWarningActive = false;
-    _autoPaceVoiceAccumulatorMs = 0;
-    _pcmWordProgressMs = 0.0;
+    _isAutoGliding = false;
+    // Preserve partial progress gently capped so cursor never double-jumps.
+    _activeWordElapsedMs = _activeWordElapsedMs.clamp(0.0, 120.0).toDouble();
     if (!_singleOwnerPcmVadMode && _isSpeechAvailable) {
       unawaited(_openSpeechListenSession());
     }
@@ -536,7 +654,9 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _isActive = false;
     _isPausedForCoStar = false;
     _externalCoStarSpeaking = false;
+    _pausedWordIndex = null;
     _isSilenceWarningActive = false;
+    _isAutoGliding = false;
     _monitorTimer?.cancel();
     _monitorTimer = null;
     _restartTimer?.cancel();
@@ -555,7 +675,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   /// Builds the final structured speech & silence report for `TriModalJudgingEngine`.
   VoiceTeleprompterReport buildReport() {
     final bool hasEffectiveVoiceSync =
-        _singleOwnerPcmVadMode || _isSpeechAvailable;
+        _singleOwnerPcmVadMode || _isSpeechAvailable || _pcmVoiceActivityDetected;
     return VoiceTeleprompterReport(
       spokenWordCount: spokenWordCount,
       skippedWordCount: skippedWordCount,
@@ -567,7 +687,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       speechRecognitionAvailable:
           hasEffectiveVoiceSync && !_androidMicLockAutoPace,
       usedAutoPaceFallback: _androidMicLockAutoPace ||
-          (!hasEffectiveVoiceSync && _autoPaceFallbackEnabled),
+          (!_isSpeechAvailable && _autoPaceFallbackEnabled),
       androidMicLockBypassed: _androidMicLockAutoPace,
     );
   }
@@ -681,10 +801,16 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     if (anyAdvanced) {
       _currentSilenceRunMs = 0;
       _isSilenceWarningActive = false;
+      _isAutoGliding = false;
+      _activeWordElapsedMs = 0.0;
       _safeNotifyListeners();
     }
   }
 
+  /// Forward-only SpeechRecognizer lookahead anchor:
+  /// Matches strictly against the current word or `+1..+4` speakable words
+  /// ahead (`_kLookaheadMaxForwardWords = 4`). NEVER jumps backward and NEVER
+  /// clears the active highlight.
   bool _matchSpokenWordAgainstWindow(String spokenNormalized) {
     if (_isScriptCompleted || spokenNormalized.isEmpty) return false;
     _advanceCursorPastStageCues();
@@ -693,10 +819,11 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       return false;
     }
 
-    // Collect up to 5 upcoming speakable (non-stage-cue) tokens.
+    // Collect active speakable word + up to 4 forward speakable tokens (+1..+4).
     final candidateIndices = <int>[];
     for (int i = _currentWordIndex;
-        i < _tokens.length && candidateIndices.length < _kLookaheadWindowWords;
+        i < _tokens.length &&
+            candidateIndices.length <= _kLookaheadMaxForwardWords;
         i++) {
       if (!_tokens[i].isStageCue) {
         candidateIndices.add(i);
@@ -709,6 +836,8 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
 
     int? matchedTokenIdx;
     for (final idx in candidateIndices) {
+      // Forward-only guarantee: never match behind _currentWordIndex.
+      if (idx < _currentWordIndex) continue;
       if (_wordsFuzzyMatch(_tokens[idx].normalizedText, spokenNormalized)) {
         matchedTokenIdx = idx;
         break;
@@ -716,7 +845,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     }
     if (matchedTokenIdx == null) return false;
 
-    // Mark jumped-over speakable tokens as skipped, matched token as spoken.
+    // Mark jumped-over speakable tokens as spoken/skipped cleanly without blanking.
     for (int i = _currentWordIndex; i < matchedTokenIdx; i++) {
       if (!_tokens[i].isStageCue && _tokens[i].state != WordState.spoken) {
         _tokens[i].state = WordState.skipped;
@@ -748,6 +877,9 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       return;
     }
 
+    _teleprompterElapsedMs += _kMonitorTickMs;
+    _liveListenElapsedMs += _kMonitorTickMs;
+
     final int nowMs = DateTime.now().millisecondsSinceEpoch;
     final bool hasFreshPcmFrame =
         _lastPcmFrameEpochMs > 0 && (nowMs - _lastPcmFrameEpochMs) <= 750;
@@ -766,49 +898,12 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       effectiveDb = _lastSttSoundLevelDb;
     }
 
-    // Android Single-Owner PCM16 VAD + Speaking-Cadence Pacing Mode:
-    // AudioRecorder owns the mic cleanly (zero SpeechRecognizer collision).
-    // Advances teleprompter words proportionally to vocal energy while
-    // `dbFs > max(ambientFloorDb + 5.5, -44.0)` and freezes with a clear
-    // silence warning after >1.8s of genuine silence.
-    if (_singleOwnerPcmVadMode) {
-      final double gateDb = _singleOwnerVadGateDb;
-      final bool hasMouthMotion =
-          _liveMouthAperture >= 0.14 || (_mouthMotionProvider?.call() ?? false);
-      final bool isActivelySpeaking = effectiveDb > gateDb ||
-          (hasMouthMotion && effectiveDb > (gateDb - 2.5));
-
-      if (isActivelySpeaking) {
-        _pcmVoiceActivityDetected = true;
-        _currentSilenceRunMs = 0;
-        if (_isSilenceWarningActive) {
-          _isSilenceWarningActive = false;
-          _safeNotifyListeners();
-        }
-        final double energyOverGate =
-            (effectiveDb - gateDb).clamp(0.0, 26.0).toDouble();
-        final double energyPaceMultiplier =
-            (0.92 + ((energyOverGate / 26.0) * 0.28)).clamp(0.88, 1.25).toDouble();
-        _pcmWordProgressMs += _kMonitorTickMs * energyPaceMultiplier;
-        final double wordIntervalMs =
-            _calibratedAutoPaceWordIntervalMs.toDouble();
-        while (_pcmWordProgressMs >= wordIntervalMs && !_isScriptCompleted) {
-          _pcmWordProgressMs -= wordIntervalMs;
-          _advanceOneTokenForVoiceActiveFallback();
-        }
-      } else {
-        _pcmWordProgressMs = math.max(0.0, _pcmWordProgressMs - 25.0);
-        _accumulateSilenceTick();
-      }
-      return;
-    }
-
     // Legacy Android CameraController exclusive hardware mic lock detection
-    // (only applicable when video recording itself holds audio lock).
-    _liveListenElapsedMs += _kMonitorTickMs;
+    // (when video recording itself holds audio lock).
     final bool isAndroidPlatform =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-    if (!_androidMicLockAutoPace &&
+    if (!_singleOwnerPcmVadMode &&
+        !_androidMicLockAutoPace &&
         isAndroidPlatform &&
         _isRecordingVideoWithAudio &&
         _liveListenElapsedMs >= _kAndroidMicLockDetectMs &&
@@ -819,7 +914,6 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       _deadAirAccumulatedMs = 0;
       _longestSilenceMs = 0;
       _isSilenceWarningActive = false;
-      _autoPaceVoiceAccumulatorMs = 0;
       _restartTimer?.cancel();
       _restartTimer = null;
       _isRestartPending = false;
@@ -832,61 +926,72 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       _safeNotifyListeners();
     }
 
+    final double gateDb = _singleOwnerPcmVadMode
+        ? _singleOwnerVadGateDb
+        : _voiceThresholdDb;
+    final bool hasMouthMotion =
+        _liveMouthAperture >= 0.12 || (_mouthMotionProvider?.call() ?? false);
+    final bool isActivelySpeaking = effectiveDb > gateDb ||
+        (hasMouthMotion && effectiveDb > (gateDb - 2.5));
+
+    // When legacy Android mic lock bypass is active, glide smoothly on the
+    // syllable-weighted clock with zero silence warnings.
     if (_androidMicLockAutoPace) {
       _currentSilenceRunMs = 0;
       _isSilenceWarningActive = false;
-      _autoPaceVoiceAccumulatorMs += _kMonitorTickMs;
-      if (_autoPaceVoiceAccumulatorMs >= _calibratedAutoPaceWordIntervalMs) {
-        _autoPaceVoiceAccumulatorMs = 0;
-        _advanceOneTokenForVoiceActiveFallback();
-      }
+      _isAutoGliding = true;
+      _advanceSyllableClock(deltaMs: _kMonitorTickMs.toDouble());
       return;
     }
 
-    final bool isMicAboveFloor = effectiveDb > _voiceThresholdDb;
-    final bool hasMouthMotion =
-        _liveMouthAperture >= 0.14 || (_mouthMotionProvider?.call() ?? false);
-
-    // Voice-Activity Pacing Fallback when OS STT is unavailable (e.g. Safari/Firefox)
-    final bool usePcmVoiceActivityPacing = !_isSpeechAvailable ||
-        (hasFreshPcmFrame && !_receivedAnySttResult && _autoPaceFallbackEnabled);
-
-    if (usePcmVoiceActivityPacing) {
-      final bool isActivelyVocalizing = isMicAboveFloor &&
-          (hasFreshPcmFrame ||
-              hasMouthMotion ||
-              effectiveDb >= (_voiceThresholdDb + 2.0));
-      if (isActivelyVocalizing) {
-        _currentSilenceRunMs = 0;
-        if (_isSilenceWarningActive) {
-          _isSilenceWarningActive = false;
-          _safeNotifyListeners();
-        }
-        if (_autoPaceFallbackEnabled || _pcmVoiceActivityDetected) {
-          _autoPaceVoiceAccumulatorMs += _kMonitorTickMs;
-          if (_autoPaceVoiceAccumulatorMs >=
-              _calibratedAutoPaceWordIntervalMs) {
-            _autoPaceVoiceAccumulatorMs = 0;
-            _advanceOneTokenForVoiceActiveFallback();
-          }
-        }
-      } else {
-        _autoPaceVoiceAccumulatorMs = 0;
-        _accumulateSilenceTick();
+    if (isActivelySpeaking) {
+      _pcmVoiceActivityDetected = true;
+      _currentSilenceRunMs = 0;
+      _isAutoGliding = false;
+      if (_isSilenceWarningActive) {
+        _isSilenceWarningActive = false;
+        _safeNotifyListeners();
       }
+      // Subtle responsive energy scaling around the syllable-weighted clock.
+      final double snrOverGate =
+          (effectiveDb - gateDb).clamp(0.0, 26.0).toDouble();
+      final double energyMultiplier =
+          (0.95 + ((snrOverGate / 26.0) * 0.23)).clamp(0.92, 1.18).toDouble();
+      _advanceSyllableClock(deltaMs: _kMonitorTickMs * energyMultiplier);
       return;
     }
 
-    // Primary Speech-Synced Mode (Web Chrome/Edge & iOS STT):
-    _accumulateSilenceTick(
-      hasAcousticOrFacialActivity: isMicAboveFloor && hasMouthMotion,
-    );
+    // Silence / dramatic pause handling:
+    // Hold naturally for up to 1.8s on genuine dramatic beats, then gently
+    // auto-glide forward (0.78x cruise speed) so the actor is NEVER stuck
+    // staring at a frozen Word #1.
+    _accumulateSilenceTick(hasAcousticOrFacialActivity: hasMouthMotion);
+    if (_currentSilenceRunMs >= _kSilenceGlideThresholdMs &&
+        _autoPaceFallbackEnabled) {
+      _isAutoGliding = true;
+      _advanceSyllableClock(
+        deltaMs: _kMonitorTickMs * _kSilenceAutoGlideFactor,
+      );
+    }
+  }
+
+  void _advanceSyllableClock({required double deltaMs}) {
+    if (_isScriptCompleted || _tokens.isEmpty) return;
+    _activeWordElapsedMs += deltaMs;
+    bool moved = false;
+    while (!_isScriptCompleted) {
+      final double currentWeight = _currentTokenDurationMs();
+      if (_activeWordElapsedMs < currentWeight) break;
+      _activeWordElapsedMs -= currentWeight;
+      _advanceOneTokenForVoiceActiveFallback(notify: false);
+      moved = true;
+    }
+    if (moved) {
+      _safeNotifyListeners();
+    }
   }
 
   void _accumulateSilenceTick({bool hasAcousticOrFacialActivity = false}) {
-    // Give a small grace slope when actor is visibly/audibly mid-phrase while STT
-    // delivers the next partial result, but still freeze & trigger warning after 1.8s
-    // if no script words match.
     final int incrementMs = hasAcousticOrFacialActivity
         ? (_kMonitorTickMs * 0.75).round()
         : _kMonitorTickMs;
@@ -895,7 +1000,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       _longestSilenceMs = _currentSilenceRunMs;
     }
 
-    if (_currentSilenceRunMs >= _kSilenceFreezeThresholdMs) {
+    if (_currentSilenceRunMs >= _kSilenceGlideThresholdMs) {
       _deadAirAccumulatedMs += _kMonitorTickMs;
       if (!_isSilenceWarningActive) {
         _isSilenceWarningActive = true;
@@ -904,18 +1009,18 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     }
   }
 
-  void _advanceOneTokenForVoiceActiveFallback() {
+  void _advanceOneTokenForVoiceActiveFallback({bool notify = true}) {
     _advanceCursorPastStageCues();
     if (_currentWordIndex >= _tokens.length) {
       _isScriptCompleted = true;
-      _safeNotifyListeners();
+      if (notify) _safeNotifyListeners();
       return;
     }
     _tokens[_currentWordIndex].state = WordState.spoken;
     _currentWordIndex += 1;
     _advanceCursorPastStageCues();
     _markActiveCursorToken();
-    _safeNotifyListeners();
+    if (notify) _safeNotifyListeners();
   }
 
   void _advanceCursorPastStageCues() {
@@ -933,14 +1038,16 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     for (int i = 0; i < _tokens.length; i++) {
       if (_tokens[i].isStageCue) continue;
       if (_tokens[i].state == WordState.active && i != _currentWordIndex) {
-        _tokens[i].state = WordState.upcoming;
+        _tokens[i].state =
+            i < _currentWordIndex ? WordState.spoken : WordState.upcoming;
       }
     }
     if (_currentWordIndex < _tokens.length &&
         !_tokens[_currentWordIndex].isStageCue) {
       _tokens[_currentWordIndex].state = WordState.active;
       _isScriptCompleted = false;
-    } else if (_totalSpeakableWords > 0 && _currentWordIndex >= _tokens.length) {
+    } else if (_totalSpeakableWords > 0 &&
+        _currentWordIndex >= _tokens.length) {
       _isScriptCompleted = true;
     }
   }
@@ -954,29 +1061,117 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _processedSessionWordCount = 0;
   }
 
-  static List<TeleprompterToken> _tokenizeScript(String rawScript) {
-    final result = <TeleprompterToken>[];
-    final cleaned = rawScript.trim();
-    if (cleaned.isEmpty) return result;
+  /// Counts approximate English syllables in a normalized word (`>= 1`).
+  static int estimateSyllables(String normalizedWord) {
+    final w = normalizedWord.trim().toLowerCase();
+    if (w.isEmpty) return 1;
+    if (w.length <= 3) return 1;
+    String stem = w;
+    if (stem.endsWith('e') &&
+        !stem.endsWith('le') &&
+        stem.length > 3) {
+      stem = stem.substring(0, stem.length - 1);
+    }
+    final matches = RegExp(r'[aeiouy]+').allMatches(stem).length;
+    return matches.clamp(1, 7).toInt();
+  }
 
-    // Preserve bracketed `[STAGE CUES]` as italic cyan tokens bypassed by STT.
+  /// Computes dramatic punctuation beat weight for trailing punctuation.
+  static double _punctuationBeatWeight(String rawSegment) {
+    final s = rawSegment.trim();
+    if (s.isEmpty) return 0.0;
+    if (s.endsWith('...') || s.endsWith('…')) return 2.1;
+    final String last = s.substring(s.length - 1);
+    if (last == '.' || last == '!' || last == '?' || last == '—') {
+      return 1.8;
+    }
+    if (last == ',' || last == ';' || last == ':') {
+      return 0.9;
+    }
+    return 0.0;
+  }
+
+  static List<TeleprompterToken> _tokenizeScript(
+    String rawScript, {
+    int takeDurationMs = _kDefaultTakeDurationMs,
+    double speechRateSyllablesPerSec = 3.5,
+  }) {
+    final cleaned = rawScript.trim();
+    if (cleaned.isEmpty) return <TeleprompterToken>[];
+
+    // Preserve bracketed `[STAGE CUES]` (e.g., `[LEAN IN · WHISPER]`,
+    // `[SNAP INTO RAGE · ROAR]`, `[FREEZE · DEAD-EYED]`) as non-blocking cues
+    // so they are NEVER counted as spoken words or allowed to stall the cursor.
     final regex = RegExp(r'\[[^\]]+\]|[^\s]+');
+    final rawSegments = <({
+      int index,
+      String displayText,
+      String normalizedText,
+      bool isStageCue,
+      int syllables,
+      double punctWeight,
+      double rawUnitWeight,
+    })>[];
+
     int idx = 0;
+    double totalRawWeight = 0.0;
+    int speakableCount = 0;
+
     for (final match in regex.allMatches(cleaned)) {
       final segment = match.group(0)?.trim() ?? '';
       if (segment.isEmpty) continue;
       final bool isCue = segment.startsWith('[') && segment.endsWith(']');
       final String norm = isCue ? '' : _normalizeWord(segment);
-      // Treat standalone punctuation tokens (e.g., "—", "...") as non-blocking cues
-      // so actors are never stuck trying to pronounce a dash.
       final bool treatAsBypass = isCue || norm.isEmpty;
+      final int syllables = treatAsBypass ? 0 : estimateSyllables(norm);
+      final double punct = treatAsBypass ? 0.0 : _punctuationBeatWeight(segment);
+      final double unitWeight = treatAsBypass ? 0.0 : (syllables * 1.0 + 0.55 + punct);
+      if (!treatAsBypass) {
+        totalRawWeight += unitWeight;
+        speakableCount += 1;
+      }
+      rawSegments.add((
+        index: idx++,
+        displayText: segment,
+        normalizedText: norm,
+        isStageCue: treatAsBypass,
+        syllables: syllables,
+        punctWeight: punct,
+        rawUnitWeight: unitWeight,
+      ));
+    }
+
+    // Scale pre-calculated syllable+punctuation weights to span 85% of the
+    // active take duration (`25.5s` for a `30s` take), bounded naturally for
+    // very short scripts so 6-word scenes don't drag over 4 seconds per word.
+    final double maxTargetSpanMs =
+        (takeDurationMs * _kTargetTakeSpanFraction).clamp(6000.0, 96000.0).toDouble();
+    final double naturalSpeechSpanMs = totalRawWeight > 0
+        ? (totalRawWeight * (1000.0 / speechRateSyllablesPerSec.clamp(2.2, 5.2)))
+        : maxTargetSpanMs;
+    final double minReasonableSpanMs =
+        math.min(maxTargetSpanMs, math.max(speakableCount * 240.0, 3500.0));
+    final double effectiveTargetSpanMs = speakableCount >= 24
+        ? maxTargetSpanMs
+        : naturalSpeechSpanMs.clamp(minReasonableSpanMs, maxTargetSpanMs).toDouble();
+
+    final result = <TeleprompterToken>[];
+    for (final seg in rawSegments) {
+      final double weightedMs = seg.isStageCue || totalRawWeight <= 0.0
+          ? 0.0
+          : ((seg.rawUnitWeight / totalRawWeight) * effectiveTargetSpanMs)
+              .clamp(165.0, 1180.0)
+              .toDouble();
       result.add(
         TeleprompterToken(
-          index: idx++,
-          displayText: segment,
-          normalizedText: norm,
-          isStageCue: treatAsBypass,
+          index: seg.index,
+          displayText: seg.displayText,
+          normalizedText: seg.normalizedText,
+          isStageCue: seg.isStageCue,
           state: WordState.upcoming,
+          syllableCount: seg.syllables,
+          punctuationBeatWeight: seg.punctWeight,
+          wordWeightMs: weightedMs,
         ),
       );
     }

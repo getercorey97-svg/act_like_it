@@ -80,7 +80,10 @@ class FeedbackEngine {
     }
   }
 
-  static List<String> _poolForScore(double compositeScore) {
+  static List<String> _poolForScore(
+    double compositeScore, {
+    bool suppressRobotRoast = false,
+  }) {
     if (compositeScore >= standingOvationThreshold) {
       return standingOvationVariations;
     } else if (compositeScore >= highScoreThreshold) {
@@ -88,6 +91,11 @@ class FeedbackEngine {
     } else if (compositeScore >= mixedReviewsThreshold) {
       return mixedReviewsVariations;
     } else {
+      if (suppressRobotRoast) {
+        return lowScoreVariations
+            .where((line) => !line.toLowerCase().contains('not a robot'))
+            .toList(growable: false);
+      }
       return lowScoreVariations;
     }
   }
@@ -97,8 +105,12 @@ class FeedbackEngine {
   static String getFeedbackForScore(
     double compositeScore, {
     int? seed,
+    bool suppressRobotRoast = false,
   }) {
-    final pool = _poolForScore(compositeScore);
+    final pool = _poolForScore(
+      compositeScore,
+      suppressRobotRoast: suppressRobotRoast,
+    );
     final index = seed != null
         ? seed.abs() % pool.length
         : (compositeScore * 10).round().abs() % pool.length;
@@ -106,15 +118,29 @@ class FeedbackEngine {
   }
 
   /// Returns a random variation from the exact tier pool for [compositeScore].
-  static String getRandomFeedbackForScore(double compositeScore) {
-    final pool = _poolForScore(compositeScore);
+  static String getRandomFeedbackForScore(
+    double compositeScore, {
+    bool suppressRobotRoast = false,
+  }) {
+    final pool = _poolForScore(
+      compositeScore,
+      suppressRobotRoast: suppressRobotRoast,
+    );
     final randomIndex = math.Random().nextInt(pool.length);
     return pool[randomIndex];
   }
 
   /// Alias for getFeedbackForScore matching PerformanceFeedbackEngine signature.
-  static String selectFeedback(double compositeScore, {int? seed}) =>
-      getFeedbackForScore(compositeScore, seed: seed);
+  static String selectFeedback(
+    double compositeScore, {
+    int? seed,
+    bool suppressRobotRoast = false,
+  }) =>
+      getFeedbackForScore(
+        compositeScore,
+        seed: seed,
+        suppressRobotRoast: suppressRobotRoast,
+      );
 }
 
 /// Backward-compatibility alias for PerformanceFeedbackEngine
@@ -125,11 +151,13 @@ typedef PerformanceFeedbackEngine = FeedbackEngine;
 class DynamicFeedbackBanner extends StatelessWidget {
   final double compositeScore;
   final int? seed;
+  final bool suppressRobotRoast;
 
   const DynamicFeedbackBanner({
     super.key,
     required this.compositeScore,
     this.seed,
+    this.suppressRobotRoast = false,
   });
 
   @override
@@ -139,6 +167,7 @@ class DynamicFeedbackBanner extends StatelessWidget {
     final String verdictText = FeedbackEngine.getFeedbackForScore(
       compositeScore,
       seed: seed,
+      suppressRobotRoast: suppressRobotRoast,
     );
     final bool isPositive = compositeScore >= FeedbackEngine.highScoreThreshold;
 

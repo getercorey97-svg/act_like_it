@@ -35,6 +35,7 @@ import 'story/dashboard_solo_hub_cards.dart';
 import 'story/living_media_card.dart';
 import 'story/story_asset_registry.dart';
 import 'dojo/acting_warmup_dojo_screen.dart';
+import 'ui/crisp_cinema_backdrop.dart';
 import 'ui/escalade_vip_dashboard.dart';
 import 'ui/studio_quick_jump_bar.dart';
 import 'ui/studio_settings_screen.dart';
@@ -1227,6 +1228,12 @@ class _LivingMarqueeDashboardScreenState
             return Stack(
               fit: StackFit.expand,
               children: [
+                const Positioned.fill(
+                  child: CrispCinemaBackdrop(
+                    palette: CrispCinemaPalette.crimsonVelvet,
+                    intensity: 0.9,
+                  ),
+                ),
                 RepaintBoundary(
                   child: Transform.translate(
                     offset: Offset(povStepSwayX, povStepBobY),

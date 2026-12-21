@@ -957,7 +957,7 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
               backgroundColor: _isSignUpMode
                   ? const Color(0xFFA855F7)
                   : const Color(0xFF06B6D4),
-              foregroundColor: const Color(0xFF07090E),
+              foregroundColor: const Color(0xFF090C14),
               padding: const EdgeInsets.symmetric(vertical: 15),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -970,13 +970,14 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.2,
-                      color: Color(0xFF07090E),
+                      color: Color(0xFF090C14),
                     ),
                   )
                 : Icon(
                     _isSignUpMode
                         ? Icons.confirmation_number_rounded
                         : Icons.login_rounded,
+                    color: const Color(0xFF090C14),
                   ),
             label: Text(
               _isSignUpMode
@@ -985,8 +986,9 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
               style: const TextStyle(
                 fontFamily: 'monospace',
                 fontSize: 12,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,
+                color: Color(0xFF090C14),
               ),
             ),
           ),

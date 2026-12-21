@@ -20,6 +20,7 @@ class AudioProsodySummary {
   final bool hasRealMicTelemetry;
   final bool voiceBaselineApplied;
   final double calibratedSpeechThresholdDb;
+  final double calibratedNoiseFloorDb;
   final double calibratedDynamicRatio;
 
   const AudioProsodySummary({
@@ -35,7 +36,8 @@ class AudioProsodySummary {
     required this.postCurveballAvgDb,
     required this.hasRealMicTelemetry,
     this.voiceBaselineApplied = false,
-    this.calibratedSpeechThresholdDb = -35.0,
+    this.calibratedSpeechThresholdDb = -46.5,
+    this.calibratedNoiseFloorDb = -52.0,
     this.calibratedDynamicRatio = 1.0,
   });
 
@@ -53,7 +55,8 @@ class AudioProsodySummary {
       postCurveballAvgDb: -60.0,
       hasRealMicTelemetry: false,
       voiceBaselineApplied: false,
-      calibratedSpeechThresholdDb: -35.0,
+      calibratedSpeechThresholdDb: -46.5,
+      calibratedNoiseFloorDb: -52.0,
       calibratedDynamicRatio: 1.0,
     );
   }
@@ -101,6 +104,8 @@ class AudioProsodySummary {
         'voice_baseline_applied': voiceBaselineApplied,
         'calibrated_speech_threshold_db':
             double.parse(calibratedSpeechThresholdDb.toStringAsFixed(2)),
+        'calibrated_noise_floor_db':
+            double.parse(calibratedNoiseFloorDb.toStringAsFixed(2)),
         'calibrated_dynamic_ratio':
             double.parse(calibratedDynamicRatio.toStringAsFixed(3)),
       };
@@ -121,8 +126,7 @@ class _ProsodyTick {
 /// Real-time 10Hz acoustic prosody sampler driven by LiveKit/hardware mic levels
 /// and optionally calibrated by each actor's persistent [VoiceBaseline].
 class AudioProsodySampler {
-  static const double _defaultActiveSpeechThresholdDb = -35.0;
-  static const double _defaultPauseSilenceThresholdDb = -40.0;
+  static const double _defaultCalibratedNoiseFloorDb = -52.0;
 
   final List<_ProsodyTick> _ticks = <_ProsodyTick>[];
   VoiceBaseline? _voiceBaseline;
@@ -175,13 +179,17 @@ class AudioProsodySampler {
     _hasPreviewHardwareSignal = false;
   }
 
+  double get calibratedNoiseFloorDb =>
+      (_voiceBaseline?.ambientNoiseDb ?? _defaultCalibratedNoiseFloorDb)
+          .clamp(-68.0, -24.0)
+          .toDouble();
+
+  /// Adaptive voice activity floor: `(calibratedNoiseFloorDb + 5.5).clamp(-54.0, -36.0)`.
   double get _activeSpeechThresholdDb =>
-      _voiceBaseline?.activeSpeechThresholdDb ?? _defaultActiveSpeechThresholdDb;
+      (calibratedNoiseFloorDb + 5.5).clamp(-54.0, -36.0).toDouble();
 
   double get _pauseSilenceThresholdDb =>
-      _voiceBaseline != null
-          ? (_voiceBaseline!.ambientNoiseDb + 4.0).clamp(-55.0, -24.0).toDouble()
-          : _defaultPauseSilenceThresholdDb;
+      (calibratedNoiseFloorDb + 3.5).clamp(-56.0, -38.0).toDouble();
 
   void setVoiceBaseline(VoiceBaseline? baseline) {
     _voiceBaseline = baseline;
@@ -379,6 +387,7 @@ class AudioProsodySampler {
       hasRealMicTelemetry: anyHardware,
       voiceBaselineApplied: _voiceBaseline?.isCustomCalibrated == true,
       calibratedSpeechThresholdDb: speechThreshold,
+      calibratedNoiseFloorDb: calibratedNoiseFloorDb,
       calibratedDynamicRatio: calibratedDynamicRatio,
     );
   }
@@ -459,6 +468,15 @@ class AudioProsodySampler {
       'voiceBaselineApplied': summary.voiceBaselineApplied,
       'calibratedSpeechThresholdDb':
           double.parse(summary.calibratedSpeechThresholdDb.toStringAsFixed(2)),
+      'calibratedNoiseFloorDbfs':
+          double.parse(summary.calibratedNoiseFloorDb.toStringAsFixed(2)),
+      'effectiveVoiceFloorDbfs':
+          double.parse(summary.calibratedSpeechThresholdDb.toStringAsFixed(2)),
+      'snrDb': double.parse(
+        (summary.avgDb - summary.calibratedNoiseFloorDb)
+            .clamp(0.0, 60.0)
+            .toStringAsFixed(2),
+      ),
       'calibratedDynamicRatio':
           double.parse(summary.calibratedDynamicRatio.toStringAsFixed(3)),
       if (facialTelemetrySummary != null)

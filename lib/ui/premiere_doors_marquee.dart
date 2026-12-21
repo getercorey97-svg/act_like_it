@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter, MaskFilter;
+import 'dart:ui' show MaskFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -399,18 +399,12 @@ class _Interactive3DDoorCardState extends State<Interactive3DDoorCard>
             if (widget.customClipper != null) {
               cardBody = ClipPath(
                 clipper: widget.customClipper,
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                  child: cardBody,
-                ),
+                child: cardBody,
               );
             } else {
               cardBody = ClipRRect(
                 borderRadius: widget.borderRadius,
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                  child: cardBody,
-                ),
+                child: cardBody,
               );
             }
 
