@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -28,9 +27,6 @@ import 'ui/game_app_bar.dart';
 import 'ui/game_settings_modal.dart';
 import 'ui/intro_cinematic.dart';
 import 'ui/match_finalization_screen.dart';
-import 'ui/opening_maestro_hero.dart';
-import 'ui/living_25d_animation_engine.dart';
-import 'ui/soundstage_audio_controller.dart';
 import 'ui/studio_quick_jump_bar.dart';
 import 'ui/transitions.dart';
 import 'ui/tutorial_overlay.dart';
@@ -5318,7 +5314,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                             testerNote:
                                 'SOCIAL_SHARE_TELEMETRY | room: ${widget.lobbySession.roomCode} | scene: ${_scene.id} | score: ${_engine.compositeTriModalScore.toStringAsFixed(1)} | social_score: ${_engine.socialScore.toStringAsFixed(1)}',
                             activeRoute: '/tri-modal-verdict',
-                            context: context,
+                            context: context.mounted ? context : null,
                           );
                         } catch (_) {}
                       },
@@ -5421,7 +5417,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                           scene: _scene,
                           isOfflineLocalParty: widget.isOfflineLocalParty,
                         );
-                        if (!mounted) return;
+                        if (!context.mounted) return;
                         final syncErr = _engine.lastMatchHistorySyncError;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -6398,7 +6394,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                   width: 108,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: RuthlessCastingDirectorRig(
+                    child: const RuthlessCastingDirectorRig(
                       phase: 0.42,
                       height: 112,
                     ),

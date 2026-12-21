@@ -11,8 +11,6 @@ import '../main.dart';
 import '../offline_manager.dart';
 import '../ui/game_app_bar.dart';
 import '../ui/intro_cinematic.dart';
-import '../ui/living_25d_animation_engine.dart';
-import '../ui/soundstage_audio_controller.dart';
 import '../webrtc_manager.dart';
 import '../multiplayer/universal_step_ack_engine.dart';
 

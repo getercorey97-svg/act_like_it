@@ -437,7 +437,7 @@ class _BoondocksCharacterRigState extends State<BoondocksCharacterRig>
       ..setEntry(3, 2, 0.0018)
       ..rotateX(tiltX)
       ..rotateY(tiltY)
-      ..scale(scalePulse);
+      ..scaleByDouble(scalePulse, scalePulse, 1.0, 1.0);
 
     return Transform(
       alignment: Alignment.center,

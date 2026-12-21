@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../main.dart';
@@ -614,7 +613,7 @@ class AiFailoverRouter extends ChangeNotifier {
         message: summary,
       );
     } on TimeoutException {
-      const String summary = 'HTTP 504 ($primaryModel): Reachability timeout';
+      final String summary = 'HTTP 504 ($primaryModel): Reachability timeout';
       _lastHttpStatusCode = 504;
       _lastCloudErrorSummary = summary;
       notifyListeners();

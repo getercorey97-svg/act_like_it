@@ -9,10 +9,8 @@ import '../story/daily_call_sheet_screen.dart';
 import '../story/story_hub_screen.dart';
 import 'custom_scene_studio_screen.dart';
 import 'game_settings_modal.dart';
-import 'living_25d_animation_engine.dart';
 import 'soundstage_audio_controller.dart';
 import 'studio_quick_jump_bar.dart';
-import 'studio_settings_screen.dart';
 
 /// Preference key used to track whether the user has seen the onboarding
 /// Story Reel at least once.
@@ -1128,13 +1126,13 @@ class _InteractiveInstructionsScreenState
                     height: 118,
                     child: DuetRivalsSplitPortraitRig(phase: phase),
                   ),
-                  Expanded(
+                  const Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.all(12),
+                      padding: EdgeInsets.all(12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
+                        children: [
                           Text(
                             'DUET RIVALS STAGE RIG · 60FPS',
                             style: TextStyle(
@@ -1167,13 +1165,13 @@ class _InteractiveInstructionsScreenState
                     height: 118,
                     child: UndercoverSpeakeasyImproviserRig(phase: phase),
                   ),
-                  Expanded(
+                  const Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.all(12),
+                      padding: EdgeInsets.all(12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
+                        children: [
                           Text(
                             'UNDERCOVER IMPROVISER RIG',
                             style: TextStyle(
@@ -1206,13 +1204,13 @@ class _InteractiveInstructionsScreenState
                     height: 118,
                     child: RuthlessCastingDirectorRig(phase: phase),
                   ),
-                  Expanded(
+                  const Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.all(12),
+                      padding: EdgeInsets.all(12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
+                        children: [
                           Text(
                             'RUTHLESS CASTING DIRECTOR RIG',
                             style: TextStyle(

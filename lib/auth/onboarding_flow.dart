@@ -312,7 +312,7 @@ class _VipGuestOnboardingFlowState extends State<VipGuestOnboardingFlow> {
                   ),
                   child: SwitchListTile(
                     value: _is18PlusVerified,
-                    activeColor: const Color(0xFFFFD700),
+                    activeThumbColor: const Color(0xFFFFD700),
                     activeTrackColor: const Color(0xFFFF1744),
                     title: const FittedBox(
                       fit: BoxFit.scaleDown,
@@ -935,7 +935,7 @@ class _LocalCastRosterBottomSheetState
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           value: _newActor18Plus,
-                          activeColor: const Color(0xFFFFD700),
+                          activeThumbColor: const Color(0xFFFFD700),
                           title: const Text(
                             '18+ Vault Clearance',
                             style: TextStyle(

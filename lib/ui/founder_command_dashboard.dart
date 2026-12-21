@@ -17,7 +17,6 @@ import '../qa/qa_web_portal.dart';
 import '../services/ai_failover_router.dart';
 import '../services/system_health_service.dart';
 import '../biometrics/calibration_persistence_service.dart';
-import 'lobby_models_and_realtime.dart';
 import 'scene_vault_screen.dart';
 import 'system_health_table.dart';
 
@@ -2538,7 +2537,7 @@ class _FounderCommandDashboardState extends State<FounderCommandDashboard> {
                         final int purged =
                             await cal.purgeExpiredGuestSessions();
                         await cal.refreshGlobalActingNorms();
-                        if (!mounted) return;
+                        if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             backgroundColor: const Color(0xFF065F46),

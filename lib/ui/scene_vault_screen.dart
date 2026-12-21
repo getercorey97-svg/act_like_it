@@ -6,8 +6,6 @@ import '../lobby.dart';
 import '../auth/auth_service.dart';
 import '../monetization/payment_dashboard_screen.dart';
 import '../services/ai_failover_router.dart';
-import 'premiere_red_carpet_painters.dart';
-import 'parody_scenes_catalog.dart';
 import 'game_app_bar.dart';
 import 'game_settings_modal.dart';
 import 'studio_quick_jump_bar.dart';

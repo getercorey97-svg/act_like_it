@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -609,6 +608,7 @@ class _QaBugReporterOverlayState extends State<QaBugReporterOverlay> {
         (mounted ? context : null);
     if (navContext == null ||
         !mounted ||
+        !navContext.mounted ||
         Navigator.maybeOf(navContext) == null) {
       return;
     }

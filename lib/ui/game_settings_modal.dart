@@ -1135,7 +1135,7 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
                   ),
                   Switch.adaptive(
                     value: _hapticsEnabled,
-                    activeColor: const Color(0xFF06B6D4),
+                    activeThumbColor: const Color(0xFF06B6D4),
                     onChanged: (v) {
                       HapticFeedback.mediumImpact();
                       setState(() => _hapticsEnabled = v);
@@ -2031,7 +2031,7 @@ class _GameSettingsModalState extends State<GameSettingsModal> {
               const SizedBox(width: 10),
               Switch.adaptive(
                 value: value,
-                activeColor: neonColor,
+                activeThumbColor: neonColor,
                 onChanged: onChanged,
               ),
             ],

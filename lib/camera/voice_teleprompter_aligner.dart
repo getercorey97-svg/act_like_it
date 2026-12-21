@@ -703,10 +703,10 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     try {
       await _speechToText.listen(
         onResult: _handleSpeechResult,
-        listenFor: const Duration(seconds: 35),
-        pauseFor: const Duration(seconds: 6),
         onSoundLevelChange: _handleSoundLevelChange,
         listenOptions: SpeechListenOptions(
+          listenFor: const Duration(seconds: 35),
+          pauseFor: const Duration(seconds: 6),
           partialResults: true,
           listenMode: ListenMode.dictation,
           cancelOnError: false,

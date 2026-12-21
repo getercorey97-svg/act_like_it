@@ -220,7 +220,7 @@ class AppConfig {
         SafeBootDiagnostics.log('Initializing Supabase client...');
         await Supabase.initialize(
           url: supabaseUrl,
-          anonKey: supabaseAnonKey,
+          publishableKey: supabaseAnonKey,
           realtimeClientOptions: const RealtimeClientOptions(
             eventsPerSecond: 10,
           ),
@@ -281,7 +281,7 @@ class AppConfig {
       try {
         await Supabase.initialize(
           url: supabaseUrl,
-          anonKey: supabaseAnonKey,
+          publishableKey: supabaseAnonKey,
           realtimeClientOptions: const RealtimeClientOptions(
             eventsPerSecond: 10,
           ),
@@ -1458,7 +1458,7 @@ class _SoundstageShellScreenState extends State<SoundstageShellScreen> {
           ),
           Switch(
             value: _lateNightUnlocked,
-            activeColor: const Color(0xFFE11D48),
+            activeThumbColor: const Color(0xFFE11D48),
             onChanged: (val) {
               setState(() {
                 _lateNightUnlocked = val;

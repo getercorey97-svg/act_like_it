@@ -352,7 +352,7 @@ class _CrispCinemaBackdropPainter extends CustomPainter {
     }
 
     // Crisp outer art-deco double-hairline proscenium frame
-    final double inset = 10.0;
+    const double inset = 10.0;
     final Paint framePaint = Paint()
       ..isAntiAlias = true
       ..style = PaintingStyle.stroke
@@ -360,7 +360,7 @@ class _CrispCinemaBackdropPainter extends CustomPainter {
       ..color = colors.primary.withValues(
         alpha: (0.14 * intensity).clamp(0.04, 0.22).toDouble(),
       );
-    final double cornerLen = 22.0;
+    const double cornerLen = 22.0;
     // Top-left bracket
     canvas.drawLine(Offset(inset, inset), Offset(inset + cornerLen, inset), framePaint);
     canvas.drawLine(Offset(inset, inset), Offset(inset, inset + cornerLen), framePaint);

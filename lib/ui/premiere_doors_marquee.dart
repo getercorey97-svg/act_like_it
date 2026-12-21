@@ -1,10 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' show MaskFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'intro_cinematic.dart';
-import 'living_25d_animation_engine.dart';
 import 'premiere_red_carpet_painters.dart';
 
 export 'living_25d_animation_engine.dart';
@@ -72,7 +70,7 @@ class _Interactive3DHolographicMarqueeState
           final matrix = Matrix4.identity()
             ..setEntry(3, 2, 0.0015)
             ..rotateX(tiltX)
-            ..scale(elasticScale, elasticScale, 1.0);
+            ..scaleByDouble(elasticScale, elasticScale, 1.0, 1.0);
 
           return Transform(
             alignment: Alignment.center,
@@ -348,11 +346,12 @@ class _Interactive3DDoorCardState extends State<Interactive3DDoorCard>
             (_activationController.value * 0.04) +
             (_isTouching ? 0.015 : 0.0);
 
+        final combinedScale = scrollScale * pressScale;
         final matrix = Matrix4.identity()
           ..setEntry(3, 2, 0.0012)
           ..rotateX(scrollCurveRotateX + touchRotateX)
           ..rotateY(touchRotateY)
-          ..scale(scrollScale * pressScale, scrollScale * pressScale, 1.0);
+          ..scaleByDouble(combinedScale, combinedScale, 1.0, 1.0);
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -721,11 +720,11 @@ class BespokePremiereDoorsList {
           Transform.rotate(
             angle: openAngle,
             alignment: Alignment.bottomLeft,
-            child: SizedBox(
+            child: const SizedBox(
               height: 26,
               child: CustomPaint(
                 painter: _HollywoodClapperboardBarPainter(
-                  accentColor: const Color(0xFFF5DEB3),
+                  accentColor: Color(0xFFF5DEB3),
                 ),
               ),
             ),

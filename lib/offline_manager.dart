@@ -1703,7 +1703,7 @@ class _OfflineLocalPartyScreenState extends State<OfflineLocalPartyScreen> {
                               : () async {
                                   final count = await _offlineManager
                                       .downloadAndCacheScenePacks();
-                                  if (!mounted) return;
+                                  if (!context.mounted) return;
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text(
@@ -1760,7 +1760,8 @@ class _OfflineLocalPartyScreenState extends State<OfflineLocalPartyScreen> {
                   ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<SceneCategory>(
-                    value: _selectedCategory,
+                    key: ValueKey<SceneCategory>(_selectedCategory),
+                    initialValue: _selectedCategory,
                     decoration: const InputDecoration(
                       labelText: 'Cached Scene Category',
                       border: OutlineInputBorder(),

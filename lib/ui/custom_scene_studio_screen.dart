@@ -10,7 +10,6 @@ import '../auth/auth_service.dart';
 import '../lobby.dart';
 import '../webrtc_manager.dart';
 import 'interactive_instructions.dart';
-import 'lobby_models_and_realtime.dart';
 import 'soundstage_audio_controller.dart';
 import 'studio_quick_jump_bar.dart';
 import 'transitions.dart';

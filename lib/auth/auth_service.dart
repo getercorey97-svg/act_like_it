@@ -592,50 +592,71 @@ class AuthService extends ChangeNotifier {
   /// server-validated 24-hour session token AND a real Supabase Auth session
   /// (`client.auth.signInWithPassword`) when online so `currentUser.id` is a
   /// genuine RFC 4122 UUID matching PostgreSQL `match_history.player_id`.
+  ///
+  /// Production builds (`!kDebugMode`) strictly require a live server-verified
+  /// Founder session and never escalate via an offline/local-digest fallback.
   Future<ActorProfileState> authenticateFounderAccount({
     required String username,
     required String password,
     String avatarArchetypeId = 'the_method_actor',
   }) async {
-    final bool localDigestValid = verifyFounderDigests(username, password);
-    if (!localDigestValid) {
-      throw StateError('Invalid Founder Tech-Staff credentials.');
-    }
-
     const String founderEmail = 'getercorey97@gmail.com';
     String? verifiedSupabaseUuid;
 
-    // Attempt server-side session issuance + real Supabase Auth sign-in when online.
     if (AppConfig.hasCloudSupabase) {
       final serverAuth = await requestFounderServerSession(
         username: username,
         password: password,
       );
-      if (!serverAuth.ok &&
-          serverAuth.error != null &&
-          serverAuth.error != 'NETWORK_UNAVAILABLE' &&
-          !serverAuth.error!.startsWith('Offline mode')) {
-        throw StateError(serverAuth.error!);
+      if (!serverAuth.ok) {
+        final bool isOfflineOrNetworkError =
+            serverAuth.error == 'NETWORK_UNAVAILABLE' ||
+                (serverAuth.error?.startsWith('Offline mode') ?? false);
+        if (!isOfflineOrNetworkError) {
+          throw StateError(
+            serverAuth.error ?? 'Invalid Founder Tech-Staff credentials.',
+          );
+        }
+        if (!kDebugMode) {
+          throw StateError(
+            'Founder sign-in requires a live server connection. '
+            'Please connect to the internet and try again.',
+          );
+        }
+        if (!verifyFounderDigests(username, password)) {
+          throw StateError('Invalid Founder Tech-Staff credentials.');
+        }
       }
 
-      try {
-        final client = Supabase.instance.client;
-        final existingSession = client.auth.currentSession;
-        final existingUid = client.auth.currentUser?.id;
-        if (existingSession != null && isValidRfc4122Uuid(existingUid)) {
-          verifiedSupabaseUuid = existingUid!.trim();
-        } else {
-          final authRes = await client.auth.signInWithPassword(
-            email: founderEmail,
-            password: password,
-          );
-          final signedInUid = authRes.user?.id ?? client.auth.currentUser?.id;
-          if (authRes.session != null && isValidRfc4122Uuid(signedInUid)) {
-            verifiedSupabaseUuid = signedInUid!.trim();
+      if (serverAuth.ok) {
+        try {
+          final client = Supabase.instance.client;
+          final existingSession = client.auth.currentSession;
+          final existingUid = client.auth.currentUser?.id;
+          if (existingSession != null && isValidRfc4122Uuid(existingUid)) {
+            verifiedSupabaseUuid = existingUid!.trim();
+          } else {
+            final authRes = await client.auth.signInWithPassword(
+              email: founderEmail,
+              password: password,
+            );
+            final signedInUid = authRes.user?.id ?? client.auth.currentUser?.id;
+            if (authRes.session != null && isValidRfc4122Uuid(signedInUid)) {
+              verifiedSupabaseUuid = signedInUid!.trim();
+            }
           }
+        } catch (e) {
+          debugPrint('Founder Supabase Auth signInWithPassword notice: $e');
         }
-      } catch (e) {
-        debugPrint('Founder Supabase Auth signInWithPassword notice: $e');
+      }
+    } else {
+      if (!kDebugMode) {
+        throw StateError(
+          'Cloud server configuration is required for Founder authentication.',
+        );
+      }
+      if (!verifyFounderDigests(username, password)) {
+        throw StateError('Invalid Founder Tech-Staff credentials.');
       }
     }
 
@@ -962,10 +983,10 @@ class AuthService extends ChangeNotifier {
           }
         }
         notifyListeners();
-        return 'Cloud entitlements synced (${membershipStatusBadge})!';
+        return 'Cloud entitlements synced ($membershipStatusBadge)!';
       }
     } catch (_) {}
-    return 'Entitlements verified (${membershipStatusBadge}).';
+    return 'Entitlements verified ($membershipStatusBadge).';
   }
 
   /// Initializes the service on app boot and restores any active Supabase session

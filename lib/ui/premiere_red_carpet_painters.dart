@@ -261,16 +261,16 @@ class PaparazziRedCarpetPainter extends CustomPainter {
       ..close();
 
     final carpetPaint = Paint()
-      ..shader = LinearGradient(
+      ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: const [
+        colors: [
           Color(0xFF3B0004),
           Color(0xFF7A0614),
           Color(0xFFA30B1E),
           Color(0xFF520002),
         ],
-        stops: const [0.0, 0.35, 0.75, 1.0],
+        stops: [0.0, 0.35, 0.75, 1.0],
       ).createShader(bgRect);
     canvas.drawPath(carpetPath, carpetPaint);
 

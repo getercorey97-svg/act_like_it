@@ -58,7 +58,7 @@ void main() {
     test('detects positive improvement delta and new personal best threshold', () {
       const double previousScore = 71.5;
       const double newScore = 86.0;
-      final double delta = newScore - previousScore;
+      const double delta = newScore - previousScore;
       expect(delta, closeTo(14.5, 0.001));
       expect(newScore >= 85.0 && delta > 0.0, isTrue);
     });

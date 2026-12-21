@@ -6,7 +6,6 @@ import 'package:video_player/video_player.dart';
 import '../auth/auth_service.dart';
 import '../story/living_media_card.dart';
 import 'intro_cinematic.dart';
-import 'soundstage_audio_controller.dart';
 
 /// Identifies which bespoke First-Person Cell-Shaded transition sequence
 /// plays before routing to a target destination from the Red Carpet.

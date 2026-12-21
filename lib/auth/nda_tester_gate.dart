@@ -10,7 +10,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../dashboard_marquee.dart';
 import '../main.dart';
 import '../qa/qa_overlay.dart';
-import '../ui/brand_logo.dart';
 import '../ui/founder_command_dashboard.dart';
 import '../ui/soundstage_audio_controller.dart';
 import 'auth_service.dart';
@@ -46,7 +45,7 @@ class OfficialClosedAlphaNdaGateWrapper extends StatefulWidget {
   /// Finalized testing & production release defaults to unlocked (`true`) so users go
   /// directly to the Opening Cinematic and User Sign-In & Onboarding flow.
   static bool isSessionUnlockedSync() =>
-      !kClosedAlphaLockdownEnabled || _globalIsSessionUnlocked;
+      _globalIsSessionUnlocked || !kClosedAlphaLockdownEnabled;
 
   /// Preloads the device fingerprint before `runApp()` so Frame 1 already has the exact state.
   static Future<void> preloadSessionFromPrefs(SharedPreferences prefs) async {
@@ -484,8 +483,8 @@ class _OfficialClosedAlphaNdaGateWrapperState
             .select()
             .eq('unique_passcode', code)
             .limit(1);
-        if (rows.isNotEmpty && rows.first is Map) {
-          final row = Map<String, dynamic>.from(rows.first as Map);
+        if (rows.isNotEmpty) {
+          final row = Map<String, dynamic>.from(rows.first);
           final currentStatus =
               (row['approval_status'] ?? 'pending').toString();
           if (currentStatus == 'rejected') {
@@ -918,8 +917,8 @@ class _OfficialClosedAlphaNdaGateWrapperState
               .select()
               .eq('unique_passcode', code)
               .limit(1);
-          if (rows.isNotEmpty && rows.first is Map) {
-            final row = Map<String, dynamic>.from(rows.first as Map);
+          if (rows.isNotEmpty) {
+            final row = Map<String, dynamic>.from(rows.first);
             resolvedStatus =
                 (row['approval_status'] ?? resolvedStatus).toString();
             _pendingSignedDossier = <String, dynamic>{
@@ -991,8 +990,13 @@ class _OfficialClosedAlphaNdaGateWrapperState
         username: enteredUser,
         password: enteredPass,
       );
-    } catch (_) {
-      await AuthService.instance.setFounderAdminStatus(true, simulatePaywall: false);
+    } catch (e) {
+      if (!mounted) return;
+      HapticFeedback.heavyImpact();
+      setState(() {
+        _adminError = e.toString().replaceFirst('Bad state: ', '');
+      });
+      return;
     }
     if (!mounted) return;
     setState(() {
@@ -1170,10 +1174,20 @@ class _OfficialClosedAlphaNdaGateWrapperState
     });
 
     if (OfficialClosedAlphaNdaGateWrapper.verifyStudioMasterSecret(entered)) {
-      await AuthService.instance.setFounderAdminStatus(
-        true,
-        simulatePaywall: false,
-      );
+      try {
+        await AuthService.instance.authenticateFounderAccount(
+          username: 'founder88',
+          password: entered,
+        );
+      } catch (e) {
+        if (!mounted) return;
+        HapticFeedback.heavyImpact();
+        setState(() {
+          _isSubmitting = false;
+          _errorMessage = e.toString().replaceFirst('Bad state: ', '');
+        });
+        return;
+      }
       final masterPayload = _pendingSignedDossier ??
           <String, dynamic>{
             'full_legal_name': _fullNameController.text.trim().isNotEmpty
@@ -1317,8 +1331,8 @@ class _OfficialClosedAlphaNdaGateWrapperState
               .select()
               .eq('unique_passcode', normalizedCode)
               .limit(1);
-          if (rows.isNotEmpty && rows.first is Map) {
-            matchedRecord = Map<String, dynamic>.from(rows.first as Map);
+          if (rows.isNotEmpty) {
+            matchedRecord = Map<String, dynamic>.from(rows.first);
           }
         } catch (_) {}
       }

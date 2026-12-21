@@ -123,11 +123,12 @@ class _ActLikeItBrandLogoState extends State<ActLikeItBrandLogo>
                   ? math.sin(frenzyRaw * math.pi).clamp(0.0, 1.0)
                   : 0.0;
 
+              final clampedBounceScale = bounceScale.clamp(0.88, 1.18).toDouble();
               final matrix = Matrix4.identity()
                 ..setEntry(3, 2, 0.0016)
                 ..rotateX(-_tiltOffset.dy * 0.14)
                 ..rotateY(_tiltOffset.dx * 0.16)
-                ..scale(bounceScale.clamp(0.88, 1.18));
+                ..scaleByDouble(clampedBounceScale, clampedBounceScale, 1.0, 1.0);
 
               return Transform(
                 alignment: Alignment.center,
@@ -625,8 +626,8 @@ class _ActLikeItUniqueBrandEmblemPainter extends CustomPainter {
       lensCenter,
       maskR * 0.48,
       Paint()
-        ..shader = RadialGradient(
-          colors: const <Color>[
+        ..shader = const RadialGradient(
+          colors: <Color>[
             Color(0xFF84FFFF),
             Color(0xFF0CB6D4),
             Color(0xFF052029),

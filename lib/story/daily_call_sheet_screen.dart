@@ -13,7 +13,6 @@ import '../main.dart';
 import '../ui/boondocks_character_rig.dart';
 import '../ui/interactive_instructions.dart';
 import '../ui/lobby_models_and_realtime.dart';
-import '../ui/parody_scenes_catalog.dart';
 import '../ui/soundstage_audio_controller.dart';
 import '../ui/studio_quick_jump_bar.dart';
 import '../ui/transitions.dart';

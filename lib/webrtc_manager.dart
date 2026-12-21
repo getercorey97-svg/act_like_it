@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'package:camera/camera.dart' as hw_cam;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -21,9 +20,6 @@ import 'services/edge_session_auth.dart';
 import 'ui/disappearing_ai_tip_box.dart';
 import 'ui/intro_cinematic.dart';
 import 'ui/transitions.dart';
-import 'ui/parody_scenes_catalog.dart';
-import 'ui/living_25d_animation_engine.dart';
-import 'ui/soundstage_audio_controller.dart';
 import 'ui/zero_lag_teleprompter.dart';
 import 'social/cutting_room_feed.dart';
 import 'camera/facial_telemetry.dart';
@@ -1583,7 +1579,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   late final PageController _panoramicPageController =
       PageController(initialPage: widget.isAudiencePeekMode ? 2 : 1);
   late int _activePanoramicTab = widget.isAudiencePeekMode ? 2 : 1;
-  bool _largeTeleprompterFont = false;
   late bool _duetModeEnabled = widget.openCoStarChallengeTakeId != null ||
       GameSettingsModal.latestConfig.screenTestDuetMode;
   bool _improvTwistTriggered = false;
@@ -1654,9 +1649,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   // Countdown & legacy rules timer handles
   bool _isRulesBriefingActive = false;
-  int _rulesBriefingStepIndex = 0;
   Timer? _rulesBriefingTimer;
-  bool _permissionsResolvedForPreRoll = false;
   int _preRollSecondsLeft = 3;
   Timer? _preRollTimer;
 
@@ -1930,9 +1923,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       isVoiceOnlyMode: cfg.voiceOnlyRadioDrama,
     );
     if (!mounted) return;
-    setState(() {
-      _permissionsResolvedForPreRoll = true;
-    });
     if (widget.isAudiencePeekMode || !isPerformerRole) {
       setState(() {
         _stagePhase = SoundstagePhase.rolling;
@@ -2419,8 +2409,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   }
 
   void _startPreRollCountdown() => _enterScriptPrepPhase();
-
-  void _skipPreRollAndRollCamera() => _beginRollingTake();
 
   void _beginRollingTake() {
     _preRollTimer?.cancel();
@@ -3047,13 +3035,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       return;
     }
     setState(() {});
-  }
-
-  String _formatSmpteTimecode(int elapsedSeconds) {
-    final mins = (elapsedSeconds ~/ 60).toString().padLeft(2, '0');
-    final secs = (elapsedSeconds % 60).toString().padLeft(2, '0');
-    final frames = ((elapsedSeconds * 24) % 30).toString().padLeft(2, '0');
-    return '00:$mins:$secs:$frames';
   }
 
   double get _latestAudioDb {
@@ -4783,7 +4764,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               ),
               child: SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
-                activeColor: const Color(0xFF0CB6D4),
+                activeThumbColor: const Color(0xFF0CB6D4),
                 title: const Text(
                   'Auto-Pace Fallback (No-STT Browser)',
                   style: TextStyle(
@@ -5901,7 +5882,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         TextSpan(
           text: part,
           style: TextStyle(
-            fontSize: _largeTeleprompterFont ? 17.5 : 15,
+            fontSize: 15,
             height: 1.48,
             fontWeight: isCue ? FontWeight.w600 : FontWeight.w800,
             fontStyle: isCue ? FontStyle.italic : FontStyle.normal,
@@ -6969,8 +6950,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         _dialogueDirector.isCoStarSpeaking || _dialogueDirector.isIntercomSpeaking;
     final bool isYourTurnBanner =
         !isCoStarAudioActive && _dialogueDirector.isYourTurnCueVisible;
-    final double effectiveFont =
-        _largeTeleprompterFont ? math.max(17.0, _teleprompterFontSize) : _teleprompterFontSize;
+    final double effectiveFont = _teleprompterFontSize;
     final double calibratedFloor =
         _loadedVoiceBaseline?.ambientNoiseDb ?? -52.0;
 
@@ -7006,33 +6986,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         noiseFloorDbfs: calibratedFloor,
         duetLeadBText: _duetModeEnabled ? scene.duetLeadB.trim() : '',
       ),
-    );
-  }
-
-  Widget _buildMiniEqualizerBars() {
-    final int tick = (DateTime.now().millisecondsSinceEpoch ~/ 140) % 4;
-    final heights = <double>[
-      8.0 + ((tick % 3) * 5.0),
-      18.0 - ((tick % 2) * 6.0),
-      10.0 + (((tick + 1) % 3) * 5.0),
-    ];
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: heights
-          .map(
-            (h) => AnimatedContainer(
-              duration: const Duration(milliseconds: 130),
-              width: 3.5,
-              height: h,
-              margin: const EdgeInsets.only(right: 2.5),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0CB6D4),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          )
-          .toList(),
     );
   }
 

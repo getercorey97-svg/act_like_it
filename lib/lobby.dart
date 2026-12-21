@@ -15,9 +15,7 @@ import 'ui/scene_vault_screen.dart';
 import 'ui/lobby_models_and_realtime.dart';
 import 'ui/premiere_doors_marquee.dart';
 import 'ui/premiere_red_carpet_painters.dart';
-import 'ui/parody_scenes_catalog.dart';
 import 'ui/boondocks_character_rig.dart';
-import 'ui/living_25d_animation_engine.dart';
 import 'ui/soundstage_audio_controller.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'auth/auth_service.dart';
@@ -1167,7 +1165,8 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
                 ),
               ] else
                 DropdownButtonFormField<SceneCategory>(
-                  value: _selectedCategory,
+                  key: ValueKey<SceneCategory>(_selectedCategory),
+                  initialValue: _selectedCategory,
                   decoration: const InputDecoration(
                     labelText: 'Selected Scene Vault Category',
                     filled: true,
@@ -2562,7 +2561,8 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
                       ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<SceneCategory>(
-                        value: activeCat,
+                        key: ValueKey<SceneCategory>(activeCat),
+                        initialValue: activeCat,
                         decoration: const InputDecoration(
                           labelText: 'Scene Category (9 Categories × 10 Scripts)',
                           filled: true,

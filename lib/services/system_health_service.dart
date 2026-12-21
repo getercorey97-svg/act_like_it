@@ -568,7 +568,7 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
 
     final cachedScenes = OfflineManager.instance.cachedSceneCount;
     final queueCount = OfflineManager.instance.pendingQueueCount;
-    final storageTag = kIsWeb ? 'Web SharedPreferences' : 'SharedPreferences + SQLite';
+    const storageTag = kIsWeb ? 'Web SharedPreferences' : 'SharedPreferences + SQLite';
 
     if (prefsReady && cachedScenes > 0) {
       return SystemServiceCheck(

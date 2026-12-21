@@ -97,9 +97,9 @@ class LegalDocumentsScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       'EFFECTIVE NOVEMBER 28, 2026',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 10.5,
                         fontWeight: FontWeight.w900,

@@ -1516,10 +1516,10 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                             size: 20,
                           ),
                           const SizedBox(width: 10),
-                          Expanded(
+                          const Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
-                              children: const [
+                              children: [
                                 Text(
                                   'CUSTOM CHARACTER STUDIO · COMING SOON',
                                   style: TextStyle(
@@ -2078,7 +2078,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                     HapticFeedback.mediumImpact();
                     final msg = await AuthService.instance
                         .refreshEntitlementsFromCloud();
-                    if (!mounted) return;
+                    if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(msg)),
                     );
@@ -2124,7 +2124,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                     HapticFeedback.mediumImpact();
                     await OfflineManager.instance
                         .clearLocalCacheAndOfflineQueue();
-                    if (!mounted) return;
+                    if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text(
@@ -2170,10 +2170,10 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                         ],
                       ),
                     );
-                    if (confirm == true && mounted) {
+                    if (confirm == true && context.mounted) {
                       await AuthService.instance
                           .deleteCurrentActorProfileAndData();
-                      if (!mounted) return;
+                      if (!context.mounted) return;
                       Navigator.of(context).pushAndRemoveUntil(
                         MaterialPageRoute<void>(
                           builder: (_) => const AuthScreen(),

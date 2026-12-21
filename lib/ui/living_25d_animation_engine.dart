@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show MaskFilter, PathMetric;
+import 'dart:ui' show PathMetric;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -237,9 +237,11 @@ class _RedCarpet25DParallaxEnvironmentState
           ..setEntry(3, 2, 0.0014)
           ..rotateX(perspectiveRotateX)
           ..rotateY(perspectiveRotateY)
-          ..translate(
+          ..translateByDouble(
             _gyroTiltY * -14.0,
-            -(widget.scrollOffset * 0.04).clamp(0.0, 28.0),
+            -(widget.scrollOffset * 0.04).clamp(0.0, 28.0).toDouble(),
+            0.0,
+            1.0,
           );
 
         final flankParallaxOffset = (widget.scrollOffset * 0.065).clamp(
@@ -612,8 +614,8 @@ class LeftFlankPaparazziDuoRig extends StatelessWidget {
 
     final matrix = Matrix4.identity()
       ..setEntry(3, 2, 0.0012)
-      ..translate(0.0, breatheY)
-      ..scale(1.0, breatheScaleY, 1.0);
+      ..translateByDouble(0.0, breatheY, 0.0, 1.0)
+      ..scaleByDouble(1.0, breatheScaleY, 1.0, 1.0);
 
     Widget content = Transform(
       alignment: Alignment.bottomCenter,
@@ -1141,9 +1143,9 @@ class _Living25DHeroCharacterRigState extends State<Living25DHeroCharacterRig>
 
           final rigMatrix = Matrix4.identity()
             ..setEntry(3, 2, 0.0014)
-            ..translate(0.0, torsoTranslateY)
+            ..translateByDouble(0.0, torsoTranslateY, 0.0, 1.0)
             ..rotateZ(headTiltZ)
-            ..scale(1.0, torsoScaleY, 1.0);
+            ..scaleByDouble(1.0, torsoScaleY, 1.0, 1.0);
 
           return Container(
             decoration: BoxDecoration(
@@ -1518,7 +1520,7 @@ class _HeroCharacter5LayerOverlayPainter extends CustomPainter {
 
     if (isSnapping) {
       final burstT = (snapWindow / 0.38).clamp(0.0, 1.0);
-      final sparkCount = 14;
+      const sparkCount = 14;
       for (int i = 0; i < sparkCount; i++) {
         final angle = (i / sparkCount) * 2 * math.pi + 0.25;
         final dist = size.width * (0.06 + burstT * 0.34);
@@ -1865,7 +1867,7 @@ class _Living25DAnimatedPropRigState extends State<Living25DAnimatedPropRig>
         final floatY = math.sin(phase * 1.2) * 2.4;
         final matrix = Matrix4.identity()
           ..setEntry(3, 2, 0.0014)
-          ..translate(0.0, floatY);
+          ..translateByDouble(0.0, floatY, 0.0, 1.0);
 
         Widget card = Transform(
           alignment: Alignment.center,

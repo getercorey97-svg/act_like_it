@@ -388,7 +388,7 @@ class StudioPermissionsService extends ChangeNotifier {
       }
 
       if (CrossPlatformRuntime.isNativeDesktop) {
-        return checkAllPermissions();
+        return await checkAllPermissions();
       }
 
       final bool isAndroid = defaultTargetPlatform == TargetPlatform.android;
@@ -441,7 +441,7 @@ class StudioPermissionsService extends ChangeNotifier {
       return _latestSnapshot ?? await checkAllPermissions();
     }
     if (kIsWeb) {
-      return requestAllPermissions();
+      return await requestAllPermissions();
     }
     _isRequesting = true;
     notifyListeners();

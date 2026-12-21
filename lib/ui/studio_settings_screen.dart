@@ -789,7 +789,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
         children: [
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFFFFD700),
+            activeThumbColor: const Color(0xFFFFD700),
             title: const Text(
               'Master Studio Audio',
               style: TextStyle(
@@ -819,7 +819,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFF0CB6D4),
+            activeThumbColor: const Color(0xFF0CB6D4),
             title: const Text(
               'Background Music & Themes',
               style: TextStyle(
@@ -843,7 +843,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFFE11342),
+            activeThumbColor: const Color(0xFFE11342),
             title: const Text(
               'Paparazzi, Stingers & Set SFX',
               style: TextStyle(
@@ -908,7 +908,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
           const Divider(color: Color(0xFF1E293B)),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFFF5DEB3),
+            activeThumbColor: const Color(0xFFF5DEB3),
             title: const Text(
               'UI Button Click SFX',
               style: TextStyle(
@@ -924,7 +924,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFF0CB6D4),
+            activeThumbColor: const Color(0xFF0CB6D4),
             title: const Text(
               'Bluetooth / AirPods Audio Route Guard',
               style: TextStyle(
@@ -1070,7 +1070,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
           const Divider(color: Color(0xFF1E293B), height: 22),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFF10B981),
+            activeThumbColor: const Color(0xFF10B981),
             title: const Text(
               'Clean Broadcast / Screen-Share Mode',
               style: TextStyle(
@@ -1099,7 +1099,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
           const Divider(color: Color(0xFF1E293B)),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFF0CB6D4),
+            activeThumbColor: const Color(0xFF0CB6D4),
             title: const Text(
               'Auto-Pace Fallback (Teleprompter)',
               style: TextStyle(
@@ -1128,7 +1128,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
           const Divider(color: Color(0xFF1E293B)),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFFE11342),
+            activeThumbColor: const Color(0xFFE11342),
             title: const Text(
               '18+ Midnight Speakeasy Age-Gate Clearance',
               style: TextStyle(
@@ -1152,7 +1152,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
           const Divider(color: Color(0xFF1E293B)),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFFFFD700),
+            activeThumbColor: const Color(0xFFFFD700),
             title: const Text(
               'Beta Bug Reporter Overlay',
               style: TextStyle(
@@ -1187,7 +1187,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
           const Divider(color: Color(0xFF1E293B)),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFF10B981),
+            activeThumbColor: const Color(0xFF10B981),
             title: const Text(
               'Contribute Anonymous Calibration Metrics to Improve AI Acting Judge',
               style: TextStyle(

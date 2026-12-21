@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'soundstage_audio_controller.dart';
 
 export 'soundstage_audio_controller.dart';
 
@@ -88,11 +87,12 @@ class _ActLikeItBrandCenterpieceState extends State<ActLikeItBrandCenterpiece>
             animation: _openingLoopController,
             builder: (context, _) {
               final sec = _openingLoopController.value * 8.0;
+              final pressScale = _isPressed ? 0.97 : 1.0;
               final matrix = Matrix4.identity()
                 ..setEntry(3, 2, 0.0015)
                 ..rotateX(-_tiltOffset.dy * 0.14)
                 ..rotateY(_tiltOffset.dx * 0.16)
-                ..scale(_isPressed ? 0.97 : 1.0);
+                ..scaleByDouble(pressScale, pressScale, 1.0, 1.0);
 
               return Transform(
                 alignment: Alignment.center,

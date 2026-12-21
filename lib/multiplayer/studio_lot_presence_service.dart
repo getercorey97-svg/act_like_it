@@ -680,17 +680,15 @@ class StudioLotPresenceService extends ChangeNotifier {
           .eq('target_profile_id', pid)
           .order('created_at', ascending: false)
           .limit(20);
-      if (incomingRows is List) {
-        _incomingChallenges
-          ..clear()
-          ..addAll(
-            incomingRows.whereType<Map>().map(
-                  (r) => PlayerChallengeRecord.fromJson(
-                    Map<String, dynamic>.from(r),
-                  ),
-                ),
-          );
-      }
+      _incomingChallenges
+        ..clear()
+        ..addAll(
+          incomingRows.map(
+            (r) => PlayerChallengeRecord.fromJson(
+              Map<String, dynamic>.from(r),
+            ),
+          ),
+        );
 
       final sentRows = await client
           .from('player_challenges')
@@ -698,17 +696,15 @@ class StudioLotPresenceService extends ChangeNotifier {
           .eq('challenger_profile_id', pid)
           .order('created_at', ascending: false)
           .limit(20);
-      if (sentRows is List) {
-        _sentChallenges
-          ..clear()
-          ..addAll(
-            sentRows.whereType<Map>().map(
-                  (r) => PlayerChallengeRecord.fromJson(
-                    Map<String, dynamic>.from(r),
-                  ),
-                ),
-          );
-      }
+      _sentChallenges
+        ..clear()
+        ..addAll(
+          sentRows.map(
+            (r) => PlayerChallengeRecord.fromJson(
+              Map<String, dynamic>.from(r),
+            ),
+          ),
+        );
       notifyListeners();
     } catch (_) {}
   }
@@ -760,27 +756,25 @@ class StudioLotPresenceService extends ChangeNotifier {
           .select()
           .eq('owner_profile_id', pid)
           .order('created_at', ascending: false);
-      if (rows is List) {
-        _coStars
-          ..clear()
-          ..addAll(
-            rows.whereType<Map>().map((raw) {
-              final r = Map<String, dynamic>.from(raw);
-              return PublicActorListing(
-                profileId: (r['friend_profile_id'] ?? '').toString(),
-                stageHandle: (r['friend_handle'] ?? 'Co-Star').toString(),
-                avatarId: (r['friend_avatar_id'] ??
-                        kFourteenAvatarArchetypes.first.id)
-                    .toString(),
-                careerRank: 'CO-STAR',
-                lastOnlineAt:
-                    DateTime.tryParse(r['created_at']?.toString() ?? '') ??
-                        DateTime.now(),
-              );
-            }),
-          );
-        notifyListeners();
-      }
+      _coStars
+        ..clear()
+        ..addAll(
+          rows.map((raw) {
+            final r = Map<String, dynamic>.from(raw);
+            return PublicActorListing(
+              profileId: (r['friend_profile_id'] ?? '').toString(),
+              stageHandle: (r['friend_handle'] ?? 'Co-Star').toString(),
+              avatarId: (r['friend_avatar_id'] ??
+                      kFourteenAvatarArchetypes.first.id)
+                  .toString(),
+              careerRank: 'CO-STAR',
+              lastOnlineAt:
+                  DateTime.tryParse(r['created_at']?.toString() ?? '') ??
+                      DateTime.now(),
+            );
+          }),
+        );
+      notifyListeners();
     } catch (_) {}
   }
 

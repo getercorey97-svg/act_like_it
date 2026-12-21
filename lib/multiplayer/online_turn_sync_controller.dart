@@ -641,15 +641,13 @@ class OnlineTurnSyncController extends ChangeNotifier {
             .eq('lobby_id', _session.id)
             .order('turn_order', ascending: true);
 
-        if (playerRows is List && playerRows.isNotEmpty) {
+        if (playerRows.isNotEmpty) {
           final byId = <String, Map<String, dynamic>>{};
           for (final row in playerRows) {
-            if (row is Map) {
-              final map = Map<String, dynamic>.from(row);
-              final pid =
-                  (map['profile_id'] ?? map['user_id'] ?? '').toString();
-              if (pid.isNotEmpty) byId[pid] = map;
-            }
+            final map = Map<String, dynamic>.from(row);
+            final pid =
+                (map['profile_id'] ?? map['user_id'] ?? '').toString();
+            if (pid.isNotEmpty) byId[pid] = map;
           }
           if (byId.isNotEmpty && _castOrder.isNotEmpty) {
             _castOrder = _castOrder.map((m) {

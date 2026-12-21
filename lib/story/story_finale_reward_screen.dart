@@ -324,12 +324,12 @@ class _StoryFinaleRewardScreenState extends State<StoryFinaleRewardScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                FittedBox(
+                                const FittedBox(
                                   fit: BoxFit.scaleDown,
                                   alignment: Alignment.centerLeft,
                                   child: Text(
                                     'FREE TIER 5 AVATAR · 24K OSCAR TITAN (\$4.99 VALUE · FREE)',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontFamily: 'monospace',
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w900,
