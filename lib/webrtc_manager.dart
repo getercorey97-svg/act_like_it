@@ -30,6 +30,7 @@ import 'camera/voice_teleprompter_aligner.dart';
 import 'platform/cross_platform_runtime.dart';
 import 'story/story_catalog_35.dart';
 import 'story/story_models.dart';
+import 'story/quick_play_catalog_15.dart';
 import 'story/single_player_dialogue_director.dart';
 import 'multiplayer/online_turn_sync_controller.dart';
 import 'multiplayer/cast_turn_stepper_rail.dart';
@@ -1805,6 +1806,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
 
     _dialogueDirector = SinglePlayerDialogueDirector();
+    _dialogueDirector.canPlayPrepBriefing = () =>
+        mounted && _stagePhase == SoundstagePhase.scriptPrep;
     _dialogueDirector.canPlayStageDialogue = () =>
         mounted &&
         _stagePhase == SoundstagePhase.rolling &&
@@ -2046,10 +2049,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _onlinePrepCapTimer?.cancel();
     _onlinePrepCapTimer = null;
     unawaited(_voiceAligner.stopListening());
-    unawaited(_dialogueDirector.stopAll());
+    unawaited(_dialogueDirector.stopAllDialogue());
+    _dialogueDirector.resetForNewTake();
     _syncLocalObserverState('PRE-ROLL');
 
     final scene = widget.lobbySession.activeScene;
+    final liveDialogue = _resolveLiveDialogueExpectation(scene);
     _teleprompterWordKeys.clear();
     _lastScrolledWordIndex = -1;
     _voiceAligner.prepareScript(
@@ -2060,11 +2065,18 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       takeDurationMs: 30000,
     );
 
-    // Phase 2 Feature 3: Pre-buffer active scene Co-Star MP3 dialogue off-thread
-    // during Script Prep (AndroidAudioFocus.none preserved; playback remains locked
-    // strictly to SoundstagePhase.rolling).
+    // Phase 2 Feature 3: Pre-buffer verified active scene Co-Star MP3 dialogue
+    // off-thread during Script Prep (AndroidAudioFocus.none preserved; playback
+    // remains locked strictly to SoundstagePhase.rolling).
     if (_isSinglePlayerSession && _coStarVoiceEnabled && scene != null) {
-      unawaited(_dialogueDirector.prebufferSceneDialogue(sceneId: scene.id));
+      unawaited(
+        _dialogueDirector.prebufferSceneDialogue(
+          sceneId: scene.id,
+          expectedCoStarSpeakerOrKey: liveDialogue.coStarVoiceKey,
+          expectedCoStarText: liveDialogue.coStarLine,
+          expectedCurveballText: liveDialogue.curveballText,
+        ),
+      );
     }
 
     // Phase 2 Feature 1: Start lightweight Pre-Take Face Lighting & Mic Probe
@@ -2114,7 +2126,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _isReleasingPreTakeProbe = true;
     _onlinePrepCapTimer?.cancel();
     _onlinePrepCapTimer = null;
-    unawaited(_dialogueDirector.stopAll());
+    unawaited(_dialogueDirector.stopAllDialogue());
     HapticFeedback.heavyImpact();
     unawaited(_releaseProbeAndStartRoll());
   }
@@ -2135,6 +2147,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   void _startCountdown321() {
     _preRollTimer?.cancel();
+    unawaited(_dialogueDirector.stopAllDialogue());
     // Hard-mute all music/cutscene/auxiliary audio before the 3-2-1 clapperboard starts
     unawaited(
       SoundstageAudioController.instance.stopAllMusicAndSfx(
@@ -2487,9 +2500,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         ),
       );
     }
+    _dialogueDirector.resetForNewTake();
+    final liveDialogue = _resolveLiveDialogueExpectation(scene);
     final bool shouldPlayCoStarOpening = _isSinglePlayerSession &&
         _coStarVoiceEnabled &&
-        _dialogueDirector.resolveCoStarOpeningLine(scene?.id) != null;
+        (liveDialogue.coStarLine.isNotEmpty ||
+            _dialogueDirector.resolveCoStarOpeningLine(scene?.id) != null);
 
     // Pause the 30s take timer & 15s curveball timer before starting recording
     // whenever a Co-Star opening line is about to play.
@@ -2531,8 +2547,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         _dialogueDirector.playCoStarOpeningLineWithEchoGuard(
           sceneId: scene?.id,
           aligner: _voiceAligner,
-          fallbackSpeakerName: 'CO-STAR',
-          fallbackSpokenLine: scene?.duetLeadB,
+          fallbackSpeakerName: liveDialogue.coStarDisplayName,
+          fallbackSpokenLine: liveDialogue.coStarLine,
+          expectedSpeakerOrKey: liveDialogue.coStarVoiceKey,
+          expectedText: liveDialogue.coStarLine,
         ),
       );
     }
@@ -2613,8 +2631,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // NEVER pause or tear down the camera on brief AppLifecycleState.inactive
     // blips (notification shade, gesture bar, volume HUD) during live takes.
-    if (state == AppLifecycleState.paused) {
-      unawaited(_dialogueDirector.stopAll());
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(_dialogueDirector.stopAllDialogue());
       try {
         unawaited(WakelockPlus.disable());
       } catch (_) {}
@@ -2623,7 +2642,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       unawaited(_enableStageWakelock());
       unawaited(_stageManager.resumeCameraPreviewAfterBackground());
     } else if (state == AppLifecycleState.detached) {
-      unawaited(_dialogueDirector.stopAll());
+      unawaited(_dialogueDirector.stopAllDialogue());
       try {
         unawaited(WakelockPlus.disable());
       } catch (_) {}
@@ -2700,12 +2719,19 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     });
     if (_isSinglePlayerSession &&
         _coStarVoiceEnabled &&
-        _stagePhase == SoundstagePhase.rolling) {
+        _stagePhase == SoundstagePhase.rolling &&
+        !_dialogueDirector.isCoStarSpeaking) {
+      final liveDialogue = _resolveLiveDialogueExpectation(
+        widget.lobbySession.activeScene,
+      );
       unawaited(
         _dialogueDirector.playCurveballIntercomWithEchoGuard(
           sceneId: widget.lobbySession.activeScene?.id,
           aligner: _voiceAligner,
           fallbackLine: _activeImprovTwistPrompt,
+          expectedText: liveDialogue.curveballText.isNotEmpty
+              ? liveDialogue.curveballText
+              : _activeImprovTwistPrompt,
         ),
       );
     }
@@ -2763,7 +2789,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _isNavigatingToVerdict = true;
     _autoCutTriggeredAt30s = true;
     _stagePhase = SoundstagePhase.completed;
-    unawaited(_dialogueDirector.stopAll());
+    unawaited(_dialogueDirector.stopAllDialogue());
     await _voiceAligner.stopListening();
     final VoiceTeleprompterReport voiceReport = _voiceAligner.buildReport();
 
@@ -3069,8 +3095,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _stageKeyboardFocusNode.dispose();
     _voiceAligner.removeListener(_onVoiceOrDialogueUpdated);
     _voiceAligner.dispose();
+    _dialogueDirector.canPlayPrepBriefing = null;
     _dialogueDirector.canPlayStageDialogue = null;
-    unawaited(_dialogueDirector.stopAll());
+    unawaited(_dialogueDirector.stopAllDialogue());
     _dialogueDirector.removeListener(_onVoiceOrDialogueUpdated);
     _dialogueDirector.dispose();
     try {
@@ -5345,20 +5372,152 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
   }
 
+  /// Resolves the live authoritative Story / Quick Play / custom scene dialogue
+  /// expectation directly from `kSeason1Episodes` and `kQuickPlayCatalog15` so
+  /// the on-screen speaker badge, cyan Co-Star banner, and MP3 content-match
+  /// guard are 100% synchronized to the active scene.
+  ({
+    String prepText,
+    String coStarVoiceKey,
+    String coStarDisplayName,
+    String coStarLine,
+    String curveballText,
+  }) _resolveLiveDialogueExpectation(ScenePrompt? scene) {
+    final String normalizedId =
+        SinglePlayerDialogueDirector.normalizeSceneId(scene?.id);
+
+    StoryEpisode? storyEpisode;
+    if (normalizedId.startsWith('s1_e')) {
+      for (final StoryEpisode ep in kSeason1Episodes) {
+        if (ep.id.toLowerCase() == normalizedId) {
+          storyEpisode = ep;
+          break;
+        }
+      }
+    }
+    if (storyEpisode != null) {
+      final String prepText =
+          'Scene: ${storyEpisode.title}. '
+          '${SinglePlayerDialogueDirector.stripStageCues(storyEpisode.directorCue)}';
+      final bool isBossDuet = storyEpisode.isBossDuet &&
+          storyEpisode.duetLeadB.trim().isNotEmpty;
+      if (isBossDuet) {
+        final String rawSpeaker = storyEpisode.bossCoStarId ??
+            storyEpisode.bossCoStarName ??
+            storyEpisode.leadCharacterId;
+        final String voiceKey =
+            SinglePlayerDialogueDirector.resolveVoiceKey(rawSpeaker);
+        final String displayName =
+            SinglePlayerDialogueDirector.resolveSpeakerDisplayName(
+          rawSpeaker,
+          fallbackVoiceKey: voiceKey,
+        );
+        return (
+          prepText: prepText,
+          coStarVoiceKey: voiceKey,
+          coStarDisplayName: displayName,
+          coStarLine: SinglePlayerDialogueDirector.stripStageCues(
+            storyEpisode.duetLeadB,
+          ),
+          curveballText: SinglePlayerDialogueDirector.stripStageCues(
+            storyEpisode.improvCurveball,
+          ),
+        );
+      }
+
+      StoryDialogueBeat? chosenBeat;
+      for (final StoryDialogueBeat b in storyEpisode.dialogueBeats) {
+        if (b.speakerId == storyEpisode.leadCharacterId) {
+          chosenBeat = b;
+        }
+      }
+      chosenBeat ??= storyEpisode.dialogueBeats.isNotEmpty
+          ? storyEpisode.dialogueBeats.last
+          : null;
+      final String voiceKey = SinglePlayerDialogueDirector.resolveVoiceKey(
+        storyEpisode.leadCharacterId,
+      );
+      final String displayName =
+          SinglePlayerDialogueDirector.resolveSpeakerDisplayName(
+        storyEpisode.leadCharacterId,
+        fallbackVoiceKey: voiceKey,
+      );
+      return (
+        prepText: prepText,
+        coStarVoiceKey: voiceKey,
+        coStarDisplayName: displayName,
+        coStarLine: chosenBeat != null
+            ? SinglePlayerDialogueDirector.stripStageCues(chosenBeat.line)
+            : '',
+        curveballText: SinglePlayerDialogueDirector.stripStageCues(
+          storyEpisode.improvCurveball,
+        ),
+      );
+    }
+
+    QuickPlayScene? qpScene;
+    if (normalizedId.startsWith('qp_')) {
+      for (final QuickPlayScene qp in kQuickPlayCatalog15) {
+        if (qp.id.toLowerCase() == normalizedId) {
+          qpScene = qp;
+          break;
+        }
+      }
+    }
+    if (qpScene != null) {
+      return (
+        prepText:
+            'Scene: ${qpScene.title}. '
+            '${SinglePlayerDialogueDirector.stripStageCues(qpScene.directorCue)}',
+        coStarVoiceKey: 'costar_lead',
+        coStarDisplayName: 'SCENE CO-STAR',
+        coStarLine:
+            "Alright, spotlight's on you for ${qpScene.title}. Hit me with your best take.",
+        curveballText: SinglePlayerDialogueDirector.stripStageCues(
+          qpScene.improvCurveball,
+        ),
+      );
+    }
+
+    return (
+      prepText: scene != null
+          ? SinglePlayerDialogueDirector.stripStageCues(scene.directorCue)
+          : '',
+      coStarVoiceKey: 'costar_lead',
+      coStarDisplayName: 'SCENE CO-STAR',
+      coStarLine: scene != null
+          ? SinglePlayerDialogueDirector.stripStageCues(scene.duetLeadB)
+          : '',
+      curveballText: scene != null
+          ? SinglePlayerDialogueDirector.stripStageCues(scene.improvTwist)
+          : '',
+    );
+  }
+
   /// Phase 1: Untimed Script Prep & Rehearsal Gate (camera recording OFF, countdown PAUSED).
   Widget _buildScriptPrepRehearsalGate(ScenePrompt? scene) {
-    final DialogueClipSpec? coStarSpec =
-        _dialogueDirector.resolveCoStarOpeningLine(scene?.id);
-    final String coStarLine = coStarSpec?.lineText.trim().isNotEmpty == true
-        ? coStarSpec!.lineText.trim()
-        : (scene?.duetLeadB.trim() ?? '');
-    final String coStarSpeaker =
-        coStarSpec?.speakerName.trim().isNotEmpty == true
-            ? coStarSpec!.speakerName.trim().toUpperCase()
-            : 'CO-STAR';
+    final liveDialogue = _resolveLiveDialogueExpectation(scene);
+    final String coStarLine = liveDialogue.coStarLine;
+    final String coStarSpeaker = liveDialogue.coStarDisplayName;
     final String playerScript = _resolvePlayerScriptForTeleprompter(scene);
-    final bool hasPrepAudio =
-        _dialogueDirector.resolvePrepBriefing(scene?.id) != null;
+    final DialogueClipSpec? rawPrepSpec = _dialogueDirector.resolvePrepBriefing(
+      scene?.id,
+      allowUniversalFallback: !(SinglePlayerDialogueDirector.normalizeSceneId(
+                scene?.id,
+              ).startsWith('s1_e') ||
+          SinglePlayerDialogueDirector.normalizeSceneId(
+            scene?.id,
+          ).startsWith('qp_')),
+    );
+    final bool hasPrepAudio = rawPrepSpec != null &&
+        _dialogueDirector.isBeatMatchingLiveScript(
+          beat: rawPrepSpec,
+          expectedSceneId: scene?.id ?? '',
+          expectedTriggerAt: 'prep_intro',
+          expectedSpeakerOrKey: 'director',
+          expectedText:
+              liveDialogue.prepText.isNotEmpty ? liveDialogue.prepText : null,
+        );
 
     return Positioned.fill(
       child: Container(
@@ -5596,7 +5755,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                   unawaited(
                                     _dialogueDirector.togglePrepBriefing(
                                       sceneId: scene?.id,
-                                      fallbackLine: scene?.directorCue ?? '',
+                                      fallbackSpeaker: 'THE AUTEUR DIRECTOR',
+                                      fallbackLine: liveDialogue.prepText
+                                              .isNotEmpty
+                                          ? liveDialogue.prepText
+                                          : (scene?.directorCue ?? ''),
+                                      expectedText: liveDialogue.prepText
+                                              .isNotEmpty
+                                          ? liveDialogue.prepText
+                                          : null,
                                     ),
                                   );
                                 },

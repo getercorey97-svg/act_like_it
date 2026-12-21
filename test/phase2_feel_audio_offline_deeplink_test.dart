@@ -65,6 +65,8 @@ void main() {
   });
 
   group('Phase 2 — Co-Star Pre-Buffer Guard State Machine', () {
+    tearDown(SinglePlayerDialogueDirector.resetManifestCacheForTesting);
+
     test('exposes clean pre-buffer state before any rolling take starts', () {
       final director = SinglePlayerDialogueDirector(
         enableNativeAudioPlayer: false,
@@ -74,6 +76,195 @@ void main() {
       expect(director.prebufferedSceneId, isNull);
       expect(director.isPrebuffering, isFalse);
       expect(director.isAnyDialoguePlaying, isFalse);
+    });
+
+    test('maps all 14 cast character IDs strictly without loose substring guessing', () {
+      expect(SinglePlayerDialogueDirector.kValidVoiceKeys.length, equals(14));
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_director'),
+        equals('director'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_nepo_baby'),
+        equals('preston'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_diva'),
+        equals('valentina'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_mob_boss'),
+        equals('corleone'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_paparazzi'),
+        equals('freddie'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_scream_queen'),
+        equals('ravenna'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_indie_auteur'),
+        equals('sundance'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_stunt_double'),
+        equals('blaze'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_method_actor'),
+        equals('julian'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_showrunner'),
+        equals('sloane'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_scene_stealer'),
+        equals('electric_star'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_critic'),
+        equals('film_critic'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('the_late_night_host'),
+        equals('emcee_sterling'),
+      );
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('Scene Co-Star'),
+        equals('costar_lead'),
+      );
+      // Unrecognized substring does NOT accidentally match preston/director.
+      expect(
+        SinglePlayerDialogueDirector.resolveVoiceKey('not_a_real_director_alias'),
+        equals('costar_lead'),
+      );
+    });
+
+    test('isBeatMatchingLiveScript suppresses placeholder, wrong-voice, and truncated beats', () {
+      final director = SinglePlayerDialogueDirector(
+        enableNativeAudioPlayer: false,
+      );
+      addTearDown(director.dispose);
+
+      const liveBossLine =
+          'Cute speech, kid, but my family name signs your paycheck! '
+          'You would not last ten minutes in my penthouse without security escorting you out!';
+
+      const placeholderBeat = DialogueClipSpec(
+        assetPath: 'assets/audio/dialogue/s1_e03_beat_1.mp3',
+        speakerName: 'Scene Co-Star',
+        lineText:
+            "Cameras are up. Let's see if you can actually survive S1 E03. Don't choke—your line.",
+        cueType: 'before_player_line_1',
+        beatId: 's1_e03_before_player_line_1_1',
+        sceneId: 's1_e03',
+        voiceKey: 'costar_lead',
+      );
+      expect(
+        director.isBeatMatchingLiveScript(
+          beat: placeholderBeat,
+          expectedSceneId: 'story_s1_e03',
+          expectedTriggerAt: 'before_player_line_1',
+          expectedSpeakerOrKey: 'preston',
+          expectedText: liveBossLine,
+        ),
+        isFalse,
+      );
+
+      const truncatedPrep = DialogueClipSpec(
+        assetPath: 'assets/audio/dialogue/s1_e01_beat_0.mp3',
+        speakerName: 'The Auteur Director',
+        lineText:
+            'Scene: The Mirror Rehearsal. Start dead-quiet with locked eye contact, build mid-line, then erupt on',
+        cueType: 'prep_intro',
+        beatId: 's1_e01_prep_intro_0',
+        sceneId: 's1_e01',
+        voiceKey: 'director',
+      );
+      expect(
+        director.isBeatMatchingLiveScript(
+          beat: truncatedPrep,
+          expectedSceneId: 's1_e01',
+          expectedTriggerAt: 'prep_intro',
+          expectedSpeakerOrKey: 'director',
+          expectedText:
+              'Scene: The Mirror Rehearsal. Start dead-quiet with locked eye contact, build mid-line, then erupt on "Look closer!" before freezing stone-cold.',
+        ),
+        isFalse,
+      );
+
+      final exactHash = SinglePlayerDialogueDirector.computeShortTextHash(
+        '[SMUG SNEER] $liveBossLine',
+      );
+      final validBossBeat = DialogueClipSpec(
+        assetPath: 'assets/audio/dialogue/s1_e03_before_player_line_1_1.mp3',
+        speakerName: 'PRESTON STERLING III',
+        lineText: liveBossLine,
+        cueType: 'before_player_line_1',
+        beatId: 's1_e03_before_player_line_1_1',
+        sceneId: 's1_e03',
+        voiceKey: 'preston',
+        textHash: exactHash,
+      );
+      expect(
+        director.isBeatMatchingLiveScript(
+          beat: validBossBeat,
+          expectedSceneId: 'story_s1_e03',
+          expectedTriggerAt: 'before_player_line_1',
+          expectedSpeakerOrKey: 'the_nepo_baby',
+          expectedText: '[SMUG SNEER] $liveBossLine',
+        ),
+        isTrue,
+      );
+    });
+
+    test('enforces strict phase gating and synchronous stopAllDialogue()', () async {
+      SinglePlayerDialogueDirector.loadManifestMapForTesting(<String, dynamic>{
+        'scenes': <String, dynamic>{
+          's1_e03': <String, dynamic>{
+            'beats': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'beatId': 's1_e03_prep_intro_0',
+                'triggerAt': 'prep_intro',
+                'speaker': 'THE AUTEUR DIRECTOR',
+                'voiceKey': 'director',
+                'text': 'Scene: Screen Test Showdown. Deliver with razor poise.',
+                'audioPath': 'assets/audio/dialogue/s1_e03_prep_intro_0.mp3',
+              },
+            ],
+          },
+        },
+      });
+
+      final director = SinglePlayerDialogueDirector(
+        enableNativeAudioPlayer: false,
+      );
+      addTearDown(director.dispose);
+
+      director.canPlayPrepBriefing = () => false;
+      director.canPlayStageDialogue = () => false;
+
+      // Prep briefing must NOT start outside SoundstagePhase.scriptPrep.
+      await director.togglePrepBriefing(
+        sceneId: 's1_e03',
+        expectedText: 'Scene: Screen Test Showdown. Deliver with razor poise.',
+      );
+      expect(director.isDirectorBriefingPlaying, isFalse);
+
+      // Cutscene helper must NEVER play Soundstage audio.
+      await director.playCutsceneBeatAudio(
+        sceneId: 's1_e03',
+        beatIndex: 0,
+        muted: false,
+      );
+      expect(director.isAnyDialoguePlaying, isFalse);
+
+      await director.stopAllDialogue();
+      expect(director.isAnyDialoguePlaying, isFalse);
+      expect(director.isYourTurnCueVisible, isFalse);
     });
   });
 

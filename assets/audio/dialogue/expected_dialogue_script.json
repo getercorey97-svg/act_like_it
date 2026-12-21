@@ -1,0 +1,2095 @@
+{
+  "schemaVersion": "2.0.0",
+  "generatedFrom": [
+    "lib/story/story_catalog_35.dart",
+    "lib/story/quick_play_catalog_15.dart"
+  ],
+  "storyBibleDraft": "HOLLYWOOD RISE — SEASON 1 (35 Episodes, 5 Acts, 5 Boss Duets, 4 Unlockable Endings)",
+  "hashAlgorithm": "fnv1a_32_normalized_script_text",
+  "castVoiceKeys": [
+    "director",
+    "emcee_sterling",
+    "preston",
+    "valentina",
+    "corleone",
+    "freddie",
+    "ravenna",
+    "sundance",
+    "blaze",
+    "julian",
+    "sloane",
+    "electric_star",
+    "film_critic",
+    "costar_lead"
+  ],
+  "universalCues": {
+    "prep_generic": {
+      "beatId": "universal_prep_generic_0",
+      "role": "director",
+      "speaker": "THE AUTEUR DIRECTOR",
+      "voiceKey": "director",
+      "actingStyle": "Calm, authoritative studio director briefing",
+      "triggerAt": "prep_intro",
+      "text": "Quiet on set. Take all the time you need to read your lines. When you feel the character, hit Start Camera.",
+      "textHash": "991f69e5",
+      "audioPath": "assets/audio/dialogue/universal_prep_generic.mp3"
+    },
+    "action_generic": {
+      "beatId": "universal_action_generic_0",
+      "role": "costar",
+      "speaker": "SCENE CO-STAR",
+      "voiceKey": "costar_lead",
+      "actingStyle": "Warm, engaged scene partner cue",
+      "triggerAt": "before_player_line_1",
+      "text": "Cameras are rolling. I'm locked in with you—give me your best take. Your line.",
+      "textHash": "50537256",
+      "audioPath": "assets/audio/dialogue/universal_action_generic.mp3"
+    },
+    "curveball_generic": {
+      "beatId": "universal_curveball_generic_0",
+      "role": "intercom",
+      "speaker": "DIRECTOR INTERCOM",
+      "voiceKey": "director",
+      "actingStyle": "Urgent control-booth intercom curveball",
+      "triggerAt": "curveball_15s",
+      "text": "Hold everything! Director's curveball—flip the emotion right now and keep rolling!",
+      "textHash": "82ee8916",
+      "audioPath": "assets/audio/dialogue/universal_curveball_generic.mp3"
+    },
+    "silence_nudge": {
+      "beatId": "universal_silence_nudge_0",
+      "role": "intercom",
+      "speaker": "DIRECTOR INTERCOM",
+      "voiceKey": "director",
+      "actingStyle": "Brisk, encouraging live intercom nudge",
+      "triggerAt": "silence_nudge",
+      "text": "Don't lose the camera—stay in character and hit your next line!",
+      "textHash": "ef4c7fde",
+      "audioPath": "assets/audio/dialogue/universal_silence_nudge.mp3"
+    },
+    "wrap_great": {
+      "beatId": "universal_wrap_great_0",
+      "role": "costar",
+      "speaker": "EMCEE STERLING",
+      "voiceKey": "emcee_sterling",
+      "actingStyle": "Celebratory red-carpet premiere applause",
+      "triggerAt": "wrap_great",
+      "text": "And cut! That felt like a premiere moment right there. Sending it to the Academy.",
+      "textHash": "0bd7ce90",
+      "audioPath": "assets/audio/dialogue/universal_wrap_great.mp3"
+    },
+    "wrap_standard": {
+      "beatId": "universal_wrap_standard_0",
+      "role": "director",
+      "speaker": "THE AUTEUR DIRECTOR",
+      "voiceKey": "director",
+      "actingStyle": "Crisp, decisive director wrap call",
+      "triggerAt": "wrap_standard",
+      "text": "Cut! Print it. Let's see what the Academy judges caught on tape.",
+      "textHash": "77ec0a1a",
+      "audioPath": "assets/audio/dialogue/universal_wrap_standard.mp3"
+    }
+  },
+  "scenes": {
+    "s1_e01": {
+      "sceneId": "s1_e01",
+      "mode": "story",
+      "title": "The Mirror Rehearsal",
+      "beats": [
+        {
+          "beatId": "s1_e01_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Simmering Paranoia -> Explosive Defiance",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The Mirror Rehearsal. Start dead-quiet with locked eye contact, let a razor-thin smirk build mid-line, then erupt on \"Look closer!\" before freezing stone-cold.",
+          "textHash": "e718a86f",
+          "audioPath": "assets/audio/dialogue/s1_e01_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e01_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "In-character scene lead-in (COMMANDING) — Simmering Paranoia -> Explosive Defiance",
+          "triggerAt": "before_player_line_1",
+          "text": "Ignore him. Picture a flickering bathroom mirror at three in the morning—sleepless, cornered, ready to snap. Slate your fire. Action!",
+          "textHash": "1f4391da",
+          "audioPath": "assets/audio/dialogue/s1_e01_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e01_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! A nervous casting assistant spills scalding latte across your shoes—stay 100% locked in character without breaking gaze!",
+          "textHash": "b352f125",
+          "audioPath": "assets/audio/dialogue/s1_e01_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e02": {
+      "sceneId": "s1_e02",
+      "mode": "story",
+      "title": "Table Read Ambush",
+      "beats": [
+        {
+          "beatId": "s1_e02_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Velvet Charm -> Hair-Trigger Menace",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Table Read Ambush. Master the whiplash transition: genuine laugh-track charm -> terrifying drop to dead silence -> violent volume spike -> chilling smirk.",
+          "textHash": "23c36aa4",
+          "audioPath": "assets/audio/dialogue/s1_e02_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e02_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "PRESTON STERLING III",
+          "voiceKey": "preston",
+          "actingStyle": "In-character scene lead-in (SCHEMING) — Velvet Charm -> Hair-Trigger Menace",
+          "triggerAt": "before_player_line_1",
+          "text": "Oh, did nobody tell you? We rewrote Act One five minutes ago. Hope you can cold-read a furious mob boss without crying into your oat milk.",
+          "textHash": "e149bc62",
+          "audioPath": "assets/audio/dialogue/s1_e02_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e02_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Preston loudly fakes a coughing fit right over your climax—stare straight through him and drop into a bone-chilling whisper!",
+          "textHash": "765eab97",
+          "audioPath": "assets/audio/dialogue/s1_e02_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e03": {
+      "sceneId": "s1_e03",
+      "mode": "story",
+      "title": "Screen Test Showdown",
+      "beats": [
+        {
+          "beatId": "s1_e03_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Cutthroat Hunger -> Cold-Blooded Victory",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Screen Test Showdown. Hit every Lead A Gold line with ferocious posture and rapid-fire diction. Do not let Preston's sneer steal a single frame of camera dominance.",
+          "textHash": "0c64d884",
+          "audioPath": "assets/audio/dialogue/s1_e03_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e03_before_player_line_1_1",
+          "role": "rival",
+          "speaker": "PRESTON STERLING III",
+          "voiceKey": "preston",
+          "actingStyle": "Rival Boss Duet Lead B — SMUG SNEER -> SHOUTING",
+          "triggerAt": "before_player_line_1",
+          "text": "Cute speech, kid, but my family name signs your paycheck! You would not last ten minutes in my penthouse without security escorting you out!",
+          "textHash": "8a73375d",
+          "audioPath": "assets/audio/dialogue/s1_e03_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e03_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The Director yells \"SWAP ENERGY! Drop all anger—finish your final lines as a terrifyingly calm ice-cold mastermind while Preston panics!\"",
+          "textHash": "1072f4b5",
+          "audioPath": "assets/audio/dialogue/s1_e03_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e04": {
+      "sceneId": "s1_e04",
+      "mode": "story",
+      "title": "3 AM Infomercial Rescue",
+      "beats": [
+        {
+          "beatId": "s1_e04_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Unstoppable Infomercial Mania -> Viral Charm",
+          "triggerAt": "prep_intro",
+          "text": "Scene: 3 AM Infomercial Rescue. Big Duchenne smile, manic eyebrows, huge vocal highs and a sneaky whispered price drop before exploding on \"CALL NOW!\"",
+          "textHash": "ee4f1bc1",
+          "audioPath": "assets/audio/dialogue/s1_e04_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e04_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "FLASHBULB FREDDIE",
+          "voiceKey": "freddie",
+          "actingStyle": "In-character scene lead-in (HYPED) — Unstoppable Infomercial Mania -> Viral Charm",
+          "triggerAt": "before_player_line_1",
+          "text": "Smile like you just won the lottery! Give me stadium-level pitch energy and watch this clip go platinum by sunrise!",
+          "textHash": "bbc1bf91",
+          "audioPath": "assets/audio/dialogue/s1_e04_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e04_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The plastic blade snaps in half live on air—instantly pitch the broken stub as the \"ultra-safe pocket travel edition\"!",
+          "textHash": "bfc1ec08",
+          "audioPath": "assets/audio/dialogue/s1_e04_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e05": {
+      "sceneId": "s1_e05",
+      "mode": "story",
+      "title": "B-Movie Shark-Storm Extra",
+      "beats": [
+        {
+          "beatId": "s1_e05_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Campy Horror -> Ridiculous Action-Hero Bravery",
+          "triggerAt": "prep_intro",
+          "text": "Scene: B-Movie Shark-Storm Extra. Commit 1000% to the absurd terror! Wide terrified eyes, ducking head-tilt, and thunderous action-hero projection.",
+          "textHash": "dbe6f334",
+          "audioPath": "assets/audio/dialogue/s1_e05_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e05_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "BLAZE MERCER",
+          "voiceKey": "blaze",
+          "actingStyle": "In-character scene lead-in (SHOUTING) — Campy Horror -> Ridiculous Action-Hero Bravery",
+          "triggerAt": "before_player_line_1",
+          "text": "Cue the leaf blower! Toss the fake rain! Sell the terror like cinema depends on it!",
+          "textHash": "d138e531",
+          "audioPath": "assets/audio/dialogue/s1_e05_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e05_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The B-movie director shouts from offstage: \"Plot twist—the sky-shark is right behind you AND it speaks fluent French!\"",
+          "textHash": "69996658",
+          "audioPath": "assets/audio/dialogue/s1_e05_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e06": {
+      "sceneId": "s1_e06",
+      "mode": "story",
+      "title": "Sundance Sage's Basement Read",
+      "beats": [
+        {
+          "beatId": "s1_e06_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Poetic Melancholy -> Devastating Quiet Truth",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Sundance Sage's Basement Read. Hold an unbroken, haunted gaze. Keep your voice velvety and intimate, letting a sudden crack of grief ripple on \"the spoon is a lie.\"",
+          "textHash": "87655f64",
+          "audioPath": "assets/audio/dialogue/s1_e06_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e06_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SUNDANCE SAGE",
+          "voiceKey": "sundance",
+          "actingStyle": "In-character scene lead-in (WHISPER) — Poetic Melancholy -> Devastating Quiet Truth",
+          "triggerAt": "before_player_line_1",
+          "text": "Sixteen-millimeter film is rolling. Break my heart without moving your shoulders.",
+          "textHash": "f508d4b7",
+          "audioPath": "assets/audio/dialogue/s1_e06_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e06_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Sundance Sage whispers from the shadows: \"Deliver the final lines while tenderly mourning a dying potted cactus!\"",
+          "textHash": "1f6d5eae",
+          "audioPath": "assets/audio/dialogue/s1_e06_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e07": {
+      "sceneId": "s1_e07",
+      "mode": "story",
+      "title": "Viral Energy Drink Shoot",
+      "beats": [
+        {
+          "beatId": "s1_e07_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Blinding Hype -> Comedic Self-Awareness",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Viral Energy Drink Shoot. Radiate unstoppable pop-star charisma, lightning-fast pacing, and a killer camera wink on the disclaimer tagline.",
+          "textHash": "5e141f92",
+          "audioPath": "assets/audio/dialogue/s1_e07_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e07_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "ELECTRIC STAR",
+          "voiceKey": "electric_star",
+          "actingStyle": "In-character scene lead-in (ELECTRIC) — Blinding Hype -> Comedic Self-Awareness",
+          "triggerAt": "before_player_line_1",
+          "text": "Bass drops in three, two, one—unleash maximum chaotic charisma!",
+          "textHash": "838c61c8",
+          "audioPath": "assets/audio/dialogue/s1_e07_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e07_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The drink tastes like melted car batteries—keep your dazzling billion-dollar smile locked while fighting pure agony!",
+          "textHash": "2b2b051c",
+          "audioPath": "assets/audio/dialogue/s1_e07_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e08": {
+      "sceneId": "s1_e08",
+      "mode": "story",
+      "title": "Rain-Soaked Noir Alibi",
+      "beats": [
+        {
+          "beatId": "s1_e08_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Smoky Cynicism -> Haunted Paranoia",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Rain-Soaked Noir Alibi. Use smoky vocal restraint and intense brow tension—let the paranoia tighten like a vice until the chilling final whisper.",
+          "textHash": "20d1b781",
+          "audioPath": "assets/audio/dialogue/s1_e08_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e08_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "In-character scene lead-in (INTENSE) — Smoky Cynicism -> Haunted Paranoia",
+          "triggerAt": "before_player_line_1",
+          "text": "One overhead bulb. One shattered alibi. Make every word drip like midnight rain. Roll cameras!",
+          "textHash": "5d7a31dd",
+          "audioPath": "assets/audio/dialogue/s1_e08_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e08_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Mid-sentence you suddenly realize the detective across the desk is your long-lost twin sibling—react in shocked recognition!",
+          "textHash": "97b68d69",
+          "audioPath": "assets/audio/dialogue/s1_e08_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e09": {
+      "sceneId": "s1_e09",
+      "mode": "story",
+      "title": "Midnight Slasher Final Girl",
+      "beats": [
+        {
+          "beatId": "s1_e09_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Breathless Terror -> Fierce Survivor Grit",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Midnight Slasher Final Girl. Show authentic wide-eyed dread and rapid breathing in the first half, then flip completely into fearless battle-ready defiance!",
+          "textHash": "db0e3a1c",
+          "audioPath": "assets/audio/dialogue/s1_e09_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e09_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "RAVENNA GRAVES",
+          "voiceKey": "ravenna",
+          "actingStyle": "In-character scene lead-in (SMIRKING) — Breathless Terror -> Fierce Survivor Grit",
+          "triggerAt": "before_player_line_1",
+          "text": "Let us see if your lungs hold up when the phone rings from inside the house.",
+          "textHash": "62a0940b",
+          "audioPath": "assets/audio/dialogue/s1_e09_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e09_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The masked caller's voice turns out to be your overbearing HOA president complaining about your porch pumpkins—keep the slasher intensity!",
+          "textHash": "ca2b3919",
+          "audioPath": "assets/audio/dialogue/s1_e09_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e10": {
+      "sceneId": "s1_e10",
+      "mode": "story",
+      "title": "The Courtroom Cross-Exam",
+      "beats": [
+        {
+          "beatId": "s1_e10_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Relentless Interrogation -> Thunderous Climax",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The Courtroom Cross-Exam. Escalate from razor-calm cross-examination to a ceiling-shaking courtroom demand, then drop to an ice-cold mic-drop finale.",
+          "textHash": "a3ed98fc",
+          "audioPath": "assets/audio/dialogue/s1_e10_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e10_before_player_line_1_1",
+          "role": "rival",
+          "speaker": "RAVENNA GRAVES",
+          "voiceKey": "ravenna",
+          "actingStyle": "Rival Boss Duet Lead B — SCORNFUL -> ERUPTING",
+          "triggerAt": "before_player_line_1",
+          "text": "You sit in velvet courtrooms judging the storm I kept off your front door! You could not stomach ten seconds of the truth—you NEED me on that wall!",
+          "textHash": "88b1e282",
+          "audioPath": "assets/audio/dialogue/s1_e10_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e10_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The Judge slams the gavel—switch instantaneously from thunderous prosecutor to a trembling, tearful confession of your own!",
+          "textHash": "0521897f",
+          "audioPath": "assets/audio/dialogue/s1_e10_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e11": {
+      "sceneId": "s1_e11",
+      "mode": "story",
+      "title": "Soap Opera Amnesia Twin",
+      "beats": [
+        {
+          "beatId": "s1_e11_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Over-the-Top Shock -> Hilarious Soap Melodrama",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Soap Opera Amnesia Twin. Go 11/10 melodrama! Hold dramatic pauses for imaginary soap-opera organ stings and snap your head sharply on the final double-take.",
+          "textHash": "d72b3adb",
+          "audioPath": "assets/audio/dialogue/s1_e11_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e11_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SLOANE VANCE",
+          "voiceKey": "sloane",
+          "actingStyle": "In-character scene lead-in (COMMANDING) — Over-the-Top Shock -> Hilarious Soap Melodrama",
+          "triggerAt": "before_player_line_1",
+          "text": "Give me three theatrical camera zooms and a gasp that shakes the chandelier!",
+          "textHash": "a737153f",
+          "audioPath": "assets/audio/dialogue/s1_e11_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e11_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Plot twist—you just realized you are ALSO your own estranged brain surgeon! Deliver the revelation with breathless passion!",
+          "textHash": "a855d554",
+          "audioPath": "assets/audio/dialogue/s1_e11_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e12": {
+      "sceneId": "s1_e12",
+      "mode": "story",
+      "title": "Community Theater Villain",
+      "beats": [
+        {
+          "beatId": "s1_e12_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Regal Wrath -> Commanding Stage Presence",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Community Theater Villain. Use huge classical vocal projection, rich cadence, and towering regal posture—turn a tiny stage into an epic colosseum.",
+          "textHash": "c6d4c8f5",
+          "audioPath": "assets/audio/dialogue/s1_e12_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e12_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "JULIAN VANE",
+          "voiceKey": "julian",
+          "actingStyle": "In-character scene lead-in (FIERCE) — Regal Wrath -> Commanding Stage Presence",
+          "triggerAt": "before_player_line_1",
+          "text": "Project to the back balcony like the fate of the kingdom rests on your cape!",
+          "textHash": "c32e4076",
+          "audioPath": "assets/audio/dialogue/s1_e12_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e12_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The cardboard castle backdrop collapses directly onto your velvet cape—weave the disaster into majestic royal fury!",
+          "textHash": "c423b10d",
+          "audioPath": "assets/audio/dialogue/s1_e12_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e13": {
+      "sceneId": "s1_e13",
+      "mode": "story",
+      "title": "Noir Method Basement",
+      "beats": [
+        {
+          "beatId": "s1_e13_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Eerie Stillness -> Chilling Obsession",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Noir Method Basement. Minimal movement, maximum micro-expression precision. Let the camera read every subtle shift in your eyes and breath.",
+          "textHash": "6ceeec41",
+          "audioPath": "assets/audio/dialogue/s1_e13_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e13_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "JULIAN VANE",
+          "voiceKey": "julian",
+          "actingStyle": "In-character scene lead-in (STILL) — Eerie Stillness -> Chilling Obsession",
+          "triggerAt": "before_player_line_1",
+          "text": "Breathe out the noise. Confess what you buried beneath the floorboards.",
+          "textHash": "d0510a01",
+          "audioPath": "assets/audio/dialogue/s1_e13_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e13_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Hold absolute eye-lock—deliver the final ten seconds without blinking once while staring straight through the lens!",
+          "textHash": "578f6737",
+          "audioPath": "assets/audio/dialogue/s1_e13_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e14": {
+      "sceneId": "s1_e14",
+      "mode": "story",
+      "title": "Franchise Stunt Audition",
+      "beats": [
+        {
+          "beatId": "s1_e14_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Gritty Sarcasm -> Legendary Action Swagger",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Franchise Stunt Audition. Blend exhausted sarcasm with effortless action-star swagger—nail the punchy timing on the final checkout one-liner!",
+          "textHash": "659419d2",
+          "audioPath": "assets/audio/dialogue/s1_e14_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e14_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "BLAZE MERCER",
+          "voiceKey": "blaze",
+          "actingStyle": "In-character scene lead-in (ROARING) — Gritty Sarcasm -> Legendary Action Swagger",
+          "triggerAt": "before_player_line_1",
+          "text": "Radio crackle on! Give me gritty action-hero perfection!",
+          "textHash": "54356e81",
+          "audioPath": "assets/audio/dialogue/s1_e14_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e14_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! A giant fireball erupts behind you—deliver your final badass one-liner in icy, unbothered slow-motion without flinching!",
+          "textHash": "bc96ba9f",
+          "audioPath": "assets/audio/dialogue/s1_e14_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e15": {
+      "sceneId": "s1_e15",
+      "mode": "story",
+      "title": "Red Carpet Ambush",
+      "beats": [
+        {
+          "beatId": "s1_e15_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Glamorous Poise -> Razor-Sharp Clapback",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Red Carpet Ambush. Radiate effortless A-list elegance—warm smile on the surface, surgical comedic venom underneath, zero loss of cool.",
+          "textHash": "363a0d15",
+          "audioPath": "assets/audio/dialogue/s1_e15_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e15_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "FLASHBULB FREDDIE",
+          "voiceKey": "freddie",
+          "actingStyle": "In-character scene lead-in (SMIRKING) — Glamorous Poise -> Razor-Sharp Clapback",
+          "triggerAt": "before_player_line_1",
+          "text": "Smile for the strobe lights, superstar! Tell America why Preston says you are a one-hit fluke!",
+          "textHash": "670990b2",
+          "audioPath": "assets/audio/dialogue/s1_e15_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e15_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! A clumsy waiter splashes champagne down your designer tuxedo—play it off immediately as an intentional avant-garde fashion choice!",
+          "textHash": "019dec05",
+          "audioPath": "assets/audio/dialogue/s1_e15_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e16": {
+      "sceneId": "s1_e16",
+      "mode": "story",
+      "title": "Late-Night Sofa Grilling",
+      "beats": [
+        {
+          "beatId": "s1_e16_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Playful Charm -> Crowd-Roaring Mic Drop",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Late-Night Sofa Grilling. Own the sofa like a seasoned legend! Turn awkward tension into roaring crowd-pleasing charisma with crisp punchline timing.",
+          "textHash": "d986a570",
+          "audioPath": "assets/audio/dialogue/s1_e16_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e16_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "EMCEE STERLING",
+          "voiceKey": "emcee_sterling",
+          "actingStyle": "In-character scene lead-in (LIVE) — Playful Charm -> Crowd-Roaring Mic Drop",
+          "triggerAt": "before_player_line_1",
+          "text": "Red tally light is on! Care to explain yourself to America?!",
+          "textHash": "f617b2bc",
+          "audioPath": "assets/audio/dialogue/s1_e16_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e16_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Half the studio audience starts booing on cue—win the entire room back with one bold, self-deprecating comedic pivot!",
+          "textHash": "b98f0047",
+          "audioPath": "assets/audio/dialogue/s1_e16_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e17": {
+      "sceneId": "s1_e17",
+      "mode": "story",
+      "title": "The Viral Press Gauntlet",
+      "beats": [
+        {
+          "beatId": "s1_e17_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Absolute Stone-Faced Gravity -> Deadpan Mastery",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The Viral Press Gauntlet. STONE-FACED PROTOCOL: Keep mouth corners flat and eyes locked with 100% presidential seriousness—zero giggling, zero smirking!",
+          "textHash": "5120e31d",
+          "audioPath": "assets/audio/dialogue/s1_e17_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e17_before_player_line_1_1",
+          "role": "rival",
+          "speaker": "FLASHBULB FREDDIE",
+          "voiceKey": "freddie",
+          "actingStyle": "Rival Boss Duet Lead B — MANIC SHOUTING -> TAUNTING",
+          "triggerAt": "before_player_line_1",
+          "text": "Exclusive scoop! Sources confirm you trained a choir of thirty pigeons to boo Preston! And explain the solid-gold jet ski parked inside your jacuzzi!",
+          "textHash": "4307a3c1",
+          "audioPath": "assets/audio/dialogue/s1_e17_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e17_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Freddie shouts an absurd rumor that you legally adopted 14 raccoons as your acting coaches—defend their credentials with 100% straight-faced dignity!",
+          "textHash": "7d2a0cd6",
+          "audioPath": "assets/audio/dialogue/s1_e17_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e18": {
+      "sceneId": "s1_e18",
+      "mode": "story",
+      "title": "Crypto-Scam Apology Video",
+      "beats": [
+        {
+          "beatId": "s1_e18_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Satirical Remorse -> Hilarious Boss Recovery",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Crypto-Scam Apology Video. Start hilariously solemn with theatrical sighing and sad brows, then flip sharply into unstoppable boss energy on the final pivot!",
+          "textHash": "423637f8",
+          "audioPath": "assets/audio/dialogue/s1_e18_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e18_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "FLASHBULB FREDDIE",
+          "voiceKey": "freddie",
+          "actingStyle": "In-character scene lead-in (LIVE) — Satirical Remorse -> Hilarious Boss Recovery",
+          "triggerAt": "before_player_line_1",
+          "text": "Ring light on! Make the internet forgive you in thirty seconds flat!",
+          "textHash": "24fce996",
+          "audioPath": "assets/audio/dialogue/s1_e18_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e18_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Your pet parrot squawks \"SCAMMER!\" from off-camera—keep total composure and explain away the bird live!",
+          "textHash": "179249f8",
+          "audioPath": "assets/audio/dialogue/s1_e18_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e19": {
+      "sceneId": "s1_e19",
+      "mode": "story",
+      "title": "Fan Expo Autograph Booth",
+      "beats": [
+        {
+          "beatId": "s1_e19_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Humble Gratitude -> Thunderous Crowd Rally",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Fan Expo Autograph Booth. Start warm and intimate, then swell into full stadium-gladiator inspiration—real passion that wins every heart in the hall.",
+          "textHash": "03fdf636",
+          "audioPath": "assets/audio/dialogue/s1_e19_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e19_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "BLAZE MERCER",
+          "voiceKey": "blaze",
+          "actingStyle": "In-character scene lead-in (HYPED) — Humble Gratitude -> Thunderous Crowd Rally",
+          "triggerAt": "before_player_line_1",
+          "text": "Grab the Sharpie, step on the folding chair, and give them a speech they will tell their grandkids about!",
+          "textHash": "84a3c48c",
+          "audioPath": "assets/audio/dialogue/s1_e19_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e19_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! A superfan begs you to recite your worst-ever B-movie flop line—deliver it like timeless high tragedy!",
+          "textHash": "f64def47",
+          "audioPath": "assets/audio/dialogue/s1_e19_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e20": {
+      "sceneId": "s1_e20",
+      "mode": "story",
+      "title": "Film Festival Q&A Manifesto",
+      "beats": [
+        {
+          "beatId": "s1_e20_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Righteous Fire -> Unforgettable Manifesto",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Film Festival Q&A Manifesto. Build like a symphony—measured intellectual sting -> roaring heartfelt defense of art -> devastatingly quiet final truth.",
+          "textHash": "37f28ed6",
+          "audioPath": "assets/audio/dialogue/s1_e20_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e20_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "THE FILM CRITIC",
+          "voiceKey": "film_critic",
+          "actingStyle": "In-character scene lead-in (CHALLENGING) — Righteous Fire -> Unforgettable Manifesto",
+          "triggerAt": "before_player_line_1",
+          "text": "Go on, then. Prove to this velvet balcony that art still bleeds.",
+          "textHash": "77a03d03",
+          "audioPath": "assets/audio/dialogue/s1_e20_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e20_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Your handheld microphone suddenly dies mid-speech—project pure theatrical thunder straight to the back balcony!",
+          "textHash": "f6958b66",
+          "audioPath": "assets/audio/dialogue/s1_e20_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e21": {
+      "sceneId": "s1_e21",
+      "mode": "story",
+      "title": "Tabloid Feud Diss Stream",
+      "beats": [
+        {
+          "beatId": "s1_e21_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Effortless Cool -> Viral Dominance",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Tabloid Feud Diss Stream. Breezy, lethal pop-icon confidence! Keep the smile razor-sharp, rhythm punchy, and eyebrows dancing with comedic dominance.",
+          "textHash": "f37e8a38",
+          "audioPath": "assets/audio/dialogue/s1_e21_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e21_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "ELECTRIC STAR",
+          "voiceKey": "electric_star",
+          "actingStyle": "In-character scene lead-in (LIVE) — Effortless Cool -> Viral Dominance",
+          "triggerAt": "before_player_line_1",
+          "text": "You are live to the planet—drop the clapback heard round Hollywood!",
+          "textHash": "e397816e",
+          "audioPath": "assets/audio/dialogue/s1_e21_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e21_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Valentina Lux just joined your livestream chat with a verified badge—call her out directly with a dazzling, fearless grin!",
+          "textHash": "c6a9e0a8",
+          "audioPath": "assets/audio/dialogue/s1_e21_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e22": {
+      "sceneId": "s1_e22",
+      "mode": "story",
+      "title": "The $100M Contract Ultimatum",
+      "beats": [
+        {
+          "beatId": "s1_e22_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Calm Authority -> Ruthless Mogul Checkmate",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The $100M Contract Ultimatum. Channel pure billionaire boardroom stillness—low, unhurried cadence, rock-steady eye lock, zero shouting needed to dominate the room.",
+          "textHash": "319be0fb",
+          "audioPath": "assets/audio/dialogue/s1_e22_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e22_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "DON CORLEONE JR.",
+          "voiceKey": "corleone",
+          "actingStyle": "In-character scene lead-in (MENACING) — Calm Authority -> Ruthless Mogul Checkmate",
+          "triggerAt": "before_player_line_1",
+          "text": "You got thirty seconds to make me an offer I cannot refuse—otherwise Valentina gets your franchise tonight.",
+          "textHash": "6b4e3e7d",
+          "audioPath": "assets/audio/dialogue/s1_e22_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e22_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Don Corleone Jr. silently slides a blank check across the mahogany desk—push it back and demand creative control instead!",
+          "textHash": "3a1bf913",
+          "audioPath": "assets/audio/dialogue/s1_e22_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e23": {
+      "sceneId": "s1_e23",
+      "mode": "story",
+      "title": "Dressing Room Sabotage",
+      "beats": [
+        {
+          "beatId": "s1_e23_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Icy Poise -> Terrifying Graceful Dominance",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Dressing Room Sabotage. Controlled psychological warfare! Start with chilling elegance, let fierce pride flash in your eyes, and finish with a killer velvet smile.",
+          "textHash": "c7f8fdb7",
+          "audioPath": "assets/audio/dialogue/s1_e23_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e23_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "VALENTINA LUX",
+          "voiceKey": "valentina",
+          "actingStyle": "In-character scene lead-in (VENOMOUS) — Icy Poise -> Terrifying Graceful Dominance",
+          "triggerAt": "before_player_line_1",
+          "text": "This town only has room for one crown, newbie. Let us see how fast you shatter under real spotlights.",
+          "textHash": "a2f6a6dd",
+          "audioPath": "assets/audio/dialogue/s1_e23_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e23_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The stage manager screams \"30 SECONDS TO LIVE!\"—deliver icy, serene forgiveness that unsettles Valentina completely!",
+          "textHash": "4a2b3d79",
+          "audioPath": "assets/audio/dialogue/s1_e23_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e24": {
+      "sceneId": "s1_e24",
+      "mode": "story",
+      "title": "Penthouse Power Struggle",
+      "beats": [
+        {
+          "beatId": "s1_e24_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Velvet Steel -> Crown-Stealing Triumph",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Penthouse Power Struggle. Deliver every syllable like diamond-cut couture—regal stillness, thunderous crest in the middle, and an unforgettable whisper on \"That is all.\"",
+          "textHash": "b69a0578",
+          "audioPath": "assets/audio/dialogue/s1_e24_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e24_before_player_line_1_1",
+          "role": "rival",
+          "speaker": "VALENTINA LUX",
+          "voiceKey": "valentina",
+          "actingStyle": "Rival Boss Duet Lead B — ICY SCORN -> FIERCE",
+          "triggerAt": "before_player_line_1",
+          "text": "Everybody wants my crown until they feel how heavy the gold gets! You are a passing headline, sweetheart—I AM the institution!",
+          "textHash": "cb8c68e4",
+          "audioPath": "assets/audio/dialogue/s1_e24_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e24_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The penthouse lights abruptly cut to crimson emergency glow—finish your final threat in chilling, pitch-quiet menace!",
+          "textHash": "11a1144b",
+          "audioPath": "assets/audio/dialogue/s1_e24_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e25": {
+      "sceneId": "s1_e25",
+      "mode": "story",
+      "title": "Direct-to-Streaming Villain",
+      "beats": [
+        {
+          "beatId": "s1_e25_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Campy Evil Genius -> Scene-Stealing Fun",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Direct-to-Streaming Villain. Unleash pure theatrical glee! Expressive eyebrows, operatic villain cadence, and a show-stopping evil laugh.",
+          "textHash": "ae8ab4df",
+          "audioPath": "assets/audio/dialogue/s1_e25_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e25_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "BLAZE MERCER",
+          "voiceKey": "blaze",
+          "actingStyle": "In-character scene lead-in (ACTION) — Campy Evil Genius -> Scene-Stealing Fun",
+          "triggerAt": "before_player_line_1",
+          "text": "Release the dry-ice fog! Give me glorious supervillain madness!",
+          "textHash": "803a0b2f",
+          "audioPath": "assets/audio/dialogue/s1_e25_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e25_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Your giant red doomsday button gets stuck—improvise a furious supervillain tech-support meltdown on the spot!",
+          "textHash": "811ce240",
+          "audioPath": "assets/audio/dialogue/s1_e25_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e26": {
+      "sceneId": "s1_e26",
+      "mode": "story",
+      "title": "The Method Breakdown Comeback",
+      "beats": [
+        {
+          "beatId": "s1_e26_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Raw Vulnerability -> Unbreakable Comeback Fire",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The Method Breakdown Comeback. Begin raw, bruised, and whisper-soft, then let genuine resilience swell until your final declaration rings like a bell.",
+          "textHash": "5182c0f1",
+          "audioPath": "assets/audio/dialogue/s1_e26_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e26_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "JULIAN VANE",
+          "voiceKey": "julian",
+          "actingStyle": "In-character scene lead-in (QUIET) — Raw Vulnerability -> Unbreakable Comeback Fire",
+          "triggerAt": "before_player_line_1",
+          "text": "No cameras chasing hype. Just truth. Begin whenever your heart is ready.",
+          "textHash": "5559552d",
+          "audioPath": "assets/audio/dialogue/s1_e26_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e26_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! A single blinding golden spotlight snaps onto your face—turn quiet heartbreak into unstoppable championship fire!",
+          "textHash": "ed2b1e2f",
+          "audioPath": "assets/audio/dialogue/s1_e26_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e27": {
+      "sceneId": "s1_e27",
+      "mode": "story",
+      "title": "The Uncut Auteur Masterpiece",
+      "beats": [
+        {
+          "beatId": "s1_e27_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Tender Ache -> Devastating Quiet Goodbye",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The Uncut Auteur Masterpiece. Restraint is everything! Soft vocal fractures, tender brow tension, and a devastating two-second pause before \"Safe flight.\"",
+          "textHash": "7a779488",
+          "audioPath": "assets/audio/dialogue/s1_e27_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e27_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SUNDANCE SAGE",
+          "voiceKey": "sundance",
+          "actingStyle": "In-character scene lead-in (WHISPER) — Tender Ache -> Devastating Quiet Goodbye",
+          "triggerAt": "before_player_line_1",
+          "text": "Quiet on set. Break every heart in the theater.",
+          "textHash": "51b27205",
+          "audioPath": "assets/audio/dialogue/s1_e27_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e27_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Hold a haunted, motionless beat—let pure vulnerability flood your eyes right before delivering the final whispered words!",
+          "textHash": "452687d2",
+          "audioPath": "assets/audio/dialogue/s1_e27_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e28": {
+      "sceneId": "s1_e28",
+      "mode": "story",
+      "title": "Billion-Dollar Franchise Trailer",
+      "beats": [
+        {
+          "beatId": "s1_e28_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Iron Resolve -> Stadium-Shaking Battle Cry",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Billion-Dollar Franchise Trailer. Pure trailer electricity! Start in gritty cinematic low tone, build steadily with every phrase, and detonate on \"HOLD THE LINE—AND FLY!\"",
+          "textHash": "21dbfe30",
+          "audioPath": "assets/audio/dialogue/s1_e28_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e28_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SLOANE VANCE",
+          "voiceKey": "sloane",
+          "actingStyle": "In-character scene lead-in (ROARING) — Iron Resolve -> Stadium-Shaking Battle Cry",
+          "triggerAt": "before_player_line_1",
+          "text": "Wind machines full blast! Rally the galaxy!",
+          "textHash": "6c5e4d7b",
+          "audioPath": "assets/audio/dialogue/s1_e28_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e28_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The massive trailer warhorn blasts five seconds early—roar your final rally line loud enough to shatter the clouds!",
+          "textHash": "18981de5",
+          "audioPath": "assets/audio/dialogue/s1_e28_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e29": {
+      "sceneId": "s1_e29",
+      "mode": "story",
+      "title": "The Lifetime Career Retrospective",
+      "beats": [
+        {
+          "beatId": "s1_e29_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Soulful Gratitude -> Luminous Championship Calm",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The Lifetime Career Retrospective. Intimate, luminous warmth—speak like a true legend looking back with gratitude before locking into serene, unstoppable focus.",
+          "textHash": "d43bf40d",
+          "audioPath": "assets/audio/dialogue/s1_e29_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e29_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "In-character scene lead-in (QUIET) — Soulful Gratitude -> Luminous Championship Calm",
+          "triggerAt": "before_player_line_1",
+          "text": "The documentary crew is rolling one final backstage reflection before you walk out. Speak from the bone.",
+          "textHash": "62986b9d",
+          "audioPath": "assets/audio/dialogue/s1_e29_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e29_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! You catch your younger, nervous rookie self staring back in the vanity mirror—make them an unbreakable promise not to fold!",
+          "textHash": "282a8afa",
+          "audioPath": "assets/audio/dialogue/s1_e29_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e30": {
+      "sceneId": "s1_e30",
+      "mode": "story",
+      "title": "Backstage Envelope Leak",
+      "beats": [
+        {
+          "beatId": "s1_e30_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Whispered Defiance -> Unstoppable Heroic Swagger",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Backstage Envelope Leak. Keep your voice hushed like a real backstage thriller so the cameras do not catch it—yet pack every word with volcanic conviction!",
+          "textHash": "cacf1e99",
+          "audioPath": "assets/audio/dialogue/s1_e30_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e30_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "DON CORLEONE JR.",
+          "voiceKey": "corleone",
+          "actingStyle": "In-character scene lead-in (COLD) — Whispered Defiance -> Unstoppable Heroic Swagger",
+          "triggerAt": "before_player_line_1",
+          "text": "Fifty million guaranteed—or fight Valentina live in front of half the planet. What is your answer?",
+          "textHash": "ad819fc4",
+          "audioPath": "assets/audio/dialogue/s1_e30_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e30_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The live ceremony orchestra blasts your walk-on fanfare—drop the icy threat instantly and flash a million-dollar red-carpet smile!",
+          "textHash": "beedd183",
+          "audioPath": "assets/audio/dialogue/s1_e30_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e31": {
+      "sceneId": "s1_e31",
+      "mode": "story",
+      "title": "THE 24K ACADEMY SHOWDOWN",
+      "beats": [
+        {
+          "beatId": "s1_e31_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Epic Rivalry -> Immortal Standing Ovation",
+          "triggerAt": "prep_intro",
+          "text": "Scene: THE 24K ACADEMY SHOWDOWN. Give the performance of a lifetime! Maximum eye-line lock, dynamic whisper-to-stadium arc, and commanding finale presence!",
+          "textHash": "b801556c",
+          "audioPath": "assets/audio/dialogue/s1_e31_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e31_before_player_line_1_1",
+          "role": "rival",
+          "speaker": "VALENTINA LUX",
+          "voiceKey": "valentina",
+          "actingStyle": "Rival Boss Duet Lead B — FIERCE ROYALTY -> THUNDEROUS",
+          "triggerAt": "before_player_line_1",
+          "text": "You walked through a door I kept shining for twenty years! Take your best shot, challenger—history only remembers ONE name on that envelope!",
+          "textHash": "82bb0b39",
+          "audioPath": "assets/audio/dialogue/s1_e31_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e31_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The Academy teleprompter goes completely black mid-take—improvise your crowning declaration straight into the sweeping global crane camera!",
+          "textHash": "6677c1ef",
+          "audioPath": "assets/audio/dialogue/s1_e31_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e32": {
+      "sceneId": "s1_e32",
+      "mode": "story",
+      "title": "24K Oscar Titan Acceptance",
+      "beats": [
+        {
+          "beatId": "s1_e32_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Overwhelmed Gratitude -> Iconic Victory Toast",
+          "triggerAt": "prep_intro",
+          "text": "Scene: 24K Oscar Titan Acceptance. Pure golden-hour triumph—authentic gratitude, luminous smile, and a soaring final toast to every dreamer watching!",
+          "textHash": "e00b5daa",
+          "audioPath": "assets/audio/dialogue/s1_e32_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e32_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "THE 24K OSCAR TITAN",
+          "voiceKey": "emcee_sterling",
+          "actingStyle": "In-character scene lead-in (GOLDEN) — Overwhelmed Gratitude -> Iconic Victory Toast",
+          "triggerAt": "before_player_line_1",
+          "text": "Step up to the gold microphone and deliver the acceptance speech that echoes forever!",
+          "textHash": "76ab162d",
+          "audioPath": "assets/audio/dialogue/s1_e32_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e32_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The orchestra tries to play you off early—wave them down with a dazzling grin and nail your legendary final line!",
+          "textHash": "6771008c",
+          "audioPath": "assets/audio/dialogue/s1_e32_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e33": {
+      "sceneId": "s1_e33",
+      "mode": "story",
+      "title": "The Auteur's Manifesto",
+      "beats": [
+        {
+          "beatId": "s1_e33_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Poetic Conviction -> Revolutionary Triumph",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The Auteur's Manifesto. Deliver with poetic poise, revolutionary warmth, and genuine reverence for every indie artist in the balcony.",
+          "textHash": "e8a230bb",
+          "audioPath": "assets/audio/dialogue/s1_e33_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e33_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SUNDANCE SAGE",
+          "voiceKey": "sundance",
+          "actingStyle": "In-character scene lead-in (AWE) — Poetic Conviction -> Revolutionary Triumph",
+          "triggerAt": "before_player_line_1",
+          "text": "You refused every sell-out shortcut and turned raw, honest storytelling into a cultural revolution!",
+          "textHash": "b72e88c1",
+          "audioPath": "assets/audio/dialogue/s1_e33_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e33_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Don Corleone Jr. coughs loudly from row two—dedicate your next independent film to him with a sly, victorious smile!",
+          "textHash": "26ee516f",
+          "audioPath": "assets/audio/dialogue/s1_e33_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e34": {
+      "sceneId": "s1_e34",
+      "mode": "story",
+      "title": "Billion-Dollar Hostile Takeover",
+      "beats": [
+        {
+          "beatId": "s1_e34_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Dazzling Swagger -> Legendary Empire Mic-Drop",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Billion-Dollar Hostile Takeover. Pure billionaire rockstar dominance! Crisp comedic timing, dazzling grin, and a thunderous pause right before the studio-purchase bombshell!",
+          "textHash": "8a642dfe",
+          "audioPath": "assets/audio/dialogue/s1_e34_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e34_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "ELECTRIC STAR",
+          "voiceKey": "electric_star",
+          "actingStyle": "In-character scene lead-in (HYPED) — Dazzling Swagger -> Legendary Empire Mic-Drop",
+          "triggerAt": "before_player_line_1",
+          "text": "Two billion streams, global billboards, and Don Corleone Jr.'s jaw just hit the carpet! Drop the bombshell onstage!",
+          "textHash": "7a22e174",
+          "audioPath": "assets/audio/dialogue/s1_e34_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e34_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! Preston Sterling III drops his champagne glass in shock—wink straight at him and offer him an unpaid internship!",
+          "textHash": "fb3495f7",
+          "audioPath": "assets/audio/dialogue/s1_e34_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "s1_e35": {
+      "sceneId": "s1_e35",
+      "mode": "story",
+      "title": "From 3 AM Blenders to Standing Ovation",
+      "beats": [
+        {
+          "beatId": "s1_e35_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Commanding auteur director briefing — target tone: Heartfelt Humility -> Roof-Raising Underdog Roar",
+          "triggerAt": "prep_intro",
+          "text": "Scene: From 3 AM Blenders to Standing Ovation. Let real heart shine through! Start laughing through happy tears, build unstoppable championship emotion, and lift the entire roof on \"WE DID IT!\"",
+          "textHash": "dff17e40",
+          "audioPath": "assets/audio/dialogue/s1_e35_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "s1_e35_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "BLAZE MERCER",
+          "voiceKey": "blaze",
+          "actingStyle": "In-character scene lead-in (EMOTIONAL) — Heartfelt Humility -> Roof-Raising Underdog Roar",
+          "triggerAt": "before_player_line_1",
+          "text": "Look at us! We started with a snapped Turbo-Slice blade, a green-screen mop shark, and three fans at Booth 412—and you just conquered the 24K Academy!",
+          "textHash": "53991066",
+          "audioPath": "assets/audio/dialogue/s1_e35_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "s1_e35_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "CURVEBALL! The entire theater starts chanting your name in rhythm—point straight to the back balcony and dedicate the trophy to them!",
+          "textHash": "55a0a231",
+          "audioPath": "assets/audio/dialogue/s1_e35_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_easy_01": {
+      "sceneId": "qp_easy_01",
+      "mode": "quick_play",
+      "title": "Left Alone With the Booby Traps",
+      "beats": [
+        {
+          "beatId": "qp_easy_01_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Playful Mischief & Mock Panic",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Left Alone With the Booby Traps. Start with huge cartoon-bright eyes and mock shock, then snap into a wicked, gleeful grin on \"Fine by me!\" and pump your voice on \"This is MY house!\"",
+          "textHash": "04c171bd",
+          "audioPath": "assets/audio/dialogue/qp_easy_01_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_easy_01_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Playful Mischief & Mock Panic",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Left Alone With the Booby Traps. Hit me with your best take.",
+          "textHash": "d416994f",
+          "audioPath": "assets/audio/dialogue/qp_easy_01_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_easy_01_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "THE FRONT DOOR RATTLES — drop your voice into a fake deep movie-gangster impression (\"Keep the change!\")!",
+          "textHash": "fad6b6f6",
+          "audioPath": "assets/audio/dialogue/qp_easy_01_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_easy_02": {
+      "sceneId": "qp_easy_02",
+      "mode": "quick_play",
+      "title": "Park Bench Box of Mystery Snacks",
+      "beats": [
+        {
+          "beatId": "qp_easy_02_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Warm Charm & Sweet Sincerity",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Park Bench Box of Mystery Snacks. Keep a warm, authentic Duchenne smile, gentle head nods, and unhurried storytelling cadence that makes the lens feel like your best friend.",
+          "textHash": "aecaa5b7",
+          "audioPath": "assets/audio/dialogue/qp_easy_02_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_easy_02_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Warm Charm & Sweet Sincerity",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Park Bench Box of Mystery Snacks. Hit me with your best take.",
+          "textHash": "5b02318f",
+          "audioPath": "assets/audio/dialogue/qp_easy_02_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_easy_02_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "YOUR BUS PULLS UP EARLY — deliver the final line waving frantically while keeping your sweet southern politeness!",
+          "textHash": "34e8fc3a",
+          "audioPath": "assets/audio/dialogue/qp_easy_02_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_easy_03": {
+      "sceneId": "qp_easy_03",
+      "mode": "quick_play",
+      "title": "Monarch of the Cruise Ship Bow",
+      "beats": [
+        {
+          "beatId": "qp_easy_03_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Pure Exhilarating Joy & Awe",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Monarch of the Cruise Ship Bow. Lift your chin into the imaginary sea breeze, let genuine awe brighten your eyes, and soar vocally on \"MONARCH OF THE WHOLE WORLD!\"",
+          "textHash": "86408da7",
+          "audioPath": "assets/audio/dialogue/qp_easy_03_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_easy_03_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Pure Exhilarating Joy & Awe",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Monarch of the Cruise Ship Bow. Hit me with your best take.",
+          "textHash": "8012adfe",
+          "audioPath": "assets/audio/dialogue/qp_easy_03_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_easy_03_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "A GIANT SEAGULL SWOOPS PAST YOUR HEAD — duck dramatically without letting go of your majestic romantic grin!",
+          "textHash": "1821befe",
+          "audioPath": "assets/audio/dialogue/qp_easy_03_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_easy_04": {
+      "sceneId": "qp_easy_04",
+      "mode": "quick_play",
+      "title": "Get Off My Muddy Front Porch!",
+      "beats": [
+        {
+          "beatId": "qp_easy_04_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Comedic Outrage & Big Eyebrows",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Get Off My Muddy Front Porch!. Go big with exasperated brow furrows, deep booming comedic grumpiness, and a chest-rattling roar on \"GET OUT OF MY SWAMP!\"",
+          "textHash": "0a053f24",
+          "audioPath": "assets/audio/dialogue/qp_easy_04_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_easy_04_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Comedic Outrage & Big Eyebrows",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Get Off My Muddy Front Porch!. Hit me with your best take.",
+          "textHash": "d08e56c0",
+          "audioPath": "assets/audio/dialogue/qp_easy_04_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_easy_04_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "THE TALKING DONKEY OFFERS YOU WAFFLES — pause, visibly fight a smile, then grumpily grumble \"Fine... maybe two.\"",
+          "textHash": "e92dc325",
+          "audioPath": "assets/audio/dialogue/qp_easy_04_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_easy_05": {
+      "sceneId": "qp_easy_05",
+      "mode": "quick_play",
+      "title": "Wednesday Dress-Code Royalty",
+      "beats": [
+        {
+          "beatId": "qp_easy_05_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Effortless Deadpan Sass",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Wednesday Dress-Code Royalty. Deliver the opening compliment with weaponized sweetness, then drop instantly into razor-flat deadpan royalty with zero wasted breath.",
+          "textHash": "9fa206bc",
+          "audioPath": "assets/audio/dialogue/qp_easy_05_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_easy_05_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Effortless Deadpan Sass",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Wednesday Dress-Code Royalty. Hit me with your best take.",
+          "textHash": "0de7c3cf",
+          "audioPath": "assets/audio/dialogue/qp_easy_05_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_easy_05_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "YOU REALIZE YOU'RE WEARING THE WRONG COLOR — gasp in horror and desperately insist \"It's dusty coral, NOT orange!\"",
+          "textHash": "1e2f33de",
+          "audioPath": "assets/audio/dialogue/qp_easy_05_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_med_01": {
+      "sceneId": "qp_med_01",
+      "mode": "quick_play",
+      "title": "The Neon Corridor Family Secret",
+      "beats": [
+        {
+          "beatId": "qp_med_01_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Menacing Calm to Dramatic Reveal",
+          "triggerAt": "prep_intro",
+          "text": "Scene: The Neon Corridor Family Secret. Anchor your voice deep in the chest with slow, menacing rhythm, then pause one dramatic second right before \"I AM your studio father!\"",
+          "textHash": "b62396e3",
+          "audioPath": "assets/audio/dialogue/qp_med_01_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_med_01_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Menacing Calm to Dramatic Reveal",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for The Neon Corridor Family Secret. Hit me with your best take.",
+          "textHash": "54677388",
+          "audioPath": "assets/audio/dialogue/qp_med_01_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_med_01_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "YOUR HELMET VOICE CHANGER SHORT-CIRCUITS — finish the last sentence in a squeaky, embarrassed regular voice!",
+          "textHash": "2090ad92",
+          "audioPath": "assets/audio/dialogue/qp_med_01_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_med_02": {
+      "sceneId": "qp_med_02",
+      "mode": "quick_play",
+      "title": "Do You Hear the Words Leaving My Face?!",
+      "beats": [
+        {
+          "beatId": "qp_med_02_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Simmering Patience to Explosive Comedy",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Do You Hear the Words Leaving My Face?!. Start tight and hilariously polite with a strained grin, then detonate into rapid-fire staccato energy and expressive eyebrows!",
+          "textHash": "a589d7a2",
+          "audioPath": "assets/audio/dialogue/qp_med_02_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_med_02_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Simmering Patience to Explosive Comedy",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Do You Hear the Words Leaving My Face?!. Hit me with your best take.",
+          "textHash": "795e9ef2",
+          "audioPath": "assets/audio/dialogue/qp_med_02_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_med_02_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "YOUR PARTNER TOUCHES YOUR CAR RADIO — whip your head sideways and yell \"NEVER touch a detective's playlist!\"",
+          "textHash": "45ed3dbe",
+          "audioPath": "assets/audio/dialogue/qp_med_02_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_med_03": {
+      "sceneId": "qp_med_03",
+      "mode": "quick_play",
+      "title": "Ripples in the Dashboard Water Cup",
+      "beats": [
+        {
+          "beatId": "qp_med_03_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Frozen Whisper Terror to Heroic Pivot",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Ripples in the Dashboard Water Cup. Create maximum dBFS dynamic contrast: whisper near-silently with darting terror, then blast into fearless heroic command on \"Run for the jeep NOW!\"",
+          "textHash": "ea143e25",
+          "audioPath": "assets/audio/dialogue/qp_med_03_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_med_03_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Frozen Whisper Terror to Heroic Pivot",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Ripples in the Dashboard Water Cup. Hit me with your best take.",
+          "textHash": "ebaef24d",
+          "audioPath": "assets/audio/dialogue/qp_med_03_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_med_03_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "THE GIANT LIZARD SNEEZES RIGHT ON YOUR WINDSHIELD — wince in pure disgust, wipe your cheek, and keep yelling!",
+          "textHash": "3d215c49",
+          "audioPath": "assets/audio/dialogue/qp_med_03_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_med_04": {
+      "sceneId": "qp_med_04",
+      "mode": "quick_play",
+      "title": "Porch Talk: You Ain't Borrowing My Car",
+      "beats": [
+        {
+          "beatId": "qp_med_04_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Chill Disbelief to Hilarious Shut-Down",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Porch Talk: You Ain't Borrowing My Car. Nail the incredulous side-eye squint and natural conversational cadence before snapping the iconic dismissive wave on \"BYE!\"",
+          "textHash": "7b0b6975",
+          "audioPath": "assets/audio/dialogue/qp_med_04_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_med_04_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Chill Disbelief to Hilarious Shut-Down",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Porch Talk: You Ain't Borrowing My Car. Hit me with your best take.",
+          "textHash": "af135ddf",
+          "audioPath": "assets/audio/dialogue/qp_med_04_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_med_04_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "THE ICE CREAM TRUCK JINGLE PLAYS DOWN THE STREET — instantly get distracted and yell \"Wait, ask if they got strawberry shortcake bars!\"",
+          "textHash": "ff3fef02",
+          "audioPath": "assets/audio/dialogue/qp_med_04_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_med_05": {
+      "sceneId": "qp_med_05",
+      "mode": "quick_play",
+      "title": "Halftime Underdog Locker Roar",
+      "beats": [
+        {
+          "beatId": "qp_med_05_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Quiet Bruised Grit to Championship Roar",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Halftime Underdog Locker Roar. Start bruised, low, and intimate, then rise steadily word-by-word until the final line shakes the locker room walls.",
+          "textHash": "46eab9e4",
+          "audioPath": "assets/audio/dialogue/qp_med_05_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_med_05_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Quiet Bruised Grit to Championship Roar",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Halftime Underdog Locker Roar. Hit me with your best take.",
+          "textHash": "1d3e7813",
+          "audioPath": "assets/audio/dialogue/qp_med_05_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_med_05_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "COACH ACCIDENTALLY PLAYS SMOOTH JAZZ OVER THE PA — glare at the speaker for 1 second, then roar right over the sax!",
+          "textHash": "3f4403fa",
+          "audioPath": "assets/audio/dialogue/qp_med_05_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_hard_01": {
+      "sceneId": "qp_hard_01",
+      "mode": "quick_play",
+      "title": "You Can't Handle the Cross-Examination!",
+      "beats": [
+        {
+          "beatId": "qp_hard_01_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Icy Restraint to Vein-Popping Fury",
+          "triggerAt": "prep_intro",
+          "text": "Scene: You Can't Handle the Cross-Examination!. Hold lethal jaw tension and unbroken gaze during the calm setup, then erupt at full courtroom roar with zero hesitation on the pivot.",
+          "textHash": "1926c53a",
+          "audioPath": "assets/audio/dialogue/qp_hard_01_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_hard_01_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Icy Restraint to Vein-Popping Fury",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for You Can't Handle the Cross-Examination!. Hit me with your best take.",
+          "textHash": "2458e5e6",
+          "audioPath": "assets/audio/dialogue/qp_hard_01_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_hard_01_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "THE JUDGE SLAMS THE GAVEL — drop instantly from screaming rage into a chilling, razor-quiet polite \"Yes, Your Honor.\"",
+          "textHash": "185ca72c",
+          "audioPath": "assets/audio/dialogue/qp_hard_01_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_hard_02": {
+      "sceneId": "qp_hard_02",
+      "mode": "quick_play",
+      "title": "Why So Uptight in This Interrogation?",
+      "beats": [
+        {
+          "beatId": "qp_hard_02_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Creepy Amusement to Unsettling Menace",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Why So Uptight in This Interrogation?. Master asymmetric micro-expressions: subtle head tilt, unblinking eye-lock, unpredictable vocal pitch glides, and chilling calm.",
+          "textHash": "31e7e799",
+          "audioPath": "assets/audio/dialogue/qp_hard_02_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_hard_02_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Creepy Amusement to Unsettling Menace",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Why So Uptight in This Interrogation?. Hit me with your best take.",
+          "textHash": "dd816284",
+          "audioPath": "assets/audio/dialogue/qp_hard_02_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_hard_02_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "THE OVERHEAD LIGHT FLICKERS OFF — keep your eerie half-smile completely frozen and finish with a soft sinister laugh!",
+          "textHash": "d56b6c7a",
+          "audioPath": "assets/audio/dialogue/qp_hard_02_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_hard_03": {
+      "sceneId": "qp_hard_03",
+      "mode": "quick_play",
+      "title": "Funny Like a Party Clown?",
+      "beats": [
+        {
+          "beatId": "qp_hard_03_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Warm Laugh to Instant Ice-Cold Threat",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Funny Like a Party Clown?. Execute a sub-second facial whiplash: full genuine Duchenne laugh -> total cold facial shutdown -> razor-sharp interrogative menace.",
+          "textHash": "69bdaf07",
+          "audioPath": "assets/audio/dialogue/qp_hard_03_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_hard_03_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Warm Laugh to Instant Ice-Cold Threat",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Funny Like a Party Clown?. Hit me with your best take.",
+          "textHash": "9481faa8",
+          "audioPath": "assets/audio/dialogue/qp_hard_03_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_hard_03_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "THE WAITER DROPS A TRAY OF PLATES — don't flinch once; snap back into a terrifyingly warm \"Relax, I'm messing with you!\" laugh!",
+          "textHash": "a43e4778",
+          "audioPath": "assets/audio/dialogue/qp_hard_03_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_hard_04": {
+      "sceneId": "qp_hard_04",
+      "mode": "quick_play",
+      "title": "I'm Not Leaving This Trading Floor!",
+      "beats": [
+        {
+          "beatId": "qp_hard_04_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Tearful Fake Goodbye to Explosive Mania",
+          "triggerAt": "prep_intro",
+          "text": "Scene: I'm Not Leaving This Trading Floor!. Sell the heartbreaking fake humility for real so the violent snap into manic podium fury hits like a lightning bolt!",
+          "textHash": "3ad1e3d7",
+          "audioPath": "assets/audio/dialogue/qp_hard_04_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_hard_04_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Tearful Fake Goodbye to Explosive Mania",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for I'm Not Leaving This Trading Floor!. Hit me with your best take.",
+          "textHash": "505717cf",
+          "audioPath": "assets/audio/dialogue/qp_hard_04_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_hard_04_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "YOUR MIC CUTS OUT FOR 2 SECONDS — mime screaming furiously with massive eyebrows, then explode back to full volume!",
+          "textHash": "fff2d9fc",
+          "audioPath": "assets/audio/dialogue/qp_hard_04_curveball_15s_2.mp3"
+        }
+      ]
+    },
+    "qp_hard_05": {
+      "sceneId": "qp_hard_05",
+      "mode": "quick_play",
+      "title": "Look at My Eyes — I Run This Bridge Now",
+      "beats": [
+        {
+          "beatId": "qp_hard_05_prep_intro_0",
+          "role": "director",
+          "speaker": "THE AUTEUR DIRECTOR",
+          "voiceKey": "director",
+          "actingStyle": "Quick Play studio director briefing — target tone: Zero-Blink Lethal Whisper Authority",
+          "triggerAt": "prep_intro",
+          "text": "Scene: Look at My Eyes — I Run This Bridge Now. STONE-FACED HAZARD ACTIVE: Zero smiles, zero flinching, near-zero blinking, surgical whisper authority straight into the camera lens.",
+          "textHash": "0e60fb30",
+          "audioPath": "assets/audio/dialogue/qp_hard_05_prep_intro_0.mp3"
+        },
+        {
+          "beatId": "qp_hard_05_before_player_line_1_1",
+          "role": "costar",
+          "speaker": "SCENE CO-STAR",
+          "voiceKey": "costar_lead",
+          "actingStyle": "Upbeat scene-partner handoff — Zero-Blink Lethal Whisper Authority",
+          "triggerAt": "before_player_line_1",
+          "text": "Alright, spotlight's on you for Look at My Eyes — I Run This Bridge Now. Hit me with your best take.",
+          "textHash": "35976842",
+          "audioPath": "assets/audio/dialogue/qp_hard_05_before_player_line_1_1.mp3"
+        },
+        {
+          "beatId": "qp_hard_05_curveball_15s_2",
+          "role": "intercom",
+          "speaker": "DIRECTOR INTERCOM",
+          "voiceKey": "director",
+          "actingStyle": "Urgent live control-booth intercom curveball — crisp, punchy, high-stakes",
+          "triggerAt": "curveball_15s",
+          "text": "A LOUD FOGHORN BLASTS OUTSIDE — DO NOT BLINK, FLINCH, OR SMILE (Stone-Faced Hazard Active)!",
+          "textHash": "b4ff3ba0",
+          "audioPath": "assets/audio/dialogue/qp_hard_05_curveball_15s_2.mp3"
+        }
+      ]
+    }
+  }
+}

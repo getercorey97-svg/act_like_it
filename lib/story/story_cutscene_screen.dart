@@ -67,7 +67,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
 
   void _syncBackgroundAudioForCutscene() {
     if (_cutsceneMuted) {
-      unawaited(_dialogueDirector.stopAll());
+      unawaited(_dialogueDirector.stopAllDialogue());
       unawaited(
         SoundstageAudioController.instance.stopAllMusicAndSfx(
           markSilentLiveStage: false,
@@ -91,18 +91,11 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
     }
   }
 
-  void _playAudioForCurrentBeat() {
-    if (_cutsceneMuted || !SoundstageAudioController.instance.masterEnabled) {
-      unawaited(_dialogueDirector.stopAll());
-      return;
-    }
-    unawaited(
-      _dialogueDirector.playCutsceneBeatAudio(
-        sceneId: _ep.id,
-        beatIndex: _beatIndex,
-        muted: _cutsceneMuted,
-      ),
-    );
+  /// Strict Area Lock: Soundstage `prep_intro` and `before_player_line_1` clips
+  /// MUST NEVER play inside `StoryCutsceneScreen` — ensure any residual dialogue
+  /// stays stopped throughout cutscene beats.
+  void _ensureSoundstageDialogueSilenced() {
+    unawaited(_dialogueDirector.stopAllDialogue());
   }
 
   @override
@@ -129,15 +122,16 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
       isEndingAck: false,
     );
     _startTypewriterForCurrentBeat();
-    _playAudioForCurrentBeat();
+    _ensureSoundstageDialogueSilenced();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       _typewriterTimer?.cancel();
-      unawaited(_dialogueDirector.stopAll());
+      unawaited(_dialogueDirector.stopAllDialogue());
     } else if (state == AppLifecycleState.resumed && mounted) {
       _syncBackgroundAudioForCutscene();
       if (_visibleChars < _currentBeat.line.length) {
@@ -179,7 +173,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
     if (_beatIndex + 1 < _ep.dialogueBeats.length) {
       setState(() => _beatIndex += 1);
       _startTypewriterForCurrentBeat();
-      _playAudioForCurrentBeat();
+      _ensureSoundstageDialogueSilenced();
       return;
     }
     unawaited(_launchSoundstageTake());
@@ -190,7 +184,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
     QaBugReporterOverlay.setAutoDockedForFocusMode(false);
     WidgetsBinding.instance.removeObserver(this);
     _typewriterTimer?.cancel();
-    unawaited(_dialogueDirector.stopAll());
+    unawaited(_dialogueDirector.stopAllDialogue());
     _dialogueDirector.dispose();
     super.dispose();
   }
@@ -199,7 +193,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
     if (_rollingCamera) return;
     setState(() => _rollingCamera = true);
     HapticFeedback.heavyImpact();
-    await _dialogueDirector.stopAll();
+    await _dialogueDirector.stopAllDialogue();
     await SoundstageAudioController.instance.stopAllMusicAndSfx(
       markSilentLiveStage: true,
     );
@@ -1088,11 +1082,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
         const SingleActivator(LogicalKeyboardKey.keyM): () {
           setState(() => _cutsceneMuted = !_cutsceneMuted);
           _syncBackgroundAudioForCutscene();
-          if (_cutsceneMuted) {
-            unawaited(_dialogueDirector.stopAll());
-          } else {
-            _playAudioForCurrentBeat();
-          }
+          _ensureSoundstageDialogueSilenced();
         },
       },
       child: Focus(
@@ -1162,8 +1152,12 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
                                               const Color(0xAA07090E),
                                           foregroundColor: Colors.white,
                                         ),
-                                        onPressed: () =>
-                                            Navigator.of(context).pop(),
+                                        onPressed: () {
+                                          unawaited(
+                                            _dialogueDirector.stopAllDialogue(),
+                                          );
+                                          Navigator.of(context).pop();
+                                        },
                                         icon: const Icon(
                                           Icons.arrow_back_rounded,
                                         ),
@@ -1230,13 +1224,7 @@ class _StoryCutsceneScreenState extends State<StoryCutsceneScreen>
                                                 !_cutsceneMuted,
                                           );
                                           _syncBackgroundAudioForCutscene();
-                                          if (_cutsceneMuted) {
-                                            unawaited(
-                                              _dialogueDirector.stopAll(),
-                                            );
-                                          } else {
-                                            _playAudioForCurrentBeat();
-                                          }
+                                          _ensureSoundstageDialogueSilenced();
                                         },
                                         icon: Icon(
                                           _cutsceneMuted
