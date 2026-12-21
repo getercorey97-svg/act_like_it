@@ -66,9 +66,14 @@ void main() {
 
   group('Phase 2 — Co-Star Pre-Buffer Guard State Machine', () {
     test('exposes clean pre-buffer state before any rolling take starts', () {
-      final director = SinglePlayerDialogueDirector();
+      final director = SinglePlayerDialogueDirector(
+        enableNativeAudioPlayer: false,
+      );
+      addTearDown(director.dispose);
       expect(director.isScenePrebuffered, isFalse);
       expect(director.prebufferedSceneId, isNull);
+      expect(director.isPrebuffering, isFalse);
+      expect(director.isAnyDialoguePlaying, isFalse);
     });
   });
 

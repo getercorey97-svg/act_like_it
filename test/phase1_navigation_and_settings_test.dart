@@ -123,16 +123,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Daily Call'), findsOneWidget);
-      expect(find.text('Warm-Up Dojo'), findsOneWidget);
-      expect(find.text('Dressing Room'), findsOneWidget);
-      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('DAILY CALL'), findsOneWidget);
+      expect(find.text('WARM-UP DOJO'), findsOneWidget);
+      expect(find.text('DRESSING ROOM'), findsOneWidget);
+      expect(find.text('SETTINGS'), findsOneWidget);
       expect(find.text('3D'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('Warm-Up Dojo'));
+      await tester.tap(find.text('WARM-UP DOJO'));
       await tester.pump();
-      await tester.tap(find.text('Settings'));
+      await tester.tap(find.text('SETTINGS'));
       await tester.pump();
 
       expect(tappedIds, equals(<String>['dojo', 'settings']));

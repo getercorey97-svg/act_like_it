@@ -71,7 +71,7 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
   static Map<String, DialogueClipSpec> _universalCues =
       <String, DialogueClipSpec>{};
 
-  final AudioPlayer _dialoguePlayer = AudioPlayer();
+  final AudioPlayer? _dialoguePlayer;
   StreamSubscription<void>? _completeSub;
   Completer<void>? _activePlayCompleter;
   Timer? _yourTurnBannerTimer;
@@ -109,23 +109,28 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
   String get activeSpeakerName => _activeSpeakerName;
   String get activeSpokenLine => _activeSpokenLine;
 
-  SinglePlayerDialogueDirector() {
-    SoundstageAudioController.instance.registerAuxiliaryPlayer(_dialoguePlayer);
-    unawaited(_ensureNonFocusStealingAudioContext());
-    _completeSub = _dialoguePlayer.onPlayerComplete.listen((_) {
-      _completeActivePlayback();
-    });
+  SinglePlayerDialogueDirector({bool enableNativeAudioPlayer = true})
+      : _dialoguePlayer = enableNativeAudioPlayer ? AudioPlayer() : null {
+    final player = _dialoguePlayer;
+    if (player != null) {
+      SoundstageAudioController.instance.registerAuxiliaryPlayer(player);
+      unawaited(_ensureNonFocusStealingAudioContext());
+      _completeSub = player.onPlayerComplete.listen((_) {
+        _completeActivePlayback();
+      });
+    }
   }
 
   /// Configures Android `AudioPlayer` with `AndroidAudioFocus.none` so Co-Star
   /// & Director Intercom MP3 playback NEVER steals Android audio focus from the
   /// single-owner live PCM16 `AudioRecorder` microphone stream.
   Future<void> _ensureNonFocusStealingAudioContext() async {
-    if (_isDisposed || _audioContextConfigured) return;
+    final player = _dialoguePlayer;
+    if (_isDisposed || _audioContextConfigured || player == null) return;
     _audioContextConfigured = true;
     if (kIsWeb) return;
     try {
-      await _dialoguePlayer.setAudioContext(
+      await player.setAudioContext(
         AudioContext(
           android: const AudioContextAndroid(
             isSpeakerphoneOn: true,
@@ -432,14 +437,16 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
 
       // Prepare the opening Co-Star MP3 source on the AudioPlayer at 0.0 volume
       // (paused/stopped — NEVER calling play() during Script Prep or Countdown).
-      if (openingSpec != null &&
+      final player = _dialoguePlayer;
+      if (player != null &&
+          openingSpec != null &&
           !_isDisposed &&
           !isAnyDialoguePlaying &&
           (canPlayStageDialogue == null || !canPlayStageDialogue!())) {
         try {
-          await _dialoguePlayer.setReleaseMode(ReleaseMode.stop);
-          await _dialoguePlayer.setVolume(0.0);
-          await _dialoguePlayer.setSource(
+          await player.setReleaseMode(ReleaseMode.stop);
+          await player.setVolume(0.0);
+          await player.setSource(
             AssetSource(openingSpec.audioplayersAssetPath),
           );
           _prebufferedSceneId = normalizedId;
@@ -634,18 +641,24 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
   /// echo-guard flow so the 180 ms buffer + player handoff runs cleanly.
   Future<void> skipActiveLine() async {
     HapticFeedback.selectionClick();
-    try {
-      await _dialoguePlayer.stop();
-    } catch (_) {}
+    final player = _dialoguePlayer;
+    if (player != null) {
+      try {
+        await player.stop();
+      } catch (_) {}
+    }
     _completeActivePlayback();
   }
 
   Future<void> stopAll() async {
     _yourTurnBannerTimer?.cancel();
     _yourTurnBannerTimer = null;
-    try {
-      await _dialoguePlayer.stop();
-    } catch (_) {}
+    final player = _dialoguePlayer;
+    if (player != null) {
+      try {
+        await player.stop();
+      } catch (_) {}
+    }
     _completeActivePlayback();
     await SoundstageAudioController.instance.setDialogueDucking(false);
     _isCoStarSpeaking = false;
@@ -656,6 +669,8 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
   }
 
   Future<void> _playClipAndAwait(DialogueClipSpec spec) async {
+    final player = _dialoguePlayer;
+    if (player == null) return;
     final double vol = SoundstageAudioController.instance.effectiveDialogueVolume;
     if (vol <= 0.005) return;
 
@@ -669,20 +684,20 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
       final bool isAlreadyPrebuffered =
           _prebufferedAssetPath == spec.audioplayersAssetPath &&
           !isDirectorBriefingPlaying;
-      await _dialoguePlayer.setReleaseMode(ReleaseMode.stop);
-      await _dialoguePlayer.setVolume(vol);
+      await player.setReleaseMode(ReleaseMode.stop);
+      await player.setVolume(vol);
       if (isAlreadyPrebuffered) {
         _prebufferedAssetPath = null;
         try {
-          await _dialoguePlayer.resume();
+          await player.resume();
         } catch (_) {
-          await _dialoguePlayer.stop();
-          await _dialoguePlayer.play(AssetSource(spec.audioplayersAssetPath));
+          await player.stop();
+          await player.play(AssetSource(spec.audioplayersAssetPath));
         }
       } else {
         _prebufferedAssetPath = null;
-        await _dialoguePlayer.stop();
-        await _dialoguePlayer.play(AssetSource(spec.audioplayersAssetPath));
+        await player.stop();
+        await player.play(AssetSource(spec.audioplayersAssetPath));
       }
       await completer.future.timeout(
         _kMaxClipSafetyTimeout,
@@ -730,9 +745,12 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     _yourTurnBannerTimer?.cancel();
     _completeActivePlayback();
     unawaited(_completeSub?.cancel());
-    SoundstageAudioController.instance.unregisterAuxiliaryPlayer(_dialoguePlayer);
-    unawaited(SoundstageAudioController.instance.setDialogueDucking(false));
-    unawaited(_dialoguePlayer.dispose());
+    final player = _dialoguePlayer;
+    if (player != null) {
+      SoundstageAudioController.instance.unregisterAuxiliaryPlayer(player);
+      unawaited(SoundstageAudioController.instance.setDialogueDucking(false));
+      unawaited(player.dispose());
+    }
     super.dispose();
   }
 }
