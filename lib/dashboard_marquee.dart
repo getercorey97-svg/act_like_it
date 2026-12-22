@@ -33,6 +33,8 @@ import 'story/story_asset_registry.dart';
 import 'dojo/acting_warmup_dojo_screen.dart';
 import 'ui/crisp_cinema_backdrop.dart';
 import 'ui/escalade_vip_dashboard.dart';
+import 'ui/mode_setup_config.dart';
+import 'ui/mode_setup_deck_screen.dart';
 import 'ui/studio_quick_jump_bar.dart';
 import 'multiplayer/studio_lot_directory_sheet.dart';
 import 'multiplayer/studio_lot_presence_service.dart';
@@ -1011,10 +1013,33 @@ class _LivingMarqueeDashboardScreenState
             subtitle:
                 '6-Digit Rooms, Duets, Tournaments, Daily Cattle Call, Scene Vault, 18+ Speakeasy & Cutting Room.',
             ctaLabel: 'ENTER SOUNDSTAGE →',
-            onTap: () => _navigateWithTransition(
-              type: BespokeTransitionType.spotlightSweep,
-              destination: const MultiplayerSoundstageHubScreen(),
-            ),
+            onTap: () {
+              if (_activeZone == RedCarpetZone.multiplayer) {
+                ModeSetupController.instance.applyToLegacyGameSettings(
+                  ModeSetupScope.multiplayer,
+                );
+                _navigateWithTransition(
+                  type: BespokeTransitionType.spotlightSweep,
+                  destination: const MultiplayerSoundstageHubScreen(),
+                );
+              } else {
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (deckCtx) => ModeSetupDeckScreen(
+                      scope: ModeSetupScope.multiplayer,
+                      onEnterMode: () {
+                        Navigator.of(deckCtx).pop();
+                        if (!mounted) return;
+                        _navigateWithTransition(
+                          type: BespokeTransitionType.spotlightSweep,
+                          destination: const MultiplayerSoundstageHubScreen(),
+                        );
+                      },
+                    ),
+                  ),
+                );
+              }
+            },
           );
         },
       ),
@@ -1350,6 +1375,98 @@ class _LivingMarqueeDashboardScreenState
                                               },
                                             ),
                                           ],
+                                        ),
+                                        const SizedBox(height: 10),
+
+                                        // Compact Pre-Game Mode Setup shortcut pill
+                                        AnimatedBuilder(
+                                          animation:
+                                              ModeSetupController.instance,
+                                          builder: (context, _) {
+                                            final ModeSetupScope activeScope =
+                                                _activeZone ==
+                                                            RedCarpetZone
+                                                                .multiplayer ||
+                                                        _activeZone ==
+                                                            RedCarpetZone
+                                                                .invites
+                                                    ? ModeSetupScope.multiplayer
+                                                    : ModeSetupScope
+                                                        .singlePlayer;
+                                            final cfg = ModeSetupController
+                                                .instance
+                                                .activeConfigFor(activeScope);
+                                            return Align(
+                                              alignment: Alignment.centerRight,
+                                              child: InkWell(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                onTap: () {
+                                                  HapticFeedback
+                                                      .selectionClick();
+                                                  unawaited(
+                                                    SoundstageAudioController
+                                                        .instance
+                                                        .playClickSfx(),
+                                                  );
+                                                  Navigator.of(context)
+                                                      .push<void>(
+                                                    MaterialPageRoute<void>(
+                                                      builder: (deckCtx) =>
+                                                          ModeSetupDeckScreen(
+                                                        scope: activeScope,
+                                                        confirmLabel:
+                                                            '✅ APPLY MODE SETUP',
+                                                        onEnterMode: () {
+                                                          Navigator.of(deckCtx)
+                                                              .pop();
+                                                        },
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                                child: Container(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    minHeight: 40,
+                                                  ),
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 12,
+                                                    vertical: 7,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xDD0D1322),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                      10,
+                                                    ),
+                                                    border: Border.all(
+                                                      color: const Color(
+                                                        0x99FFD700,
+                                                      ),
+                                                      width: 1.2,
+                                                    ),
+                                                  ),
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      '⚙ EDIT MODE SETUP · ${cfg.pacingMode.shortChipLabel} · ${cfg.guidanceLevel.label}',
+                                                      style: const TextStyle(
+                                                        fontFamily: 'monospace',
+                                                        fontSize: 10.2,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            Color(0xFFFFD700),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          },
                                         ),
                                         const SizedBox(height: 10),
 
@@ -1899,6 +2016,45 @@ class _MultiplayerSoundstageHubScreenState
             ),
           ),
         ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                foregroundColor: const Color(0xFFFFD700),
+                backgroundColor: const Color(0x33FFD700),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: const BorderSide(color: Color(0x99FFD700)),
+                ),
+              ),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (deckCtx) => ModeSetupDeckScreen(
+                      scope: ModeSetupScope.multiplayer,
+                      confirmLabel: '✅ SAVE MULTIPLAYER SETUP',
+                      onEnterMode: () => Navigator.of(deckCtx).pop(),
+                    ),
+                  ),
+                );
+              },
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '⚙ EDIT MODE SETUP',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(

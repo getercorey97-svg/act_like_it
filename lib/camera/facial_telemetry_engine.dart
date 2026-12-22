@@ -725,6 +725,14 @@ class FacialTelemetryEngine {
     _curveballBaselineSample = _previousDetectedSample;
   }
 
+  /// Flags the closing steady expression frame during Beat 4 (`1.75s` Final Look
+  /// Hold) so the Peak-Delta keyframe selector captures a razor-sharp hero hold.
+  void markFinalLookHoldWindow(int elapsedMs) {
+    if (_isDisposed) return;
+    final int safeMs = elapsedMs < 0 ? 0 : elapsedMs;
+    onPeakMomentDetected?.call(safeMs, 'final_look_hold');
+  }
+
   /// Processes a raw live `CameraImage` from `CameraController.startImageStream`
   /// or `startVideoRecording(onAvailable: ...)` with strict mutex & 180ms throttle.
   Future<void> analyzeCameraImage(

@@ -21,6 +21,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'auth/auth_service.dart';
 import 'auth/onboarding_flow.dart';
 import 'platform/cross_platform_runtime.dart';
+import 'ui/mode_setup_config.dart';
+import 'ui/mode_setup_deck_screen.dart';
 import 'ui/transitions.dart';
 import 'multiplayer/online_turn_sync_controller.dart';
 import 'multiplayer/backstage_dressing_room_lounge.dart';
@@ -322,6 +324,40 @@ class _LobbyMatchmakingScreenState extends State<LobbyMatchmakingScreen>
         activeRoomCode: activeSession?.roomCode,
         onStartOver: () => _lobbyManager.leaveLobby(),
         extraActions: [
+          TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 44),
+              foregroundColor: const Color(0xFFFFD700),
+              backgroundColor: const Color(0x26FFD700),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(color: Color(0x88FFD700)),
+              ),
+            ),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (deckCtx) => ModeSetupDeckScreen(
+                    scope: ModeSetupScope.multiplayer,
+                    confirmLabel: '✅ SAVE MULTIPLAYER SETUP',
+                    onEnterMode: () => Navigator.of(deckCtx).pop(),
+                  ),
+                ),
+              );
+            },
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '⚙ EDIT MODE SETUP',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
           if (activeSession != null)
             TextButton(
               onPressed: () => _lobbyManager.leaveLobby(),

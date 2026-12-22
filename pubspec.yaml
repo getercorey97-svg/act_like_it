@@ -68,6 +68,7 @@ flutter:
     - assets/story_mode/stills/
     - assets/story_mode/loops/
     - assets/story_mode/cutscenes/
+    - assets/tutorials/
     - assets/master_assets_manifest.json
     - assets/new_assets101_manifest.json
 

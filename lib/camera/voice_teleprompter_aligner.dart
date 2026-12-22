@@ -16,6 +16,18 @@ enum WordState {
   skipped,
 }
 
+/// Calm theatrical pause coaching band (active ONLY during the player's turn;
+/// never active while a Co-Star or Director Intercom clip is speaking).
+enum TeleprompterPauseBand {
+  none,
+  /// `0.4s – 1.8s`: intentional theatrical beat — calm pulsing 24K Gold `⏸ BEAT…`
+  theatricalBeat,
+  /// `1.8s – 3.0s`: soft neutral halo on next word, zero warning color
+  neutralHold,
+  /// `> 3.0s`: amber `SPEAK LINE TO ADVANCE` pill + excess stall counted as dead air
+  stallWarning,
+}
+
 /// Individual token rendered by the Zero-Lag Hybrid Teleprompter.
 class TeleprompterToken {
   final int index;
@@ -52,6 +64,7 @@ class VoiceTeleprompterReport {
   final bool speechRecognitionAvailable;
   final bool usedAutoPaceFallback;
   final bool androidMicLockBypassed;
+  final int theatricalPauseCount;
 
   const VoiceTeleprompterReport({
     required this.spokenWordCount,
@@ -64,6 +77,7 @@ class VoiceTeleprompterReport {
     required this.speechRecognitionAvailable,
     required this.usedAutoPaceFallback,
     this.androidMicLockBypassed = false,
+    this.theatricalPauseCount = 0,
   });
 
   String get formattedReceiptChip => androidMicLockBypassed
@@ -85,6 +99,7 @@ class VoiceTeleprompterReport {
           speechRecognitionAvailable && !androidMicLockBypassed,
       'usedAutoPaceFallback': usedAutoPaceFallback,
       'androidMicLockBypassed': androidMicLockBypassed,
+      'theatricalPauseCount': theatricalPauseCount,
     };
   }
 }
@@ -116,7 +131,9 @@ class VoiceTeleprompterReport {
 ///    the EXACT word without resetting to Word #1.
 class VoiceTeleprompterAligner extends ChangeNotifier {
   static const int _kLookaheadMaxForwardWords = 4;
+  static const int _kTheatricalBeatMinMs = 400;
   static const int _kSilenceGlideThresholdMs = 1800;
+  static const int _kStallWarningThresholdMs = 3000;
   static const int _kMonitorTickMs = 33;
   static const double _kSilenceAutoGlideFactor = 0.78;
   static const double _kTargetTakeSpanFraction = 0.85;
@@ -243,6 +260,9 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   int _longestSilenceMs = 0;
   bool _isSilenceWarningActive = false;
   bool _isAutoGliding = false;
+  TeleprompterPauseBand _pauseBand = TeleprompterPauseBand.none;
+  int _theatricalPauseCount = 0;
+  bool _countedCurrentTheatricalPause = false;
 
   // Progressive transcript tracking across STT restarts
   final List<String> _committedTranscriptChunks = <String>[];
@@ -271,6 +291,107 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       !_isPausedForCoStar &&
       !_externalCoStarSpeaking &&
       !_androidMicLockAutoPace;
+  TeleprompterPauseBand get pauseBand {
+    if (!_isActive ||
+        _isPausedForCoStar ||
+        _externalCoStarSpeaking ||
+        _androidMicLockAutoPace ||
+        _isScriptCompleted) {
+      return TeleprompterPauseBand.none;
+    }
+    return _pauseBand;
+  }
+
+  int get theatricalPauseCount => _theatricalPauseCount;
+
+  /// Fraction (`0.0..1.0`) of speakable words already spoken or skip-graced.
+  /// Used by Wrap-When-Done to illuminate `"I'M DONE — CUT!"` cleanly at >= 80%.
+  double get scriptProgressFraction {
+    if (_totalSpeakableWords <= 0) return 0.0;
+    return ((spokenWordCount + skippedWordCount) / _totalSpeakableWords)
+        .clamp(0.0, 1.0)
+        .toDouble();
+  }
+
+  /// Finds the nearest sentence-ending speakable token index around `45%–55%`
+  /// of the player's script so Improv Curveball foreshadows & triggers cleanly
+  /// at a natural sentence boundary instead of cutting an actor off mid-word.
+  int? get midpointSentenceBoundaryTokenIndex {
+    if (_totalSpeakableWords < 8) return null;
+    final List<int> speakableIndices = <int>[];
+    for (int i = 0; i < _tokens.length; i++) {
+      if (!_tokens[i].isStageCue) {
+        speakableIndices.add(i);
+      }
+    }
+    if (speakableIndices.length < 8) return null;
+    final int minPos = (speakableIndices.length * 0.45).floor();
+    final int maxPos = (speakableIndices.length * 0.55).ceil();
+    final int idealPos = (speakableIndices.length * 0.50).round();
+
+    bool isSentenceEnd(int tokenIdx) {
+      final text = _tokens[tokenIdx].displayText.trim();
+      if (text.isEmpty) return false;
+      final last = text.substring(text.length - 1);
+      return last == '.' ||
+          last == '!' ||
+          last == '?' ||
+          last == '—' ||
+          last == '…' ||
+          text.endsWith('."') ||
+          text.endsWith('!"') ||
+          text.endsWith('?"');
+    }
+
+    int? bestInBand;
+    int bestBandDist = 999999;
+    for (int pos = minPos.clamp(0, speakableIndices.length - 1).toInt();
+        pos <= maxPos.clamp(0, speakableIndices.length - 1).toInt();
+        pos++) {
+      final idx = speakableIndices[pos];
+      if (isSentenceEnd(idx)) {
+        final dist = (pos - idealPos).abs();
+        if (dist < bestBandDist) {
+          bestBandDist = dist;
+          bestInBand = idx;
+        }
+      }
+    }
+    if (bestInBand != null) return bestInBand;
+
+    // Fallback: closest sentence boundary anywhere within 35%..68%
+    int? nearestAny;
+    int bestAnyDist = 999999;
+    final int wideMin = (speakableIndices.length * 0.35).floor();
+    final int wideMax = (speakableIndices.length * 0.68).ceil();
+    for (int pos = wideMin.clamp(0, speakableIndices.length - 1).toInt();
+        pos <= wideMax.clamp(0, speakableIndices.length - 1).toInt();
+        pos++) {
+      final idx = speakableIndices[pos];
+      if (isSentenceEnd(idx)) {
+        final dist = (pos - idealPos).abs();
+        if (dist < bestAnyDist) {
+          bestAnyDist = dist;
+          nearestAny = idx;
+        }
+      }
+    }
+    return nearestAny ?? speakableIndices[idealPos.clamp(0, speakableIndices.length - 1).toInt()];
+  }
+
+  /// Test helper advancing silence duration deterministically for unit tests.
+  @visibleForTesting
+  void debugSimulateSilenceTickMs(int deltaMs, {bool isCoStarSpeaking = false}) {
+    _isActive = true;
+    _externalCoStarSpeaking = isCoStarSpeaking;
+    if (isCoStarSpeaking) {
+      _pauseBand = TeleprompterPauseBand.none;
+      _isSilenceWarningActive = false;
+      return;
+    }
+    _accumulateSilenceTick(overrideDeltaMs: deltaMs);
+  }
+
   bool get isSpeechAvailable =>
       (_singleOwnerPcmVadMode || _isSpeechAvailable) &&
       !_androidMicLockAutoPace;
@@ -402,6 +523,9 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _longestSilenceMs = 0;
     _isSilenceWarningActive = false;
     _isAutoGliding = false;
+    _pauseBand = TeleprompterPauseBand.none;
+    _theatricalPauseCount = 0;
+    _countedCurrentTheatricalPause = false;
     _isRecordingVideoWithAudio = false;
     _liveListenElapsedMs = 0;
     _receivedAnySttResult = false;
@@ -689,6 +813,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       usedAutoPaceFallback: _androidMicLockAutoPace ||
           (!_isSpeechAvailable && _autoPaceFallbackEnabled),
       androidMicLockBypassed: _androidMicLockAutoPace,
+      theatricalPauseCount: _theatricalPauseCount,
     );
   }
 
@@ -802,6 +927,8 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       _currentSilenceRunMs = 0;
       _isSilenceWarningActive = false;
       _isAutoGliding = false;
+      _pauseBand = TeleprompterPauseBand.none;
+      _countedCurrentTheatricalPause = false;
       _activeWordElapsedMs = 0.0;
       _safeNotifyListeners();
     }
@@ -870,8 +997,11 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   void _onMonitorTick() {
     if (_isDisposed || !_isActive) return;
     if (_isPausedForCoStar || _externalCoStarSpeaking || _isScriptCompleted) {
-      if (_isSilenceWarningActive) {
+      if (_isSilenceWarningActive || _pauseBand != TeleprompterPauseBand.none) {
         _isSilenceWarningActive = false;
+        _pauseBand = TeleprompterPauseBand.none;
+        _currentSilenceRunMs = 0;
+        _countedCurrentTheatricalPause = false;
         _safeNotifyListeners();
       }
       return;
@@ -939,6 +1069,8 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     if (_androidMicLockAutoPace) {
       _currentSilenceRunMs = 0;
       _isSilenceWarningActive = false;
+      _pauseBand = TeleprompterPauseBand.none;
+      _countedCurrentTheatricalPause = false;
       _isAutoGliding = true;
       _advanceSyllableClock(deltaMs: _kMonitorTickMs.toDouble());
       return;
@@ -948,8 +1080,12 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       _pcmVoiceActivityDetected = true;
       _currentSilenceRunMs = 0;
       _isAutoGliding = false;
-      if (_isSilenceWarningActive) {
-        _isSilenceWarningActive = false;
+      final bool bandChanged =
+          _isSilenceWarningActive || _pauseBand != TeleprompterPauseBand.none;
+      _isSilenceWarningActive = false;
+      _pauseBand = TeleprompterPauseBand.none;
+      _countedCurrentTheatricalPause = false;
+      if (bandChanged) {
         _safeNotifyListeners();
       }
       // Subtle responsive energy scaling around the syllable-weighted clock.
@@ -961,12 +1097,13 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       return;
     }
 
-    // Silence / dramatic pause handling:
-    // Hold naturally for up to 1.8s on genuine dramatic beats, then gently
-    // auto-glide forward (0.78x cruise speed) so the actor is NEVER stuck
-    // staring at a frozen Word #1.
+    // Calm 3-band theatrical pause & dead-air coaching (ONLY on player's turn):
+    // - 0.4s – 1.8s: calm 24K Gold `⏸ BEAT…` validating dramatic pauses.
+    // - 1.8s – 3.0s: soft neutral hold halo on next word (zero warning color).
+    // - > 3.0s: amber `SPEAK LINE TO ADVANCE` pill + excess stall into deadAirSeconds
+    //   (plus optional gentle auto-glide if fallback is enabled so quiet rooms never stall).
     _accumulateSilenceTick(hasAcousticOrFacialActivity: hasMouthMotion);
-    if (_currentSilenceRunMs >= _kSilenceGlideThresholdMs &&
+    if (_currentSilenceRunMs > _kStallWarningThresholdMs &&
         _autoPaceFallbackEnabled) {
       _isAutoGliding = true;
       _advanceSyllableClock(
@@ -991,21 +1128,47 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     }
   }
 
-  void _accumulateSilenceTick({bool hasAcousticOrFacialActivity = false}) {
+  void _accumulateSilenceTick({
+    bool hasAcousticOrFacialActivity = false,
+    int? overrideDeltaMs,
+  }) {
+    final int baseDelta = overrideDeltaMs ?? _kMonitorTickMs;
     final int incrementMs = hasAcousticOrFacialActivity
-        ? (_kMonitorTickMs * 0.75).round()
-        : _kMonitorTickMs;
+        ? (baseDelta * 0.75).round()
+        : baseDelta;
+    final int prevRunMs = _currentSilenceRunMs;
     _currentSilenceRunMs += incrementMs;
     if (_currentSilenceRunMs > _longestSilenceMs) {
       _longestSilenceMs = _currentSilenceRunMs;
     }
 
-    if (_currentSilenceRunMs >= _kSilenceGlideThresholdMs) {
-      _deadAirAccumulatedMs += _kMonitorTickMs;
-      if (!_isSilenceWarningActive) {
-        _isSilenceWarningActive = true;
-        _safeNotifyListeners();
+    final TeleprompterPauseBand previousBand = _pauseBand;
+    if (_currentSilenceRunMs > _kStallWarningThresholdMs) {
+      _pauseBand = TeleprompterPauseBand.stallWarning;
+      final int excessMs = prevRunMs >= _kStallWarningThresholdMs
+          ? incrementMs
+          : (_currentSilenceRunMs - _kStallWarningThresholdMs);
+      if (excessMs > 0) {
+        _deadAirAccumulatedMs += excessMs;
       }
+      _isSilenceWarningActive = true;
+    } else if (_currentSilenceRunMs >= _kSilenceGlideThresholdMs) {
+      _pauseBand = TeleprompterPauseBand.neutralHold;
+      _isSilenceWarningActive = false;
+    } else if (_currentSilenceRunMs >= _kTheatricalBeatMinMs) {
+      _pauseBand = TeleprompterPauseBand.theatricalBeat;
+      _isSilenceWarningActive = false;
+      if (!_countedCurrentTheatricalPause) {
+        _countedCurrentTheatricalPause = true;
+        _theatricalPauseCount += 1;
+      }
+    } else {
+      _pauseBand = TeleprompterPauseBand.none;
+      _isSilenceWarningActive = false;
+    }
+
+    if (_pauseBand != previousBand) {
+      _safeNotifyListeners();
     }
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../camera/voice_teleprompter_aligner.dart';
+import 'mode_setup_config.dart';
 
 /// Placement option for the lens-adjacent slim teleprompter strip.
 enum TeleprompterPosition {
@@ -9,18 +10,21 @@ enum TeleprompterPosition {
 
 /// Zero-Lag Hybrid Voice-Synced Teleprompter for "ACT LIKE IT™".
 ///
-/// Architecture:
-/// - **Layer A (0ms Local Mic VAD & Syllable-Weighted Clock)**: Consumes live
-///   PCM16 / Web Audio dBFS vs calibrated noise floor (`effectiveVoiceFloorDb`)
-///   so active word highlighting glides smoothly with zero cloud latency,
-///   pauses naturally for dramatic beats up to `1.8s`, and gently auto-glides
-///   forward so Word #1 NEVER stalls.
-/// - **Layer B (Optional Forward-Only `+1..+4` STT Anchor)**: Tracks forward
-///   lookahead nudges from [VoiceTeleprompterAligner] without ever jumping
-///   backward or blanking the highlight.
-/// - **Curveball & Intercom Cursor Lock**: Persists and restores `scrollOffset`
-///   and `activeWordIndex` directly in [VoiceTeleprompterAligner] so mid-take
-///   rebuilds or Director Intercom cues NEVER reset the actor back to Word #1.
+/// v8.0 Upgrades:
+/// - **Under-Lens Eye-Line Strip (`topLensAdjacent`, default)**: Docks a sleek,
+///   translucent 2-line pill right below the top Turn Beacon so eyes naturally
+///   lock near the front camera lens while keeping 70%+ of the center frame
+///   completely unobstructed.
+/// - **Glanceable Live Beat Icons**: Replaces verbose bracketed `[STAGE CUES]`
+///   during rolling with compact micro-chips (`↓ WHISPER`, `↑ PROJECT`,
+///   `👁 LENS`, `↗ LEAN IN`, `⏸ 1s BEAT`, `😐 HOLD`). Full prose `[STAGE CUES]`
+///   remain visible in Beat 1 Script Prep; hidden cleanly in `PRO` mode.
+/// - **Calm 3-Band Pause Coaching** (player's turn only, never during Co-Star):
+///   - `0.4s – 1.8s`: pulsing 24K Gold `⏸ BEAT…` validating dramatic pauses.
+///   - `1.8s – 3.0s`: soft neutral halo on the next word (zero warning color).
+///   - `> 3.0s`: amber `SPEAK LINE TO ADVANCE` pill.
+/// - **Amber `#FFB347` Skip-Grace**: Skipped words glow softly in warm amber
+///   so forward-only STT lookahead feels forgiving and clear.
 class ZeroLagTeleprompter extends StatefulWidget {
   final VoiceTeleprompterAligner aligner;
   final bool isPreRolling;
@@ -30,6 +34,9 @@ class ZeroLagTeleprompter extends StatefulWidget {
   final VoidCallback? onSkipCoStarLine;
   final bool showYourTurnCue;
   final TeleprompterPosition position;
+  final StageGuidanceLevel guidanceLevel;
+  final bool showGlanceableBeatIcons;
+  final bool showPauseCoaching;
   final double fontSize;
   final double backgroundOpacity;
   final double liveMicDbfs;
@@ -45,7 +52,10 @@ class ZeroLagTeleprompter extends StatefulWidget {
     this.coStarLine = '',
     this.onSkipCoStarLine,
     this.showYourTurnCue = false,
-    this.position = TeleprompterPosition.lowerThird,
+    this.position = TeleprompterPosition.topLensAdjacent,
+    this.guidanceLevel = StageGuidanceLevel.full,
+    this.showGlanceableBeatIcons = true,
+    this.showPauseCoaching = true,
     this.fontSize = 15.0,
     this.backgroundOpacity = 0.56,
     this.liveMicDbfs = -72.0,
@@ -53,12 +63,76 @@ class ZeroLagTeleprompter extends StatefulWidget {
     this.duetLeadBText = '',
   });
 
+  /// Converts verbose bracketed `[STAGE CUES]` into glanceable micro-chips
+  /// during active rolling so actors never lose eye-line reading long stage prose.
+  static String? mapStageCueToBeatIcon(String rawCue) {
+    final cleaned = rawCue
+        .replaceAll('[', '')
+        .replaceAll(']', '')
+        .trim();
+    if (cleaned.isEmpty) return null;
+    final lower = cleaned.toLowerCase();
+    if (lower.contains('whisper') ||
+        lower.contains('soft') ||
+        lower.contains('quiet') ||
+        lower.contains('hush')) {
+      return '↓ WHISPER';
+    }
+    if (lower.contains('roar') ||
+        lower.contains('shout') ||
+        lower.contains('yell') ||
+        lower.contains('scream') ||
+        lower.contains('project') ||
+        lower.contains('boom') ||
+        lower.contains('loud')) {
+      return '↑ PROJECT';
+    }
+    if (lower.contains('lens') ||
+        lower.contains('camera') ||
+        lower.contains('dead-eyed') ||
+        lower.contains('stare') ||
+        lower.contains('eye')) {
+      return '👁 LENS';
+    }
+    if (lower.contains('lean') ||
+        lower.contains('closer') ||
+        lower.contains('step in') ||
+        lower.contains('intimat')) {
+      return '↗ LEAN IN';
+    }
+    if (lower.contains('pause') ||
+        lower.contains('beat') ||
+        lower.contains('breath') ||
+        lower.contains('silence') ||
+        lower.contains('wait')) {
+      return '⏸ 1s BEAT';
+    }
+    if (lower.contains('freeze') ||
+        lower.contains('hold') ||
+        lower.contains('stone') ||
+        lower.contains('still') ||
+        lower.contains('deadpan')) {
+      return '😐 HOLD';
+    }
+    final shortUpper = cleaned.toUpperCase();
+    if (shortUpper.length <= 14) {
+      return '✦ $shortUpper';
+    }
+    final firstSegment = shortUpper.split(RegExp(r'[·—,-]')).first.trim();
+    if (firstSegment.isNotEmpty && firstSegment.length <= 14) {
+      return '✦ $firstSegment';
+    }
+    return '✦ ${shortUpper.substring(0, 12)}';
+  }
+
   @override
   State<ZeroLagTeleprompter> createState() => _ZeroLagTeleprompterState();
 }
 
-class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
+class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter>
+    with SingleTickerProviderStateMixin {
   late final ScrollController _scrollController;
+  late final AnimationController _beatPulseCtrl;
   final Map<int, GlobalKey> _wordKeys = <int, GlobalKey>{};
   int _lastCenteredWordIndex = -1;
 
@@ -69,6 +143,10 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
       initialScrollOffset: widget.aligner.scrollOffset,
     );
     _scrollController.addListener(_persistScrollOffset);
+    _beatPulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    )..repeat(reverse: true);
     widget.aligner.addListener(_onAlignerUpdated);
     if (widget.aligner.activeWordIndex > 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -99,7 +177,6 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
         _scrollController.jumpTo(0.0);
       }
     } else if (oldWidget.isCoStarSpeaking && !widget.isCoStarSpeaking) {
-      // On Intercom / Curveball resume, smoothly keep exact active word centered.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _centerActiveWord(widget.aligner.activeWordIndex, animate: true);
@@ -117,7 +194,8 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
         duration: animate ? const Duration(milliseconds: 140) : Duration.zero,
         curve: Curves.easeOutCubic,
       );
-    } else if (_scrollController.hasClients && widget.aligner.scrollOffset > 0) {
+    } else if (_scrollController.hasClients &&
+        widget.aligner.scrollOffset > 0) {
       final double maxExtent = _scrollController.position.maxScrollExtent;
       final double clampedTarget =
           widget.aligner.scrollOffset.clamp(0.0, maxExtent).toDouble();
@@ -143,41 +221,64 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
     widget.aligner.removeListener(_onAlignerUpdated);
     _scrollController.removeListener(_persistScrollOffset);
     _scrollController.dispose();
+    _beatPulseCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // Hide cleanly during 3-2-1 Pre-Roll so the countdown stays dramatic and uncluttered.
+    // Hide cleanly during 3-2-1 Pre-Roll so the countdown stays unobstructed.
     if (widget.isPreRolling) {
       return const SizedBox.shrink();
     }
 
     final tokens = widget.aligner.tokens;
     final bool isTop = widget.position == TeleprompterPosition.topLensAdjacent;
+    final bool isPro = widget.guidanceLevel == StageGuidanceLevel.pro;
+    final bool showBeatIcons = widget.showGlanceableBeatIcons && !isPro;
+    final TeleprompterPauseBand pauseBand =
+        (widget.showPauseCoaching && !widget.isCoStarSpeaking && !isPro)
+            ? widget.aligner.pauseBand
+            : TeleprompterPauseBand.none;
+    final bool isNeutralHold = pauseBand == TeleprompterPauseBand.neutralHold;
+
     final double clampedOpacity =
         widget.backgroundOpacity.clamp(0.32, 0.80).toDouble();
     final double clampedFont = widget.fontSize.clamp(13.0, 21.0).toDouble();
     final double effectiveVoiceFloor =
         (widget.noiseFloorDbfs + 5.5).clamp(-54.0, -36.0).toDouble();
-    final bool voiceActiveNow = !widget.isCoStarSpeaking &&
-        widget.liveMicDbfs >= effectiveVoiceFloor;
+    final bool voiceActiveNow =
+        !widget.isCoStarSpeaking && widget.liveMicDbfs >= effectiveVoiceFloor;
     final int activeIdx = widget.aligner.activeWordIndex;
 
-    // Strictly cap visible height to 2–3 slim lines so 85%+ of face stays clear.
+    // Under-Lens Strip stays ultra-compact (2 lines) so 70%+ center viewfinder stays clear.
+    final double targetLines = isTop ? 2.35 : 3.05;
+    final double headerExtra = widget.isCoStarSpeaking
+        ? 44.0
+        : (pauseBand == TeleprompterPauseBand.theatricalBeat ||
+                pauseBand == TeleprompterPauseBand.stallWarning)
+            ? 28.0
+            : (widget.showYourTurnCue ? 24.0 : 16.0);
     final double maxStripHeight =
-        ((clampedFont * 1.48 * 3.1) + (widget.isCoStarSpeaking ? 56.0 : 28.0))
-            .clamp(74.0, 146.0)
+        ((clampedFont * 1.44 * targetLines) + headerExtra)
+            .clamp(68.0, isTop ? 124.0 : 146.0)
             .toDouble();
+
+    final Color borderColor =
+        pauseBand == TeleprompterPauseBand.stallWarning
+            ? const Color(0xFFFFB347).withValues(alpha: 0.78)
+            : voiceActiveNow
+                ? const Color(0xFFFFD700).withValues(alpha: 0.68)
+                : const Color(0xFFF5DEB3).withValues(alpha: 0.22);
 
     return Align(
       alignment: isTop ? Alignment.topCenter : Alignment.bottomCenter,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           10,
-          isTop ? 58 : 0,
+          isTop ? 62 : 0,
           10,
-          isTop ? 0 : 62,
+          isTop ? 0 : 72,
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -191,14 +292,15 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
               color: const Color(0xFF07090E).withValues(alpha: clampedOpacity),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: voiceActiveNow
-                    ? const Color(0xFFFFD700).withValues(alpha: 0.65)
-                    : const Color(0xFFF5DEB3).withValues(alpha: 0.22),
-                width: voiceActiveNow ? 1.3 : 1.0,
+                color: borderColor,
+                width: (voiceActiveNow ||
+                        pauseBand == TeleprompterPauseBand.stallWarning)
+                    ? 1.3
+                    : 1.0,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.35),
+                  color: Colors.black.withValues(alpha: 0.36),
                   blurRadius: 12,
                 ),
               ],
@@ -207,8 +309,8 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Compact Co-Star or Turn Cue strip (when active)
-                if (widget.isCoStarSpeaking)
+                // Co-Star cue line OR calm Pause Coaching micro-pill
+                if (widget.isCoStarSpeaking && widget.coStarLine.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 5),
                     child: Row(
@@ -262,6 +364,91 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
                       ],
                     ),
                   )
+                else if (pauseBand == TeleprompterPauseBand.theatricalBeat)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Center(
+                      child: AnimatedBuilder(
+                        animation: _beatPulseCtrl,
+                        builder: (context, _) {
+                          final alpha = 0.55 + (_beatPulseCtrl.value * 0.45);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFD700)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: const Color(0xFFFFD700)
+                                    .withValues(alpha: alpha),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: const Color(0xFFFFD700)
+                                        .withValues(alpha: alpha),
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                const Text(
+                                  '⏸ BEAT…',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.9,
+                                    color: Color(0xFFFFD700),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  )
+                else if (pauseBand == TeleprompterPauseBand.stallWarning)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFB347).withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(99),
+                          border: Border.all(
+                            color: const Color(0xFFFFB347)
+                                .withValues(alpha: 0.85),
+                          ),
+                        ),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'SPEAK LINE TO ADVANCE',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.8,
+                              color: Color(0xFFFFB347),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
                 else if (widget.showYourTurnCue)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 4),
@@ -287,6 +474,7 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
                       spacing: 5,
                       runSpacing: 3,
                       alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: tokens.map((token) {
                         final key = _wordKeys.putIfAbsent(
                           token.index,
@@ -298,23 +486,54 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
                         final bool isNextUp = !token.isStageCue &&
                             !isActive &&
                             token.index == activeIdx + 1;
-                        final bool isSpoken = token.state == WordState.spoken ||
+                        final bool isSkipped =
                             token.state == WordState.skipped;
+                        final bool isSpoken = token.state == WordState.spoken;
 
                         if (token.isStageCue) {
+                          if (!showBeatIcons) {
+                            return SizedBox.shrink(key: key);
+                          }
+                          final beatChip =
+                              ZeroLagTeleprompter.mapStageCueToBeatIcon(
+                            token.displayText,
+                          );
+                          if (beatChip == null) {
+                            return SizedBox.shrink(key: key);
+                          }
+                          final bool pastCue = token.index < activeIdx;
                           return KeyedSubtree(
                             key: key,
-                            child: Text(
-                              token.displayText,
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: (clampedFont - 2.5)
-                                    .clamp(10.5, 16.0)
-                                    .toDouble(),
-                                fontStyle: FontStyle.italic,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF0CB6D4)
-                                    .withValues(alpha: isSpoken ? 0.35 : 0.85),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0CB6D4).withValues(
+                                  alpha: pastCue ? 0.08 : 0.20,
+                                ),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: const Color(0xFF0CB6D4).withValues(
+                                    alpha: pastCue ? 0.22 : 0.65,
+                                  ),
+                                  width: 0.9,
+                                ),
+                              ),
+                              child: Text(
+                                beatChip,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: (clampedFont - 4.0)
+                                      .clamp(9.5, 13.0)
+                                      .toDouble(),
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.4,
+                                  color: const Color(0xFF0CB6D4).withValues(
+                                    alpha: pastCue ? 0.40 : 0.98,
+                                  ),
+                                ),
                               ),
                             ),
                           );
@@ -324,14 +543,20 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
                             ? const Color(0xFFFFD700)
                             : isNextUp
                                 ? const Color(0xFFF5DEB3)
-                                : isSpoken
-                                    ? Colors.white.withValues(alpha: 0.38)
-                                    : Colors.white.withValues(alpha: 0.88);
+                                : isSkipped
+                                    ? const Color(0xFFFFB347)
+                                        .withValues(alpha: 0.86)
+                                    : isSpoken
+                                        ? Colors.white.withValues(alpha: 0.36)
+                                        : Colors.white.withValues(alpha: 0.88);
+
+                        final bool showNeutralHalo =
+                            isNeutralHold && (isActive || isNextUp);
 
                         return AnimatedContainer(
                           key: key,
                           duration: const Duration(milliseconds: 90),
-                          padding: isActive
+                          padding: (isActive || showNeutralHalo)
                               ? const EdgeInsets.symmetric(
                                   horizontal: 4,
                                   vertical: 1,
@@ -339,10 +564,24 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter> {
                               : EdgeInsets.zero,
                           decoration: isActive
                               ? BoxDecoration(
-                                  color: const Color(0x33FFD700),
+                                  color: showNeutralHalo
+                                      ? Colors.white.withValues(alpha: 0.16)
+                                      : const Color(0x33FFD700),
                                   borderRadius: BorderRadius.circular(5),
+                                  border: showNeutralHalo
+                                      ? Border.all(
+                                          color: const Color(0xFFF5DEB3)
+                                              .withValues(alpha: 0.6),
+                                          width: 0.9,
+                                        )
+                                      : null,
                                 )
-                              : null,
+                              : showNeutralHalo
+                                  ? BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.circular(5),
+                                    )
+                                  : null,
                           child: Text(
                             token.displayText,
                             style: TextStyle(

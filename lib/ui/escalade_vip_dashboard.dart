@@ -20,6 +20,8 @@ import '../story/living_media_card.dart';
 import '../story/story_asset_registry.dart';
 import 'crisp_cinema_backdrop.dart';
 import 'founder_command_dashboard.dart';
+import 'mode_setup_config.dart';
+import 'mode_setup_deck_screen.dart';
 import 'soundstage_audio_controller.dart';
 import 'studio_quick_jump_bar.dart';
 import 'studio_settings_screen.dart';
@@ -158,6 +160,30 @@ class _EscaladeVipDashboardScreenState extends State<EscaladeVipDashboardScreen>
     if (mounted) {
       unawaited(_refreshArrivalState());
     }
+  }
+
+  /// Opens the dedicated Pre-Game Mode Setup Deck FIRST so players configure
+  /// all mode toggles with live animated tutorials before entering the mode.
+  Future<void> _openModeSetupThenRedCarpet({
+    required ModeSetupScope scope,
+    required RedCarpetZone targetZone,
+  }) async {
+    HapticFeedback.mediumImpact();
+    await SoundstageAudioController.instance.playClickSfx();
+    await ModeSetupController.instance.ensureLoaded();
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (deckContext) => ModeSetupDeckScreen(
+          scope: scope,
+          onEnterMode: () {
+            Navigator.of(deckContext).pop();
+            if (!mounted) return;
+            unawaited(_stepOutToRedCarpet(targetZone));
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _openUnifiedSettings({
@@ -667,7 +693,10 @@ class _EscaladeVipDashboardScreenState extends State<EscaladeVipDashboardScreen>
         icon: Icons.movie_filter_rounded,
         accentColor: const Color(0xFFFFD700),
         height: cardHeight,
-        onTap: () => _stepOutToRedCarpet(RedCarpetZone.singlePlayer),
+        onTap: () => _openModeSetupThenRedCarpet(
+          scope: ModeSetupScope.singlePlayer,
+          targetZone: RedCarpetZone.singlePlayer,
+        ),
       ),
       _buildEscaladePortalCard(
         slot: DashboardMediaRegistry.dash1MultiplayerSlot,
@@ -676,7 +705,10 @@ class _EscaladeVipDashboardScreenState extends State<EscaladeVipDashboardScreen>
         icon: Icons.live_tv_rounded,
         accentColor: const Color(0xFFE11342),
         height: cardHeight,
-        onTap: () => _stepOutToRedCarpet(RedCarpetZone.multiplayer),
+        onTap: () => _openModeSetupThenRedCarpet(
+          scope: ModeSetupScope.multiplayer,
+          targetZone: RedCarpetZone.multiplayer,
+        ),
       ),
       _buildEscaladePortalCard(
         slot: DashboardMediaRegistry.dash1InvitesSlot,

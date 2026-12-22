@@ -7,7 +7,8 @@ import 'package:record/record.dart';
 /// Inspects available input devices via `AudioRecorder.listInputDevices()`
 /// WITHOUT opening a second microphone stream, preserving the strict
 /// single-owner Android PCM16 pipeline while detecting Bluetooth / AirPods /
-/// wired headset transitions cleanly mid-session.
+/// wired headset transitions cleanly mid-session and exposing speaker-adaptive
+/// Half-Duplex Echo Guard timing (`180ms` headphones vs `240ms` phone speaker).
 class StudioAudioRouteMonitor {
   AudioRecorder? _probeRecorder;
   Timer? _pollTimer;
@@ -15,8 +16,13 @@ class StudioAudioRouteMonitor {
   bool _isRunning = false;
   bool _isChecking = false;
   bool _isDisposed = false;
+  bool _isExternalAudioRoute = false;
+  String _currentRouteLabel = 'Phone Speaker';
 
   bool get isRunning => _isRunning;
+  bool get isExternalAudioRoute => _isExternalAudioRoute;
+  String get currentRouteLabel => _currentRouteLabel;
+  int get recommendedEchoGuardMs => _isExternalAudioRoute ? 180 : 240;
 
   void start({
     required bool Function() isGuardEnabled,
@@ -25,7 +31,13 @@ class StudioAudioRouteMonitor {
     if (_isDisposed || _isRunning) return;
     _isRunning = true;
     _probeRecorder ??= AudioRecorder();
-    unawaited(_snapshotDevices(isInitial: true, isGuardEnabled: isGuardEnabled, onAudioRouteChanged: onAudioRouteChanged));
+    unawaited(
+      _snapshotDevices(
+        isInitial: true,
+        isGuardEnabled: isGuardEnabled,
+        onAudioRouteChanged: onAudioRouteChanged,
+      ),
+    );
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(
       const Duration(milliseconds: 2200),
@@ -39,6 +51,21 @@ class StudioAudioRouteMonitor {
           ),
         );
       },
+    );
+  }
+
+  bool _detectExternalRoute(List<String> keys) {
+    return keys.any(
+      (k) =>
+          k.contains('bluetooth') ||
+          k.contains('airpods') ||
+          k.contains('buds') ||
+          k.contains('headset') ||
+          k.contains('headphone') ||
+          k.contains('wired') ||
+          k.contains('usb') ||
+          k.contains('sco') ||
+          k.contains('hands-free'),
     );
   }
 
@@ -59,6 +86,9 @@ class StudioAudioRouteMonitor {
           .map((d) => '${d.id.trim()}:${d.label.trim().toLowerCase()}')
           .toList()
         ..sort();
+      final bool hasExternal = _detectExternalRoute(keys);
+      _isExternalAudioRoute = hasExternal;
+      _currentRouteLabel = hasExternal ? 'Headphones / Bluetooth' : 'Phone Speaker';
       final String signature = keys.join('|');
       if (isInitial || _lastDeviceSignature == null) {
         _lastDeviceSignature = signature;
@@ -66,17 +96,8 @@ class StudioAudioRouteMonitor {
       }
       if (signature != _lastDeviceSignature) {
         _lastDeviceSignature = signature;
-        final bool hasBluetooth = keys.any(
-          (k) =>
-              k.contains('bluetooth') ||
-              k.contains('airpods') ||
-              k.contains('buds') ||
-              k.contains('headset') ||
-              k.contains('sco') ||
-              k.contains('hands-free'),
-        );
-        final String label = hasBluetooth
-            ? 'Bluetooth / AirPods Audio Route'
+        final String label = hasExternal
+            ? 'Headphones / Bluetooth Audio Route'
             : (defaultTargetPlatform == TargetPlatform.iOS
                 ? 'iOS Speaker / Mic Route'
                 : 'Android Speaker / Mic Route');

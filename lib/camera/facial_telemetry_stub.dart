@@ -235,6 +235,12 @@ class FacialTelemetryEngine {
     _curveballTriggeredAtMs = elapsedMs < 0 ? 0 : elapsedMs;
   }
 
+  void markFinalLookHoldWindow(int elapsedMs) {
+    if (_isDisposed) return;
+    final int safeMs = elapsedMs < 0 ? 0 : elapsedMs;
+    onPeakMomentDetected?.call(safeMs, 'final_look_hold');
+  }
+
   Future<void> analyzeCameraImage(
     hw_cam.CameraImage image,
     hw_cam.CameraDescription camera,

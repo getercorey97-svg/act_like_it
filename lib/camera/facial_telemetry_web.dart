@@ -479,6 +479,14 @@ class FacialTelemetryEngine {
     _curveballTriggeredAtMs = elapsedMs < 0 ? 0 : elapsedMs;
   }
 
+  /// Flags the closing steady expression frame during Beat 4 (`1.75s` Final Look
+  /// Hold) so the Peak-Delta keyframe selector captures a crisp hero frame.
+  void markFinalLookHoldWindow(int elapsedMs) {
+    if (_isDisposed) return;
+    final int safeMs = elapsedMs < 0 ? 0 : elapsedMs;
+    onPeakMomentDetected?.call(safeMs, 'final_look_hold');
+  }
+
   Future<void> analyzeCameraImage(
     hw_cam.CameraImage image,
     hw_cam.CameraDescription camera,

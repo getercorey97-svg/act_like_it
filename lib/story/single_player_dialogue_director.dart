@@ -235,6 +235,8 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
   bool _isCoStarSpeaking = false;
   bool _isDirectorBriefingPlaying = false;
   bool _isIntercomSpeaking = false;
+  bool _isEchoGuardActive = false;
+  bool _isPrepCoStarPreviewPlaying = false;
   bool _isYourTurnCueVisible = false;
   bool _isDisposed = false;
   bool _curveballFiredForCurrentTake = false;
@@ -266,8 +268,13 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
   bool get isCoStarSpeaking => _isCoStarSpeaking;
   bool get isDirectorBriefingPlaying => _isDirectorBriefingPlaying;
   bool get isIntercomSpeaking => _isIntercomSpeaking;
+  bool get isEchoGuardActive => _isEchoGuardActive;
+  bool get isPrepCoStarPreviewPlaying => _isPrepCoStarPreviewPlaying;
   bool get isAnyDialoguePlaying =>
-      _isCoStarSpeaking || _isDirectorBriefingPlaying || _isIntercomSpeaking;
+      _isCoStarSpeaking ||
+      _isDirectorBriefingPlaying ||
+      _isIntercomSpeaking ||
+      _isPrepCoStarPreviewPlaying;
   bool get isYourTurnCueVisible => _isYourTurnCueVisible;
   bool get hasFiredCurveballForCurrentTake => _curveballFiredForCurrentTake;
   String get activeSpeakerName => _activeSpeakerName;
@@ -1012,11 +1019,86 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     await stopAllDialogue();
   }
 
+  /// Tappable Beat 1 (`scriptPrep`) Co-Star preview: plays (or stops if active)
+  /// the pre-buffered Co-Star opening line MP3 strictly inside `scriptPrep`,
+  /// preserving `AndroidAudioFocus.none` and stopping cleanly before rolling.
+  Future<void> previewCoStarLineInPrep({
+    required String? sceneId,
+    String? fallbackSpeakerName,
+    String? fallbackSpokenLine,
+    String? expectedSpeakerOrKey,
+    String? expectedText,
+    String? expectedTextHash,
+  }) async {
+    if (_isDisposed) return;
+    if (_isPrepCoStarPreviewPlaying) {
+      await stopAllDialogue();
+      return;
+    }
+    if (canPlayPrepBriefing != null && !canPlayPrepBriefing!()) return;
+    await ensureManifestLoaded();
+    if (_isDisposed ||
+        (canPlayPrepBriefing != null && !canPlayPrepBriefing!())) {
+      return;
+    }
+
+    final String normalizedId = normalizeSceneId(sceneId);
+    final bool isCatalogScene =
+        normalizedId.startsWith('s1_e') || normalizedId.startsWith('qp_');
+    final DialogueClipSpec? spec = resolveCoStarOpeningLine(
+      sceneId,
+      allowUniversalFallback: !isCatalogScene,
+    );
+    final String liveSpeakerSource =
+        (expectedSpeakerOrKey?.trim().isNotEmpty == true)
+            ? expectedSpeakerOrKey!.trim()
+            : (fallbackSpeakerName?.trim().isNotEmpty == true
+                ? fallbackSpeakerName!.trim()
+                : 'SCENE CO-STAR');
+    final String liveVoiceKey = resolveVoiceKey(liveSpeakerSource);
+    final String liveSpeakerDisplay = resolveSpeakerDisplayName(
+      liveSpeakerSource,
+      fallbackVoiceKey: liveVoiceKey,
+    );
+    final String liveSpokenText = stripStageCues(
+      (expectedText?.trim().isNotEmpty == true)
+          ? expectedText!.trim()
+          : (fallbackSpokenLine?.trim() ?? ''),
+    );
+
+    if (spec == null ||
+        !isBeatMatchingLiveScript(
+          beat: spec,
+          expectedSceneId: normalizedId,
+          expectedTriggerAt: 'before_player_line_1',
+          expectedSpeakerOrKey: liveSpeakerSource,
+          expectedText: liveSpokenText.isNotEmpty ? liveSpokenText : null,
+          expectedTextHash: expectedTextHash,
+        )) {
+      SoundstageAudioController.instance.playClickSfx();
+      return;
+    }
+
+    final int gen = ++_playbackGeneration;
+    _isPrepCoStarPreviewPlaying = true;
+    _activeSpeakerName = liveSpeakerDisplay;
+    _activeSpeakerVoiceKey = liveVoiceKey;
+    _activeSpokenLine =
+        liveSpokenText.isNotEmpty ? liveSpokenText : spec.lineText;
+    _safeNotifyListeners();
+
+    await _playClipAndAwait(spec, generation: gen);
+
+    if (_isDisposed || gen != _playbackGeneration) return;
+    _isPrepCoStarPreviewPlaying = false;
+    _safeNotifyListeners();
+  }
+
   /// Half-Duplex Echo Guard for the Single-Player Co-Star / Rival opening line:
   /// plays ONLY inside `SoundstagePhase.rolling` after validating exact
-  /// character voice + script content match. If the bundled MP3 mismatches the
-  /// live episode script, suppresses the wrong MP3 and cleanly shows the live
-  /// speaker badge & caption banner before handing off to the player.
+  /// character voice + script content match. Uses speaker-adaptive echo-tail
+  /// delay (`180ms` headphones/Bluetooth vs `240ms` built-in phone speaker)
+  /// with warm-gold `GET READY…` status before handing off to the player.
   Future<void> playCoStarOpeningLineWithEchoGuard({
     required String? sceneId,
     required VoiceTeleprompterAligner aligner,
@@ -1025,7 +1107,9 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     String? expectedSpeakerOrKey,
     String? expectedText,
     String? expectedTextHash,
+    int echoTailMs = _kAcousticEchoTailMs,
   }) async {
+    final int safeEchoTailMs = echoTailMs.clamp(120, 400).toInt();
     if (_isDisposed) return;
     if (canPlayStageDialogue != null && !canPlayStageDialogue!()) return;
     await ensureManifestLoaded();
@@ -1109,18 +1193,20 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
         return;
       }
 
-      await Future<void>.delayed(
-        const Duration(milliseconds: _kAcousticEchoTailMs),
-      );
+      _isCoStarSpeaking = false;
+      _isEchoGuardActive = true;
+      _safeNotifyListeners();
+      await Future<void>.delayed(Duration(milliseconds: safeEchoTailMs));
       if (_isDisposed ||
           gen != _playbackGeneration ||
           (canPlayStageDialogue != null && !canPlayStageDialogue!())) {
         _isCoStarSpeaking = false;
+        _isEchoGuardActive = false;
         _safeNotifyListeners();
         return;
       }
 
-      _isCoStarSpeaking = false;
+      _isEchoGuardActive = false;
       HapticFeedback.lightImpact();
       _triggerYourTurnBanner();
       await aligner.resumeAfterCoStarAudio();
@@ -1134,11 +1220,13 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
         gen != _playbackGeneration ||
         (canPlayStageDialogue != null && !canPlayStageDialogue!())) {
       _isCoStarSpeaking = false;
+      _isEchoGuardActive = false;
       _safeNotifyListeners();
       return;
     }
 
     _isCoStarSpeaking = true;
+    _isEchoGuardActive = false;
     _isYourTurnCueVisible = false;
     _activeSpeakerName = liveSpeakerDisplay;
     _activeSpeakerVoiceKey = liveVoiceKey;
@@ -1150,22 +1238,26 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     if (_isDisposed || gen != _playbackGeneration) return;
     if (canPlayStageDialogue != null && !canPlayStageDialogue!()) {
       _isCoStarSpeaking = false;
+      _isEchoGuardActive = false;
       _safeNotifyListeners();
       return;
     }
 
-    // 180 ms acoustic echo-tail buffer so speaker reverb never leaks into live mic.
-    await Future<void>.delayed(
-      const Duration(milliseconds: _kAcousticEchoTailMs),
-    );
+    // Speaker-adaptive acoustic echo-tail guard (180ms headphones / 240ms phone speaker)
+    // displaying calm warm-gold "GET READY…" pulse before handing mic to actor.
+    _isCoStarSpeaking = false;
+    _isEchoGuardActive = true;
+    _safeNotifyListeners();
+    await Future<void>.delayed(Duration(milliseconds: safeEchoTailMs));
     if (_isDisposed || gen != _playbackGeneration) return;
     if (canPlayStageDialogue != null && !canPlayStageDialogue!()) {
       _isCoStarSpeaking = false;
+      _isEchoGuardActive = false;
       _safeNotifyListeners();
       return;
     }
 
-    _isCoStarSpeaking = false;
+    _isEchoGuardActive = false;
     HapticFeedback.lightImpact();
     _triggerYourTurnBanner();
     await aligner.resumeAfterCoStarAudio();
@@ -1182,7 +1274,9 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     String? fallbackLine,
     String? expectedText,
     String? expectedTextHash,
+    int echoTailMs = _kAcousticEchoTailMs,
   }) async {
+    final int safeEchoTailMs = echoTailMs.clamp(120, 400).toInt();
     if (_isDisposed) return;
     if (_curveballFiredForCurrentTake) return;
     if (_isCoStarSpeaking || _isIntercomSpeaking) return;
@@ -1265,17 +1359,19 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
       return;
     }
 
-    await Future<void>.delayed(
-      const Duration(milliseconds: _kAcousticEchoTailMs),
-    );
+    _isIntercomSpeaking = false;
+    _isEchoGuardActive = true;
+    _safeNotifyListeners();
+    await Future<void>.delayed(Duration(milliseconds: safeEchoTailMs));
     if (_isDisposed || gen != _playbackGeneration) return;
     if (canPlayStageDialogue != null && !canPlayStageDialogue!()) {
       _isIntercomSpeaking = false;
+      _isEchoGuardActive = false;
       _safeNotifyListeners();
       return;
     }
 
-    _isIntercomSpeaking = false;
+    _isEchoGuardActive = false;
     HapticFeedback.lightImpact();
     await aligner.resumeAfterCoStarAudio();
     _safeNotifyListeners();
@@ -1309,6 +1405,8 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     _isCoStarSpeaking = false;
     _isDirectorBriefingPlaying = false;
     _isIntercomSpeaking = false;
+    _isEchoGuardActive = false;
+    _isPrepCoStarPreviewPlaying = false;
     _isYourTurnCueVisible = false;
     _completeActivePlayback();
     _safeNotifyListeners();

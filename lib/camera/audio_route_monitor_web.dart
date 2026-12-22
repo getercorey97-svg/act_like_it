@@ -12,8 +12,13 @@ class StudioAudioRouteMonitor {
   web.EventListener? _deviceChangeListener;
   bool _isRunning = false;
   bool _isDisposed = false;
+  bool _isExternalAudioRoute = false;
+  String _currentRouteLabel = 'Device Speaker';
 
   bool get isRunning => _isRunning;
+  bool get isExternalAudioRoute => _isExternalAudioRoute;
+  String get currentRouteLabel => _currentRouteLabel;
+  int get recommendedEchoGuardMs => _isExternalAudioRoute ? 180 : 240;
 
   void start({
     required bool Function() isGuardEnabled,
@@ -21,6 +26,7 @@ class StudioAudioRouteMonitor {
   }) {
     if (_isDisposed || _isRunning) return;
     _isRunning = true;
+    unawaited(_probeInitialWebRoute());
     try {
       final mediaDevices = web.window.navigator.mediaDevices;
       _deviceChangeListener = (web.Event _) {
@@ -28,12 +34,40 @@ class StudioAudioRouteMonitor {
         _debounceTimer?.cancel();
         _debounceTimer = Timer(const Duration(milliseconds: 450), () {
           if (_isDisposed || !_isRunning || !isGuardEnabled()) return;
-          onAudioRouteChanged('Web/Bluetooth Audio Route');
+          unawaited(_probeInitialWebRoute());
+          onAudioRouteChanged(_currentRouteLabel);
         });
       }.toJS;
       mediaDevices.addEventListener('devicechange', _deviceChangeListener!);
     } catch (_) {
       _isRunning = false;
+    }
+  }
+
+  Future<void> _probeInitialWebRoute() async {
+    try {
+      final mediaDevices = web.window.navigator.mediaDevices;
+      final list = await mediaDevices.enumerateDevices().toDart;
+      final dartList = list.toDart;
+      bool externalFound = false;
+      for (final device in dartList) {
+        final label = device.label.toLowerCase();
+        if (label.contains('bluetooth') ||
+            label.contains('airpods') ||
+            label.contains('buds') ||
+            label.contains('headset') ||
+            label.contains('headphone') ||
+            label.contains('usb')) {
+          externalFound = true;
+          break;
+        }
+      }
+      _isExternalAudioRoute = externalFound;
+      _currentRouteLabel =
+          externalFound ? 'Headphones / Bluetooth' : 'Device Speaker';
+    } catch (_) {
+      _isExternalAudioRoute = false;
+      _currentRouteLabel = 'Device Speaker';
     }
   }
 

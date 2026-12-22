@@ -41,6 +41,7 @@ import 'story/quick_play_catalog_15.dart';
 import 'story/quick_play_controller.dart';
 import 'camera/voice_teleprompter_aligner.dart';
 import 'biometrics/calibration_persistence_service.dart';
+import 'profile/actor_profile_screen.dart';
 import 'profile/actor_skill_radar_widget.dart';
 import 'social/premiere_reel_card_exporter.dart';
 import 'multiplayer/directors_twist_overlay.dart';
@@ -1331,6 +1332,9 @@ class TriModalJudgingEngine extends ChangeNotifier {
     bool stoneFacedNoLaughEnabled = false,
     String? improvTwistText,
     String? activeDirectorsTwist,
+    String pacingMode = 'wrapWhenDone',
+    bool isBiometricCalibrated = false,
+    double calibrationQualityScore = 0.0,
   }) async {
     if (_isDisposed) {
       return const AiTelemetricsReport(
@@ -1515,6 +1519,23 @@ $stoneFacedAddendum''';
               '- Quick Play Virtual Academy Panel Tone Calibration: ${quickPlaySceneMeta.difficulty.coachingHint}\n'
           : '';
 
+      final int? curveballPivotLatencyMs =
+          (facialTelemetrySummary?['curveballReactionLatencyMs'] as num?)
+                  ?.round() ??
+              (audioProsodySummary?['postCurveballLatencyMs'] as num?)?.round();
+
+      final String calibrationFairnessDirective = isBiometricCalibrated
+          ? '''
+CALIBRATION-AWARE FAIRNESS — PERSONALIZED BASELINE ACTIVE (quality=${(calibrationQualityScore * 100.0).clamp(0.0, 100.0).toDouble().toStringAsFixed(0)}%):
+- Evaluate facial & vocal dynamics relative to this performer's personal resting neutral face and voice floor.
+- Reward crisp personal delta shifts above their calibrated baseline.
+'''
+          : '''
+CALIBRATION-AWARE FAIRNESS — UNCALIBRATED GUEST BASELINE:
+- This performer has NOT completed optional Face & Voice calibration yet. Do NOT penalize resting facial expression variance or microphone floor differences.
+- Widen Stone-Faced smile-break tolerance by +0.08 smile probability margin and widen vocal dynamic range tolerance so natural resting geometry and mic gain differences are judged fairly.
+''';
+
       final promptText = '''
 AUDIT THIS SOUNDSTAGE SCREEN TEST AGAINST THE SCENE BRIEF (4-CHANNEL MULTIMODAL FUSION):
 - Scene Title: "${scene.title}"
@@ -1525,8 +1546,11 @@ AUDIT THIS SOUNDSTAGE SCREEN TEST AGAINST THE SCENE BRIEF (4-CHANNEL MULTIMODAL 
 - Duet Lead B Script: "${scene.duetLeadB}"
 - Mandatory Director Cue: "${scene.directorCue}"
 - Target Emotion: "${scene.emotionalTarget}"
-- Mid-Scene Improv Twist (15-second Curveball): "${improvTwistText ?? scene.improvTwist}"
+- Mid-Scene Improv Twist (Sentence-Boundary Curveball): "${improvTwistText ?? scene.improvTwist}"
 - Mode: ${isVoiceOnlyRadioDrama ? 'Voice-Only Radio Drama' : (_isLifeIsImprovTake ? '18+ Life Is Improv Undercover Dare' : 'Cinema 1080p Video + Audio')}
+- Pacing Mode: $pacingMode (${pacingMode == 'wrapWhenDone' ? 'Natural Wrap-When-Done — never penalize finishing cleanly under the invisible ceiling' : 'Fixed 30s Competition Timer'})
+- Biometric Calibration Active: $isBiometricCalibrated (Quality Score: ${calibrationQualityScore.toStringAsFixed(2)})
+- Aligned Curveball Pivot Latency: ${curveballPivotLatencyMs != null ? '${curveballPivotLatencyMs}ms from Twist Banner Reveal' : 'No curveball pivot triggered'}
 - Stone-Faced Method Mode Active: $stoneFacedNoLaughEnabled
 $quickPlayTierDirective- Sampled Duration: ${samples.length} seconds (${samples.length * 1000}ms)
 - Mean Audio Projection: ${avgDecibels.toStringAsFixed(1)} dBFS (Peak: ${peakDecibels.toStringAsFixed(1)} dBFS)
@@ -1542,6 +1566,7 @@ $voiceTeleprompterJson
 $biometricPayloadJson
 
 $modeRubricDirective
+$calibrationFairnessDirective
 ${activeDirectorsTwist != null && activeDirectorsTwist.trim().isNotEmpty ? '\nACTIVE DIRECTOR\'S TWIST CARD DIRECTIVE:\n- Cast voted Twist: "${activeDirectorsTwist.trim()}"\n- ${resolveDirectorsTwistCard(activeDirectorsTwist)?.aiJudgeDirective ?? 'Explicitly evaluate whether the actor committed to and nailed this Director\'s Twist throughout the take, and mention it in directorNote!'}\n' : ''}
 
 CROSS-REFERENCE DIRECTIVE:
@@ -2845,12 +2870,16 @@ class TriModalJudgingScreen extends StatefulWidget {
     this.previousPillarScores,
     this.retakeAttemptNumber = 1,
     this.activeDirectorsTwist,
+    this.pacingMode = 'wrapWhenDone',
+    this.calibrationQualityScore = 0.0,
   });
 
   final double? previousTakeScore;
   final Map<String, double>? previousPillarScores;
   final int retakeAttemptNumber;
   final String? activeDirectorsTwist;
+  final String pacingMode;
+  final double calibrationQualityScore;
 
   @override
   State<TriModalJudgingScreen> createState() => _TriModalJudgingScreenState();
@@ -3026,6 +3055,9 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
       stoneFacedNoLaughEnabled: cfg.stoneFacedNoLaughHazard,
       improvTwistText: _scene.improvTwist,
       activeDirectorsTwist: widget.activeDirectorsTwist,
+      pacingMode: widget.pacingMode,
+      isBiometricCalibrated: widget.baselineCalibrated,
+      calibrationQualityScore: widget.calibrationQualityScore,
     )
         .then((report) async {
       if (!mounted) return;
@@ -3602,6 +3634,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
               : widget.previousTakeScore,
           previousPillarScores: pillarSnapshot,
           retakeAttemptNumber: widget.retakeAttemptNumber + 1,
+          previousCoachingTip: report?.improvementTip,
         ),
       ),
     );
@@ -4526,7 +4559,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                             border: Border.all(color: const Color(0xFF10B981)),
                           ),
                           child: const Text(
-                            '🎭 BASELINE CALIBRATED ✓',
+                            '🎭 CALIBRATED ✓',
                             style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 9.5,
@@ -4771,6 +4804,68 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                               height: 1.35,
                             ),
                           ),
+                          if (!widget.baselineCalibrated &&
+                              report.baselineCalibrated != true) ...[
+                            const SizedBox(height: 10),
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  _pauseReplayVideo();
+                                  Navigator.of(context).push(
+                                    BespokeTransitionEngine.buildRoute<void>(
+                                      type: BespokeTransitionType
+                                          .redCarpetGoldSweep,
+                                      destination: const ActorProfileScreen(),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  constraints:
+                                      const BoxConstraints(minHeight: 48),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0CB6D4)
+                                        .withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: const Color(0xFF0CB6D4)
+                                          .withValues(alpha: 0.55),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            '🎯 Calibrate Face & Voice (2.5 min) for sharper pro scoring',
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF0CB6D4),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      const Icon(
+                                        Icons.arrow_forward_ios_rounded,
+                                        size: 13,
+                                        color: Color(0xFF0CB6D4),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
