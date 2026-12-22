@@ -1,0 +1,93 @@
+{
+  "version": "8.0",
+  "tutorials": {
+    "tut_03_curveball_foreshadow": {
+      "video": "assets/tutorials/tut_03_curveball_foreshadow.mp4",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 7.53,
+      "muted": true,
+      "sourceVideo": "1005038505_1797966527071733.mp4",
+      "description": "Actor mid-performance with electric cyan lightning and golden wildcard badge.",
+      "still": "assets/tutorials/tut_03_curveball_foreshadow.webp",
+      "sourceStill": "328091445_1797966527277003.jpg"
+    },
+    "tut_08_calibration_judging": {
+      "video": "assets/tutorials/tut_08_calibration_judging.mp4",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 7.53,
+      "muted": true,
+      "sourceVideo": "1051200873_1797966522955068.mp4",
+      "description": "Three judges evaluate performance before glowing screen and audio console.",
+      "still": "assets/tutorials/tut_08_calibration_judging.webp",
+      "sourceStill": "632564180_1797966523368869.jpg"
+    },
+    "tut_06_voice_radio_drama": {
+      "video": "assets/tutorials/tut_06_voice_radio_drama.mp4",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 7.53,
+      "muted": true,
+      "sourceVideo": "1728650_1797966524619720.mp4",
+      "description": "Actor in studio with microphone and soundwave rings",
+      "still": "assets/tutorials/tut_06_voice_radio_drama.webp",
+      "sourceStill": "904386435_1797966524814871.jpg"
+    },
+    "tut_07_multiplayer_fixed_timer": {
+      "video": "assets/tutorials/tut_07_multiplayer_fixed_timer.mp4",
+      "width": 1280,
+      "height": 720,
+      "durationSec": 7.53,
+      "muted": true,
+      "sourceVideo": "265109367_1797966524013064.mp4",
+      "description": "Actor performs under glowing countdown ring while rival actors lounge backstage.",
+      "still": "assets/tutorials/tut_07_multiplayer_fixed_timer.webp",
+      "sourceStill": "777498739_1797966524221482.jpg"
+    },
+    "tut_04_stone_faced_hazard": {
+      "still": "assets/tutorials/tut_04_stone_faced_hazard.webp",
+      "width": 1280,
+      "height": 720,
+      "sourceStill": "322921588_1797966526690733.jpg",
+      "description": "Unblinking deadpan actor maintaining stone face amidst swirling rubber chickens.",
+      "video": "assets/tutorials/tut_04_stone_faced_hazard.mp4",
+      "durationSec": 7.53,
+      "muted": true,
+      "sourceVideo": "537429479_1797966526269187.mp4"
+    },
+    "tut_02_underlens_beats": {
+      "still": "assets/tutorials/tut_02_underlens_beats.webp",
+      "width": 1280,
+      "height": 720,
+      "sourceStill": "516007579_1797966527854503.jpg",
+      "description": "Golden laser sight line connects actor eyes to cinema camera lens with pulsing beat dots",
+      "video": "assets/tutorials/tut_02_underlens_beats.mp4",
+      "durationSec": 7.53,
+      "muted": true,
+      "sourceVideo": "581782337_1797966527632734.mp4"
+    },
+    "tut_01_guided_flow_wrap": {
+      "still": "assets/tutorials/tut_01_guided_flow_wrap.webp",
+      "width": 1280,
+      "height": 720,
+      "sourceStill": "517118208_1797966528477289.jpg",
+      "description": "Solo actor stands on a glowing gold stage mark next to floating cinema lens and clapperb",
+      "video": "assets/tutorials/tut_01_guided_flow_wrap.mp4",
+      "durationSec": 7.53,
+      "muted": true,
+      "sourceVideo": "595141619_1797966528329946.mp4"
+    },
+    "tut_05_duet_costar_beacon": {
+      "still": "assets/tutorials/tut_05_duet_costar_beacon.webp",
+      "width": 1280,
+      "height": 720,
+      "sourceStill": "666349750_1797966525690588.jpg",
+      "description": "Cyan rival on left and gold hero on right with soundwaves",
+      "video": "assets/tutorials/tut_05_duet_costar_beacon.mp4",
+      "durationSec": 7.53,
+      "muted": true,
+      "sourceVideo": "743839136_1797966525254262.mp4"
+    }
+  }
+}
