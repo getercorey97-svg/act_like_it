@@ -3,11 +3,34 @@ import 'package:act_like_it/offline_manager.dart';
 import 'package:act_like_it/platform/pending_room_invite_controller.dart';
 import 'package:act_like_it/story/single_player_dialogue_director.dart';
 import 'package:act_like_it/ui/lobby_models_and_realtime.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  const MethodChannel audioGlobalChannel =
+      MethodChannel('xyz.luan/audioplayers.global');
+  const MethodChannel audioChannel = MethodChannel('xyz.luan/audioplayers');
+
+  setUpAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(audioGlobalChannel, (MethodCall _) async {
+      return null;
+    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(audioChannel, (MethodCall _) async {
+      return null;
+    });
+  });
+
+  tearDownAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(audioGlobalChannel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(audioChannel, null);
+  });
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});

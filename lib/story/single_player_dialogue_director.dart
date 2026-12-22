@@ -1392,6 +1392,8 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     _completeActivePlayback();
   }
 
+  bool _isMusicDucked = false;
+
   /// Synchronously resets dialogue state, cancels pending timers/completers,
   /// invalidates any in-flight playback generation, and stops the native
   /// `AudioPlayer` cleanly. Call on phase transitions, `"SKIP LINE"`, `"CUT"`,
@@ -1417,7 +1419,12 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
         await player.stop();
       } catch (_) {}
     }
-    await SoundstageAudioController.instance.setDialogueDucking(false);
+    if (_isMusicDucked && SoundstageAudioController.hasInstance) {
+      _isMusicDucked = false;
+      await SoundstageAudioController.instance.setDialogueDucking(false);
+    } else {
+      _isMusicDucked = false;
+    }
   }
 
   /// Backwards-compatible alias for `stopAllDialogue()`.
@@ -1454,7 +1461,10 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     final completer = Completer<void>();
     _activePlayCompleter = completer;
 
-    await SoundstageAudioController.instance.setDialogueDucking(true);
+    if (SoundstageAudioController.hasInstance) {
+      _isMusicDucked = true;
+      await SoundstageAudioController.instance.setDialogueDucking(true);
+    }
     try {
       if (_isDisposed || generation != _playbackGeneration) return;
       final bool isAlreadyPrebuffered =
@@ -1485,7 +1495,12 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
       );
     } finally {
       _completeActivePlayback();
-      await SoundstageAudioController.instance.setDialogueDucking(false);
+      if (_isMusicDucked && SoundstageAudioController.hasInstance) {
+        _isMusicDucked = false;
+        await SoundstageAudioController.instance.setDialogueDucking(false);
+      } else {
+        _isMusicDucked = false;
+      }
     }
   }
 
@@ -1525,8 +1540,15 @@ class SinglePlayerDialogueDirector extends ChangeNotifier {
     unawaited(_completeSub?.cancel());
     final player = _dialoguePlayer;
     if (player != null) {
-      SoundstageAudioController.instance.unregisterAuxiliaryPlayer(player);
-      unawaited(SoundstageAudioController.instance.setDialogueDucking(false));
+      if (SoundstageAudioController.hasInstance) {
+        SoundstageAudioController.instance.unregisterAuxiliaryPlayer(player);
+        if (_isMusicDucked) {
+          _isMusicDucked = false;
+          unawaited(
+            SoundstageAudioController.instance.setDialogueDucking(false),
+          );
+        }
+      }
       unawaited(player.dispose());
     }
     super.dispose();

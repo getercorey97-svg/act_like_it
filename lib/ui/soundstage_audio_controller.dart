@@ -72,8 +72,10 @@ class SoundstageAudioController extends ChangeNotifier
     WidgetsBinding.instance.addObserver(this);
   }
 
-  static final SoundstageAudioController instance =
-      SoundstageAudioController._internal();
+  static SoundstageAudioController? _instance;
+  static bool get hasInstance => _instance != null;
+  static SoundstageAudioController get instance =>
+      _instance ??= SoundstageAudioController._internal();
 
   static const String _prefsMasterKey = 'soundstage_master_enabled_v2';
   static const String _prefsMusicKey = 'soundstage_music_enabled_v2';
@@ -99,12 +101,32 @@ class SoundstageAudioController extends ChangeNotifier
   static const String _kPaparazziFlashAsset = 'audio/paparazzi_flash.mp3';
   static const String _kClickSfxAsset = 'audio/click_sfx.mp3';
 
-  final AudioPlayer _musicPlayer = AudioPlayer();
-  final AudioPlayer _stingerPlayer = AudioPlayer();
-  final AudioPlayer _sfxPlayer = AudioPlayer();
-  final AudioPlayer _camClickPlayerA = AudioPlayer();
-  final AudioPlayer _camClickPlayerB = AudioPlayer();
+  AudioPlayer? _musicPlayer;
+  AudioPlayer? _stingerPlayer;
+  AudioPlayer? _sfxPlayer;
+  AudioPlayer? _camClickPlayerA;
+  AudioPlayer? _camClickPlayerB;
+  bool _playersInitialized = false;
   final Set<AudioPlayer> _auxiliaryPlayers = <AudioPlayer>{};
+
+  bool _ensurePlayers() {
+    if (_playersInitialized && _musicPlayer != null) return true;
+    try {
+      _musicPlayer ??= AudioPlayer();
+      _stingerPlayer ??= AudioPlayer();
+      _sfxPlayer ??= AudioPlayer();
+      _camClickPlayerA ??= AudioPlayer();
+      _camClickPlayerB ??= AudioPlayer();
+      _playersInitialized = true;
+      return true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   bool _initialized = false;
   bool _webAudioUnlocked = !kIsWeb;
@@ -294,6 +316,7 @@ class SoundstageAudioController extends ChangeNotifier
   Future<void> setDialogueDucking(bool ducked) async {
     if (_isDialogueDucked == ducked) return;
     _isDialogueDucked = ducked;
+    if (!_playersInitialized || _musicPlayer == null) return;
     if (_musicPlaying && !isSilentZone(_activeZone)) {
       final int myToken = ++_transitionToken;
       final double currentApprox = ducked
@@ -331,33 +354,35 @@ class SoundstageAudioController extends ChangeNotifier
           prefs.getBool(_prefsBluetoothGuardKey) ?? true;
     } catch (_) {}
 
-    try {
-      await AudioPlayer.global.setAudioContext(
-        AudioContext(
-          android: const AudioContextAndroid(
-            isSpeakerphoneOn: false,
-            stayAwake: false,
-            contentType: AndroidContentType.music,
-            usageType: AndroidUsageType.game,
-            audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+    if (_ensurePlayers()) {
+      try {
+        await AudioPlayer.global.setAudioContext(
+          AudioContext(
+            android: const AudioContextAndroid(
+              isSpeakerphoneOn: false,
+              stayAwake: false,
+              contentType: AndroidContentType.music,
+              usageType: AndroidUsageType.game,
+              audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+            ),
+            iOS: AudioContextIOS(
+              category: AVAudioSessionCategory.playback,
+              options: const <AVAudioSessionOptions>{
+                AVAudioSessionOptions.mixWithOthers,
+              },
+            ),
           ),
-          iOS: AudioContextIOS(
-            category: AVAudioSessionCategory.playback,
-            options: const <AVAudioSessionOptions>{
-              AVAudioSessionOptions.mixWithOthers,
-            },
-          ),
-        ),
-      );
-    } catch (_) {}
+        );
+      } catch (_) {}
 
-    try {
-      await _musicPlayer.setReleaseMode(ReleaseMode.loop);
-      await _stingerPlayer.setReleaseMode(ReleaseMode.stop);
-      await _sfxPlayer.setReleaseMode(ReleaseMode.stop);
-      await _camClickPlayerA.setReleaseMode(ReleaseMode.stop);
-      await _camClickPlayerB.setReleaseMode(ReleaseMode.stop);
-    } catch (_) {}
+      try {
+        await _musicPlayer?.setReleaseMode(ReleaseMode.loop);
+        await _stingerPlayer?.setReleaseMode(ReleaseMode.stop);
+        await _sfxPlayer?.setReleaseMode(ReleaseMode.stop);
+        await _camClickPlayerA?.setReleaseMode(ReleaseMode.stop);
+        await _camClickPlayerB?.setReleaseMode(ReleaseMode.stop);
+      } catch (_) {}
+    }
     notifyListeners();
   }
 
@@ -428,6 +453,15 @@ class SoundstageAudioController extends ChangeNotifier
 
   /// Smooth 400ms fade-out -> track swap -> 400ms fade-in crossfade between looping themes.
   Future<void> _crossfadeToMusicAsset(String targetAsset) async {
+    if (!_ensurePlayers()) {
+      _musicPlaying = false;
+      return;
+    }
+    final AudioPlayer? music = _musicPlayer;
+    if (music == null) {
+      _musicPlaying = false;
+      return;
+    }
     final int myToken = ++_transitionToken;
     _isCrossfading = true;
     try {
@@ -441,7 +475,7 @@ class SoundstageAudioController extends ChangeNotifier
         );
         if (myToken != _transitionToken) return;
         try {
-          await _musicPlayer.stop();
+          await music.stop();
         } catch (_) {}
       }
 
@@ -454,9 +488,9 @@ class SoundstageAudioController extends ChangeNotifier
         return;
       }
 
-      await _musicPlayer.setReleaseMode(ReleaseMode.loop);
-      await _musicPlayer.setVolume(0.0);
-      await _musicPlayer.play(AssetSource(targetAsset));
+      await music.setReleaseMode(ReleaseMode.loop);
+      await music.setVolume(0.0);
+      await music.play(AssetSource(targetAsset));
       _currentMusicAsset = targetAsset;
       _musicPlaying = true;
 
@@ -495,8 +529,10 @@ class SoundstageAudioController extends ChangeNotifier
   }
 
   Future<void> _applyMusicVolume(double volume) async {
+    final AudioPlayer? music = _musicPlayer;
+    if (music == null) return;
     try {
-      await _musicPlayer.setVolume(volume.clamp(0.0, 1.0).toDouble());
+      await music.setVolume(volume.clamp(0.0, 1.0).toDouble());
     } catch (_) {}
   }
 
@@ -504,20 +540,23 @@ class SoundstageAudioController extends ChangeNotifier
     _transitionToken++;
     _musicPlaying = false;
     _isCrossfading = false;
+    final AudioPlayer? music = _musicPlayer;
+    if (music == null) return;
     try {
-      await _musicPlayer.stop();
+      await music.stop();
     } catch (_) {}
   }
 
   Future<void> _stopAndMuteAllNonMusicPlayers() async {
     _stopPaparazziLoop();
-    for (final player in <AudioPlayer>[
-      _stingerPlayer,
-      _sfxPlayer,
-      _camClickPlayerA,
-      _camClickPlayerB,
+    final List<AudioPlayer> activePlayers = <AudioPlayer>[
+      if (_stingerPlayer != null) _stingerPlayer!,
+      if (_sfxPlayer != null) _sfxPlayer!,
+      if (_camClickPlayerA != null) _camClickPlayerA!,
+      if (_camClickPlayerB != null) _camClickPlayerB!,
       ..._auxiliaryPlayers,
-    ]) {
+    ];
+    for (final player in activePlayers) {
       try {
         await player.setVolume(0.0);
         await player.stop();
@@ -540,10 +579,13 @@ class SoundstageAudioController extends ChangeNotifier
     _isCrossfading = false;
     _isDialogueDucked = false;
     _stopPaparazziLoop();
-    try {
-      await _musicPlayer.setVolume(0.0);
-      await _musicPlayer.stop();
-    } catch (_) {}
+    final AudioPlayer? music = _musicPlayer;
+    if (music != null) {
+      try {
+        await music.setVolume(0.0);
+        await music.stop();
+      } catch (_) {}
+    }
     await _stopAndMuteAllNonMusicPlayers();
     notifyListeners();
   }
@@ -561,10 +603,13 @@ class SoundstageAudioController extends ChangeNotifier
     _transitionToken++;
     _musicPlaying = false;
     _stopPaparazziLoop();
-    try {
-      await _musicPlayer.setVolume(0.0);
-      await _musicPlayer.pause();
-    } catch (_) {}
+    final AudioPlayer? music = _musicPlayer;
+    if (music != null) {
+      try {
+        await music.setVolume(0.0);
+        await music.pause();
+      } catch (_) {}
+    }
     await _stopAndMuteAllNonMusicPlayers();
     notifyListeners();
   }
@@ -573,13 +618,16 @@ class SoundstageAudioController extends ChangeNotifier
   Future<void> playIntroTheme() async {
     await initialize();
     if (!_masterEnabled || !_musicEnabled) return;
+    if (!_ensurePlayers()) return;
+    final AudioPlayer? stinger = _stingerPlayer;
+    if (stinger == null) return;
     await _stopMusicImmediately();
     try {
-      await _stingerPlayer.stop();
-      await _stingerPlayer.setReleaseMode(ReleaseMode.stop);
+      await stinger.stop();
+      await stinger.setReleaseMode(ReleaseMode.stop);
       final double vol = (_masterVolume * 0.65).clamp(0.0, 1.0).toDouble();
-      await _stingerPlayer.setVolume(vol);
-      await _stingerPlayer.play(AssetSource(_kIntroThemeAsset));
+      await stinger.setVolume(vol);
+      await stinger.play(AssetSource(_kIntroThemeAsset));
     } catch (e) {
       debugPrint('Intro theme fallback: $e');
     }
@@ -587,6 +635,8 @@ class SoundstageAudioController extends ChangeNotifier
 
   /// Smoothly fades out `intro_theme.mp3` over `durationMs` (default 300ms).
   Future<void> fadeOutIntroTheme({int durationMs = 300}) async {
+    final AudioPlayer? stinger = _stingerPlayer;
+    if (stinger == null) return;
     try {
       final double startVol = (_masterVolume * 0.65).clamp(0.0, 1.0).toDouble();
       const int steps = 6;
@@ -594,10 +644,10 @@ class SoundstageAudioController extends ChangeNotifier
       for (int i = 1; i <= steps; i++) {
         final double vol =
             (startVol * (1.0 - (i / steps))).clamp(0.0, 1.0).toDouble();
-        await _stingerPlayer.setVolume(vol);
+        await stinger.setVolume(vol);
         await Future<void>.delayed(Duration(milliseconds: stepMs));
       }
-      await _stingerPlayer.stop();
+      await stinger.stop();
     } catch (_) {}
   }
 
@@ -611,11 +661,14 @@ class SoundstageAudioController extends ChangeNotifier
     final double vol =
         (_effectiveSfxVolume * volumeMultiplier).clamp(0.0, 1.0).toDouble();
     if (vol <= 0.005) return;
+    if (!_ensurePlayers()) return;
+    final AudioPlayer? stinger = _stingerPlayer;
+    if (stinger == null) return;
     try {
-      await _stingerPlayer.stop();
-      await _stingerPlayer.setReleaseMode(ReleaseMode.stop);
-      await _stingerPlayer.setVolume(vol);
-      await _stingerPlayer.play(AssetSource(assetPath));
+      await stinger.stop();
+      await stinger.setReleaseMode(ReleaseMode.stop);
+      await stinger.setVolume(vol);
+      await stinger.play(AssetSource(assetPath));
     } catch (e) {
       debugPrint('Stinger fallback ($assetPath): $e');
     }
@@ -635,16 +688,19 @@ class SoundstageAudioController extends ChangeNotifier
         : _effectiveSfxVolume;
     final double vol = (baseVol * volumeMultiplier).clamp(0.0, 1.0).toDouble();
     if (vol <= 0.005) return;
+    if (!_ensurePlayers()) return;
+    final AudioPlayer? sfx = _sfxPlayer;
+    if (sfx == null) return;
     try {
-      await _sfxPlayer.stop();
-      await _sfxPlayer.setReleaseMode(ReleaseMode.stop);
-      await _sfxPlayer.setVolume(vol);
-      await _sfxPlayer.play(AssetSource(primaryAsset));
+      await sfx.stop();
+      await sfx.setReleaseMode(ReleaseMode.stop);
+      await sfx.setVolume(vol);
+      await sfx.play(AssetSource(primaryAsset));
     } catch (_) {
       if (fallbackAsset != null && fallbackAsset != primaryAsset) {
         try {
-          await _sfxPlayer.setVolume(vol);
-          await _sfxPlayer.play(AssetSource(fallbackAsset));
+          await sfx.setVolume(vol);
+          await sfx.play(AssetSource(fallbackAsset));
         } catch (_) {}
       }
     }
@@ -688,11 +744,14 @@ class SoundstageAudioController extends ChangeNotifier
     final double vol =
         (_masterVolume * _sfxVolume * 0.35).clamp(0.0, 0.45).toDouble();
     if (vol <= 0.005) return;
+    if (!_ensurePlayers()) return;
+    final AudioPlayer? sfx = _sfxPlayer;
+    if (sfx == null) return;
     try {
-      await _sfxPlayer.stop();
-      await _sfxPlayer.setReleaseMode(ReleaseMode.stop);
-      await _sfxPlayer.setVolume(vol);
-      await _sfxPlayer.play(AssetSource(_kCamClickAsset));
+      await sfx.stop();
+      await sfx.setReleaseMode(ReleaseMode.stop);
+      await sfx.setVolume(vol);
+      await sfx.play(AssetSource(_kCamClickAsset));
     } catch (e) {
       debugPrint('Calibration Face Lock cue fallback: $e');
     }
@@ -711,11 +770,14 @@ class SoundstageAudioController extends ChangeNotifier
     final double vol =
         (_masterVolume * _sfxVolume * 0.38).clamp(0.0, 0.48).toDouble();
     if (vol <= 0.005) return;
+    if (!_ensurePlayers()) return;
+    final AudioPlayer? stinger = _stingerPlayer;
+    if (stinger == null) return;
     try {
-      await _stingerPlayer.stop();
-      await _stingerPlayer.setReleaseMode(ReleaseMode.stop);
-      await _stingerPlayer.setVolume(vol);
-      await _stingerPlayer.play(AssetSource(_kPremiereStingerAsset));
+      await stinger.stop();
+      await stinger.setReleaseMode(ReleaseMode.stop);
+      await stinger.setVolume(vol);
+      await stinger.play(AssetSource(_kPremiereStingerAsset));
     } catch (e) {
       debugPrint('Calibration Voice Lock cue fallback: $e');
     }
@@ -779,6 +841,8 @@ class SoundstageAudioController extends ChangeNotifier
       onPaparazziFlashVisual?.call();
     } catch (_) {}
 
+    if (!_ensurePlayers()) return;
+
     final int shots = singleShot ? 1 : (2 + _rng.nextInt(3));
     for (int i = 0; i < shots; i++) {
       if (!_masterEnabled ||
@@ -787,9 +851,10 @@ class SoundstageAudioController extends ChangeNotifier
           isSilentZone(_activeZone)) {
         break;
       }
-      final player =
+      final AudioPlayer? player =
           _useAlternateCamPlayer ? _camClickPlayerB : _camClickPlayerA;
       _useAlternateCamPlayer = !_useAlternateCamPlayer;
+      if (player == null) continue;
       final double jitter = 0.72 + (_rng.nextDouble() * 0.35);
       final double vol =
           (_effectivePaparazziVolume * jitter).clamp(0.05, 0.90).toDouble();
@@ -933,10 +998,13 @@ class SoundstageAudioController extends ChangeNotifier
       await prefs.setBool(_prefsClickSfxKey, enabled);
     } catch (_) {}
     if (!enabled) {
-      try {
-        await _sfxPlayer.setVolume(0.0);
-        await _sfxPlayer.stop();
-      } catch (_) {}
+      final AudioPlayer? sfx = _sfxPlayer;
+      if (sfx != null) {
+        try {
+          await sfx.setVolume(0.0);
+          await sfx.stop();
+        } catch (_) {}
+      }
     }
   }
 
