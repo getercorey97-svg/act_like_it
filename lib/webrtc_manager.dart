@@ -22,7 +22,6 @@ import 'ui/intro_cinematic.dart';
 import 'ui/transitions.dart';
 import 'ui/zero_lag_teleprompter.dart';
 import 'ui/mode_setup_config.dart';
-import 'social/cutting_room_feed.dart';
 import 'camera/facial_telemetry.dart';
 import 'camera/neutral_face_baseline.dart';
 import 'camera/audio_prosody_sampler.dart';
@@ -1699,8 +1698,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               .clamp(3.0, 12.0)
               .toDouble()
           : 0.0;
-      return ModeSetupConfig.computeWrapSafetyCeilingSeconds(
-        wordCount: wordCount,
+      return cfg.computeWrapSafetyCeilingSeconds(
+        playerWordCount: wordCount,
         coStarAudioSeconds: coStarSec,
       );
     }
@@ -1789,11 +1788,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       !widget.isAudiencePeekMode &&
       (widget.localUserId == _currentPerformerUserId || _isPassAndPlayOrAiTurn);
 
-  bool get _isCurrentPerformerSupportingRole =>
-      _activeCastPlayer?.isSupportingRole == true ||
-      widget.lobbySession.selectedCategory ==
-          SceneCategory.awardsBestSupportingActor;
-
   bool get _isSinglePlayerSession =>
       widget.storyEpisodeId != null ||
       widget.isQuickPlayMode ||
@@ -1808,28 +1802,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       return scene.duetLeadA.trim();
     }
     return scene.promptScript.trim();
-  }
-
-  List<String> get _directorRulesSubtitles {
-    if (widget.storyEpisodeId != null || widget.isQuickPlayMode) {
-      final modeTag = widget.storyEpisodeId != null
-          ? 'HOLLYWOOD RISE STORY TAKE'
-          : 'SOLO QUICK PLAY TAKE';
-      return <String>[
-        '🎙️ QUIET ON SET! Welcome to $modeTag. Camera & mic are locked for $_currentPerformerDisplayName.',
-        '🎬 RULE 1 · 30-SECOND LIVE TAKE: Deliver every line and emotional cue cleanly before the slate closes—and adapt instantly if a Director Curveball drops!',
-        '🎭 RULE 2 · SMART 2.5s AUTO-CUT: Hold your final beat in silence for 2.5 seconds when finished and the soundstage automatically calls CUT!',
-        '🏆 RULE 3 · 100% AI DIRECTOR JUDGING: Ekman FACS facial telemetry, Vocal Prosody & line accuracy lock your official Academy scorecard. Action!',
-      ];
-    }
-    final castCount = math.max(2, widget.lobbySession.players.length);
-    final turnMethodLabel = widget.lobbySession.turnSelectionMethod.label;
-    return <String>[
-      '🎙️ QUIET ON SET! Welcome to ACT LIKE IT. $castCount actors are locked in via $turnMethodLabel.',
-      '🎬 RULE 1 · LIVE TURNS & UNIQUE SCRIPTS: Each actor gets a live 30-second countdown take. Players 2–$castCount receive equal-genre unplayed scenes or Supporting Actor cues.',
-      '🎭 RULE 2 · SMART 2.5s AUTO-CUT: Deliver your lines with full facial & vocal conviction. Hold your final beat for 2.5 seconds when done and the camera automatically calls CUT!',
-      '🏆 RULE 3 · FACTUAL EKMAN FACS & PROSODY JUDGING: Real peer votes + Ekman FACS & Vocal Prosody AI Telemetrics crown the winner. Up now: $_currentPerformerDisplayName!',
-    ];
   }
 
   static const List<String> _improvTwistDirectives = <String>[
@@ -2331,16 +2303,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         }
       }
     });
-  }
-
-  void _skipVocalRulesBriefing() {
-    _rulesBriefingTimer?.cancel();
-    _rulesBriefingTimer = null;
-    if (!mounted) return;
-    setState(() {
-      _isRulesBriefingActive = false;
-    });
-    _handleActorReadyToRoll();
   }
 
   void _bindSpectatorHypeRealtimeChannel() {

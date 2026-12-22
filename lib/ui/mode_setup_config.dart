@@ -58,6 +58,38 @@ enum TakePacingMode {
     }
   }
 
+  int? get fixedSeconds {
+    switch (this) {
+      case TakePacingMode.wrapWhenDone:
+        return null;
+      case TakePacingMode.standardTimed:
+      case TakePacingMode.fixed30s:
+        return 30;
+      case TakePacingMode.relaxedPlus15:
+      case TakePacingMode.fixed45s:
+        return 45;
+      case TakePacingMode.fixed60s:
+        return 60;
+    }
+  }
+
+  String get shortChip {
+    switch (this) {
+      case TakePacingMode.wrapWhenDone:
+        return 'WRAP WHEN DONE';
+      case TakePacingMode.standardTimed:
+        return 'STANDARD';
+      case TakePacingMode.relaxedPlus15:
+        return 'RELAXED +15s';
+      case TakePacingMode.fixed30s:
+        return 'FIXED 30s';
+      case TakePacingMode.fixed45s:
+        return 'FIXED 45s';
+      case TakePacingMode.fixed60s:
+        return 'FIXED 60s';
+    }
+  }
+
   String get shortChipLabel {
     switch (this) {
       case TakePacingMode.wrapWhenDone:
@@ -309,6 +341,10 @@ class ModeSetupConfig {
     if (normalizedSocialPct > 0) parts.add('SOCIAL $normalizedSocialPct%');
     return parts.isEmpty ? 'AI 100%' : parts.join(' · ');
   }
+
+  bool get duetSplitScreenEnabled =>
+      scope == ModeSetupScope.multiplayer &&
+      multiplayerFormat == MultiplayerFormatOption.screenTestDuet;
 
   /// Computes the invisible script-aware safety ceiling for Wrap-When-Done
   /// takes so abandoned takes still cut cleanly without pressuring the actor.
@@ -562,7 +598,7 @@ class ModeSetupController extends ChangeNotifier {
     final bool isMulti = scope == ModeSetupScope.multiplayer;
 
     GameSettingsModal.latestConfig = prev.copyWith(
-      aiJudgingEnabled: cfg.aiJudgingEnabled,
+      aiTelemetricsEnabled: cfg.aiJudgingEnabled,
       peerJudgingEnabled: isMulti ? cfg.peerJudgingEnabled : false,
       socialJudgingEnabled: cfg.socialJudgingEnabled,
       improvRouletteWildcard: cfg.improvCurveballEnabled,
@@ -570,10 +606,8 @@ class ModeSetupController extends ChangeNotifier {
       voiceOnlyRadioDrama: cfg.voiceOnlyRadioMode,
       screenTestDuetMode: isMulti &&
           cfg.multiplayerFormat == MultiplayerFormatOption.screenTestDuet,
-      threeActTournamentMode: isMulti &&
+      threeActBlockbusterTournament: isMulti &&
           cfg.multiplayerFormat == MultiplayerFormatOption.threeActTournament,
-      soloCoStarVoiceEnabled: cfg.aiCoStarReaderEnabled,
-      countdown321Enabled: true,
     );
   }
 }

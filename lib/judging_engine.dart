@@ -4817,7 +4817,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                                   Navigator.of(context).push(
                                     BespokeTransitionEngine.buildRoute<void>(
                                       type: BespokeTransitionType
-                                          .redCarpetGoldSweep,
+                                          .velvetMirrorSlide,
                                       destination: const ActorProfileScreen(),
                                     ),
                                   );

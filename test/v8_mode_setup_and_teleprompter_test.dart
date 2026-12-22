@@ -127,16 +127,30 @@ void main() {
         stoneFacedHazardEnabled: true,
         teleprompterPlacement: TeleprompterPlacement.lowerThirdClassic,
       );
-      await ModeSetupConfigStore.instance.saveConfig(customSolo);
+      await ModeSetupController.instance
+          .updateConfig(ModeSetupScope.singlePlayer, customSolo);
 
-      final loaded = await ModeSetupConfigStore.instance
-          .loadConfig(ModeSetupScope.singlePlayer);
+      final loaded = ModeSetupController.instance
+          .activeConfigFor(ModeSetupScope.singlePlayer);
       expect(loaded.guidanceLevel, equals(StageGuidanceLevel.minimal));
       expect(loaded.stoneFacedHazardEnabled, isTrue);
       expect(
         loaded.teleprompterPlacement,
         equals(TeleprompterPlacement.lowerThirdClassic),
       );
+      expect(loaded.pacingMode.fixedSeconds, isNull);
+      expect(loaded.pacingMode.shortChip, equals('WRAP WHEN DONE'));
+      expect(loaded.duetSplitScreenEnabled, isFalse);
+
+      final duetMulti = ModeSetupConfig.multiplayerDefaults().copyWith(
+        multiplayerFormat: MultiplayerFormatOption.screenTestDuet,
+      );
+      expect(duetMulti.duetSplitScreenEnabled, isTrue);
+      expect(duetMulti.pacingMode.fixedSeconds, equals(30));
+      expect(duetMulti.pacingMode.shortChip, equals('FIXED 30s'));
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(ModeSetupScope.singlePlayer.prefsKey), isNotNull);
     });
   });
 
@@ -149,7 +163,7 @@ void main() {
 
       aligner.prepareScript(
         'Look me in the eyes right now. Tell me the truth before the doors lock forever. You never expected me to find the vault key, did you?',
-        takeDurationSeconds: 30,
+        takeDurationMs: 30000,
       );
 
       // Suppressed completely during Co-Star turn
@@ -182,7 +196,7 @@ void main() {
 
       aligner.prepareScript(
         'We waited twelve long years for this moment. Nobody inside the penthouse knows we are already on the roof. Check the radio channel and hold your breath until the siren clears.',
-        takeDurationSeconds: 30,
+        takeDurationMs: 30000,
       );
 
       final boundaryIdx = aligner.midpointSentenceBoundaryTokenIndex;
