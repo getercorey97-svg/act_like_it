@@ -34,12 +34,26 @@ class PendingRoomInviteController extends ChangeNotifier {
     return kCanonicalOrigin;
   }
 
+  static final RegExp _kExactSixDigits = RegExp(r'^[0-9]{6}$');
+  static final RegExp _kFragmentRoomPattern = RegExp(
+    r'(?:(?:^|[?&])(?:room|code|r)=|(?:^|/)room/|(?:^|/)join/)([0-9]{6})(?:[/?#&]|$)',
+    caseSensitive: false,
+  );
+  static final RegExp _kFallbackRoomPattern = RegExp(
+    r'(?:(?:^|[?&])(?:room|code|r)=|(?:/|^)(?:room|join)/)([0-9]{6})(?:[/?#&]|$)',
+    caseSensitive: false,
+  );
+
   /// Extracts a strict 6-digit Soundstage room code from any supported deep link:
   /// - `/room/123456`
   /// - `https://act-like-it.vercel.app/room/123456`
+  /// - `/room/123456/` or `/room/123456?utm_source=share`
   /// - `/?room=123456`
   /// - `https://act-like-it.vercel.app/?room=123456`
   /// - `/join?room=123456` / `#/room/123456`
+  ///
+  /// Strictly rejects `< 6` or `> 6` digit segments/parameters (e.g. `/room/1234567`,
+  /// `?room=1234567`, `/room/123456abc`, or XSS payloads).
   static String? parseRoomCode(String? rawInput) {
     final trimmed = (rawInput ?? '').trim();
     if (trimmed.isEmpty) return null;
@@ -50,36 +64,32 @@ class PendingRoomInviteController extends ChangeNotifier {
           uri.queryParameters['code'] ??
           uri.queryParameters['r'];
       if (queryRoom != null) {
-        final digits = queryRoom.replaceAll(RegExp(r'[^0-9]'), '');
-        if (digits.length == 6) return digits;
+        final candidate = queryRoom.trim();
+        return _kExactSixDigits.hasMatch(candidate) ? candidate : null;
       }
 
       final segs = uri.pathSegments;
       for (int i = 0; i < segs.length; i++) {
-        final seg = segs[i].toLowerCase();
+        final seg = segs[i].trim().toLowerCase();
         if ((seg == 'room' || seg == 'join') && i + 1 < segs.length) {
-          final digits = segs[i + 1].replaceAll(RegExp(r'[^0-9]'), '');
-          if (digits.length == 6) return digits;
+          final candidate = segs[i + 1].trim();
+          return _kExactSixDigits.hasMatch(candidate) ? candidate : null;
         }
-        final directDigits = segs[i].replaceAll(RegExp(r'[^0-9]'), '');
-        if (directDigits.length == 6 && segs[i].trim() == directDigits) {
-          return directDigits;
+        final directCandidate = segs[i].trim();
+        if (_kExactSixDigits.hasMatch(directCandidate)) {
+          return directCandidate;
         }
       }
 
       if (uri.fragment.isNotEmpty) {
-        final fragMatch = RegExp(
-          r'(?:room=|code=|room/|join/)([0-9]{6})',
-          caseSensitive: false,
-        ).firstMatch(uri.fragment);
+        final fragMatch = _kFragmentRoomPattern.firstMatch(uri.fragment);
         if (fragMatch != null) return fragMatch.group(1);
       }
+
+      return null;
     }
 
-    final fallbackMatch = RegExp(
-      r'(?:[?&](?:room|code)=|/room/|/join/)([0-9]{6})',
-      caseSensitive: false,
-    ).firstMatch(trimmed);
+    final fallbackMatch = _kFallbackRoomPattern.firstMatch(trimmed);
     return fallbackMatch?.group(1);
   }
 

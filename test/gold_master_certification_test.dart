@@ -5,6 +5,7 @@ import 'package:act_like_it/auth/auth_service.dart';
 import 'package:act_like_it/camera/neutral_face_baseline.dart';
 import 'package:act_like_it/judging_engine.dart';
 import 'package:act_like_it/offline_manager.dart';
+import 'package:act_like_it/platform/cross_platform_runtime.dart';
 import 'package:act_like_it/platform/pending_room_invite_controller.dart';
 import 'package:act_like_it/qa/qa_overlay.dart';
 import 'package:act_like_it/services/ai_failover_router.dart';
@@ -622,28 +623,29 @@ I should not leak this reasoning block.
   // =========================================================================
   group('Gold Master Gate 6 — Deep-Link & Room-Code Fuzzing', () {
     test('parses canonical deep links and rejects malformed or XSS payloads', () {
-      expect(
-        PendingRoomInviteController.parseRoomCode('/room/123456'),
-        equals('123456'),
-      );
-      expect(
-        PendingRoomInviteController.parseRoomCode(
-          'https://act-like-it.vercel.app/room/654321',
-        ),
-        equals('654321'),
-      );
-      expect(
-        PendingRoomInviteController.parseRoomCode('?room=654321'),
-        equals('654321'),
-      );
-      expect(
-        PendingRoomInviteController.parseRoomCode('/join?room=000001'),
-        equals('000001'),
-      );
-      expect(
-        PendingRoomInviteController.parseRoomCode('/#/room/998877'),
-        equals('998877'),
-      );
+      const validCases = <String, String>{
+        '/room/123456': '123456',
+        '/room/123456/': '123456',
+        '/room/123456?utm_source=share': '123456',
+        'https://act-like-it.vercel.app/room/654321': '654321',
+        '?room=654321': '654321',
+        '/join?room=000001': '000001',
+        '/#/room/998877': '998877',
+        '#/room/112233': '112233',
+      };
+
+      validCases.forEach((input, expected) {
+        expect(
+          PendingRoomInviteController.parseRoomCode(input),
+          equals(expected),
+          reason: 'PendingRoomInviteController failed valid input: $input',
+        );
+        expect(
+          CrossPlatformRuntime.extractRoomCodeFromUrl(input),
+          equals(expected),
+          reason: 'CrossPlatformRuntime failed valid input: $input',
+        );
+      });
 
       final invalidInputs = <String?>[
         null,
@@ -653,7 +655,13 @@ I should not leak this reasoning block.
         '/room/',
         '/room/12345',
         '/room/1234567',
+        '?room=1234567',
+        '1234567',
+        '/room/123456abc',
+        '#/room/1234567',
         '/room/abcdef',
+        '/room/123456<script>',
+        '/?room=654321;DROP TABLE rooms',
         '/?room=<script>alert(1)</script>',
         'javascript:alert(1)',
         'https://act-like-it.vercel.app/?room=DROP%20TABLE',
@@ -666,6 +674,14 @@ I should not leak this reasoning block.
           isNull,
           reason: 'Expected null for invalid deep-link input: $raw',
         );
+        if (raw != null) {
+          expect(
+            CrossPlatformRuntime.extractRoomCodeFromUrl(raw),
+            isNull,
+            reason:
+                'Expected null from CrossPlatformRuntime for invalid input: $raw',
+          );
+        }
       }
 
       // Any non-null output across arbitrary fuzz strings must strictly be 6 ASCII digits.

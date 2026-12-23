@@ -82,31 +82,49 @@ class CrossPlatformRuntime {
     return kProductionWebOrigin;
   }
 
+  static final RegExp _kExactSixDigits = RegExp(r'^[0-9]{6}$');
+  static final RegExp _kFragmentRoomPattern = RegExp(
+    r'(?:(?:^|[?&])(?:room|code|r)=|(?:^|/)room/|(?:^|/)join/)([0-9]{6})(?:[/?#&]|$)',
+    caseSensitive: false,
+  );
+  static final RegExp _kFallbackRoomPattern = RegExp(
+    r'(?:(?:^|[?&])(?:room|code|r)=|(?:/|^)(?:room|join)/)([0-9]{6})(?:[/?#&]|$)',
+    caseSensitive: false,
+  );
+
   /// Extracts a valid 6-digit room code from any join URL, query string, or fragment
   /// (e.g. `https://act-like-it.vercel.app/room/482910`, `?room=482910`, `/join?room=482910`, `#/room/482910`).
   static String? extractRoomCodeFromUrl(String rawUrl) {
-    if (rawUrl.trim().isEmpty) return null;
-    final uri = Uri.tryParse(rawUrl.trim());
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
     if (uri != null) {
       final queryRoom = uri.queryParameters['room'] ??
           uri.queryParameters['code'] ??
           uri.queryParameters['r'];
       if (queryRoom != null) {
-        final digits = queryRoom.replaceAll(RegExp(r'[^0-9]'), '');
-        if (digits.length == 6) return digits;
+        final candidate = queryRoom.trim();
+        return _kExactSixDigits.hasMatch(candidate) ? candidate : null;
       }
-      for (final seg in uri.pathSegments) {
-        final digits = seg.replaceAll(RegExp(r'[^0-9]'), '');
-        if (digits.length == 6) return digits;
+      final segs = uri.pathSegments;
+      for (int i = 0; i < segs.length; i++) {
+        final seg = segs[i].trim().toLowerCase();
+        if ((seg == 'room' || seg == 'join') && i + 1 < segs.length) {
+          final candidate = segs[i + 1].trim();
+          return _kExactSixDigits.hasMatch(candidate) ? candidate : null;
+        }
+        final directCandidate = segs[i].trim();
+        if (_kExactSixDigits.hasMatch(directCandidate)) {
+          return directCandidate;
+        }
       }
       if (uri.fragment.isNotEmpty) {
-        final fragMatch = RegExp(r'(?:room=|code=|room/|join/)([0-9]{6})')
-            .firstMatch(uri.fragment);
+        final fragMatch = _kFragmentRoomPattern.firstMatch(uri.fragment);
         if (fragMatch != null) return fragMatch.group(1);
       }
+      return null;
     }
-    final fallbackMatch =
-        RegExp(r'(?:room=|code=|/room/|/join/)([0-9]{6})').firstMatch(rawUrl);
+    final fallbackMatch = _kFallbackRoomPattern.firstMatch(trimmed);
     return fallbackMatch?.group(1);
   }
 
