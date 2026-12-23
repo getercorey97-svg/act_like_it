@@ -168,39 +168,74 @@ class QaTelemetryRepository {
     return isUserOptInEnabled();
   }
 
+  /// Keys containing any of these substrings are recursively redacted prior to
+  /// uploading QA telemetry state dumps to `public.qa_feedback`.
+  static const List<String> kSensitiveRedactionTokens = <String>[
+    'key',
+    'api_key',
+    'apikey',
+    'token',
+    'secret',
+    'pass',
+    'password',
+    'pin',
+    'auth',
+    'bearer',
+    'jwt',
+    'session',
+    'credential',
+    'founder',
+    'vip_tester',
+    'email',
+    'profile_v1',
+    'saved_actor_profiles',
+    'baseline',
+  ];
+
+  /// Pure recursive redactor for QA state-dump payloads. Strips/masks any key
+  /// matching [kSensitiveRedactionTokens] at any nesting depth.
+  static Map<String, dynamic> sanitizeStateDumpMap(
+    Map<String, dynamic> input,
+  ) {
+    final sanitized = <String, dynamic>{};
+    for (final entry in input.entries) {
+      final lowerKey = entry.key.toLowerCase();
+      final bool isSensitive = kSensitiveRedactionTokens.any(lowerKey.contains);
+      if (isSensitive) {
+        sanitized[entry.key] = '<redacted>';
+      } else if (entry.value is Map) {
+        sanitized[entry.key] = sanitizeStateDumpMap(
+          Map<String, dynamic>.from(entry.value as Map),
+        );
+      } else if (entry.value is List) {
+        sanitized[entry.key] = (entry.value as List).map((item) {
+          if (item is Map) {
+            return sanitizeStateDumpMap(Map<String, dynamic>.from(item));
+          }
+          return item;
+        }).toList(growable: false);
+      } else {
+        sanitized[entry.key] = entry.value;
+      }
+    }
+    return sanitized;
+  }
+
   /// Captures a privacy-safe dump of non-sensitive `SharedPreferences` and active route state.
   static Future<Map<String, dynamic>> buildLocalStateDump({
     required String testerNote,
     required String activeRoute,
   }) async {
-    final prefsDump = <String, dynamic>{};
-    const sensitiveTokens = <String>[
-      'key',
-      'token',
-      'secret',
-      'pass',
-      'pin',
-      'founder',
-      'vip_tester',
-      'email',
-      'profile_v1',
-      'saved_actor_profiles',
-      'baseline',
-    ];
+    final rawPrefs = <String, dynamic>{};
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final key in prefs.getKeys()) {
-        final lowerKey = key.toLowerCase();
-        final isSensitive = sensitiveTokens.any(lowerKey.contains);
-        if (isSensitive) {
-          prefsDump[key] = '<redacted>';
-        } else {
-          prefsDump[key] = prefs.get(key);
-        }
+        rawPrefs[key] = prefs.get(key);
       }
     } catch (e) {
-      prefsDump['prefs_error'] = e.toString();
+      rawPrefs['prefs_error'] = e.toString();
     }
+    final prefsDump = sanitizeStateDumpMap(rawPrefs);
 
     final profile = AuthService.instance.currentProfile;
     final safeProfileSummary = profile == null

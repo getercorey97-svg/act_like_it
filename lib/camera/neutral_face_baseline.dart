@@ -169,10 +169,15 @@ class NeutralFaceBaselineStore {
       }
     } catch (_) {}
 
-    // Fallback to active profile's synced Supabase JSONB baseline if present
+    // Fallback to active profile's synced Supabase JSONB baseline ONLY when
+    // the signed-in profile strictly matches [profileKey] (prevents cross-profile leakage).
     try {
-      final synced = AuthService.instance.currentProfile?.facialBaseline;
-      if (synced != null && synced.isNotEmpty) {
+      final current = AuthService.instance.currentProfile;
+      final synced = current?.facialBaseline;
+      if (current != null &&
+          resolveProfileKey(current) == profileKey &&
+          synced != null &&
+          synced.isNotEmpty) {
         final parsed = NeutralFaceBaseline.fromJson(synced);
         // Mirror locally for instant offline availability
         try {
@@ -204,11 +209,15 @@ class NeutralFaceBaselineStore {
       await prefs.setString('$_kKeyPrefix$profileKey', jsonEncode(jsonMap));
     } catch (_) {}
 
-    // Additive cloud persistence to Supabase `profiles.facial_baseline` (never blocks)
+    // Additive cloud persistence to Supabase `profiles.facial_baseline` ONLY
+    // when an active signed-in profile matches [profileKey].
     try {
-      await AuthService.instance.upsertAdditiveProfileFields(
-        facialBaseline: jsonMap,
-      );
+      final current = AuthService.instance.currentProfile;
+      if (current != null && resolveProfileKey(current) == profileKey) {
+        await AuthService.instance.upsertAdditiveProfileFields(
+          facialBaseline: jsonMap,
+        );
+      }
     } catch (_) {}
   }
 

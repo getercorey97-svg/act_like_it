@@ -358,6 +358,7 @@ class _BackstageDressingRoomLoungeState
 
   @override
   void dispose() {
+    unawaited(WakelockPlus.disable().catchError((_) {}));
     if (widget.controller.onAutoLaunchStageFromCall ==
         _launchLocalActorOntoStage) {
       widget.controller.onAutoLaunchStageFromCall = null;

@@ -197,7 +197,7 @@ class VoiceBaselineStore {
 
     try {
       final current = AuthService.instance.currentProfile;
-      if (current == null || resolveProfileKey(current) == safeKey) {
+      if (current != null && resolveProfileKey(current) == safeKey) {
         await AuthService.instance.upsertAdditiveProfileFields(
           voiceBaseline: payload,
           vocalProjectionDb: baseline.normalSpeechDb,

@@ -534,23 +534,31 @@ class ModeSetupController extends ChangeNotifier {
       final String? rawSingle =
           prefs.getString(ModeSetupScope.singlePlayer.prefsKey);
       if (rawSingle != null && rawSingle.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawSingle);
-        if (decoded is Map<String, dynamic>) {
-          _singlePlayerConfig = ModeSetupConfig.fromJson(
-            decoded,
-            scope: ModeSetupScope.singlePlayer,
-          );
+        try {
+          final decoded = jsonDecode(rawSingle);
+          if (decoded is Map<String, dynamic>) {
+            _singlePlayerConfig = ModeSetupConfig.fromJson(
+              decoded,
+              scope: ModeSetupScope.singlePlayer,
+            );
+          }
+        } catch (e) {
+          debugPrint('ModeSetupController singlePlayer decode fallback: $e');
         }
       }
       final String? rawMulti =
           prefs.getString(ModeSetupScope.multiplayer.prefsKey);
       if (rawMulti != null && rawMulti.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawMulti);
-        if (decoded is Map<String, dynamic>) {
-          _multiplayerConfig = ModeSetupConfig.fromJson(
-            decoded,
-            scope: ModeSetupScope.multiplayer,
-          );
+        try {
+          final decoded = jsonDecode(rawMulti);
+          if (decoded is Map<String, dynamic>) {
+            _multiplayerConfig = ModeSetupConfig.fromJson(
+              decoded,
+              scope: ModeSetupScope.multiplayer,
+            );
+          }
+        } catch (e) {
+          debugPrint('ModeSetupController multiplayer decode fallback: $e');
         }
       }
     } catch (e) {

@@ -260,6 +260,18 @@ class AiFailoverRouter extends ChangeNotifier {
   static const Duration kRpdCooldownDuration = Duration(minutes: 15);
   static const int kMaxOutputTokens = 4096;
 
+  @visibleForTesting
+  static Map<String, dynamic> parseStructuredPayloadForTest(String raw) =>
+      _stripThoughtAndDecodeJsonInIsolate(raw);
+
+  @visibleForTesting
+  static Map<String, dynamic> parseGeminiEnvelopeForTest(String responseBody) =>
+      _parseGeminiRestResponseInIsolate(responseBody);
+
+  @visibleForTesting
+  static Map<String, dynamic> parseOpenAiEnvelopeForTest(String responseBody) =>
+      _parseOpenAiCompatibleEnvelopeInIsolate(responseBody);
+
   static const String _kGeminiBaseUrl =
       'https://generativelanguage.googleapis.com/v1beta/models';
   static const String _kGroqTranscriptionsUrl =

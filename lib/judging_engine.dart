@@ -575,20 +575,32 @@ class AiTelemetricsReport {
     String? aiModelUsedOverride,
     String? aiThinkingLevelOverride,
   }) {
+    double safeFinite(
+      double? value,
+      double fallback,
+      double minVal,
+      double maxVal,
+    ) {
+      if (value == null || !value.isFinite) return fallback;
+      return value.clamp(minVal, maxVal).toDouble();
+    }
+
     final safeMaxMs = recordedDurationMs.clamp(1000, 30000).toInt();
-    final double calibratedNoiseFloorDbfs =
-        ((audioProsodySummary?['calibratedNoiseFloorDbfs'] as num?)?.toDouble() ??
-                (audioProsodySummary?['calibrated_noise_floor_db'] as num?)
-                    ?.toDouble() ??
-                -52.0)
-            .clamp(-68.0, -24.0)
-            .toDouble();
+    final double safeAvgDecibels = safeFinite(avgDecibels, -60.0, -96.0, 6.0);
+    final double calibratedNoiseFloorDbfs = safeFinite(
+      (audioProsodySummary?['calibratedNoiseFloorDbfs'] as num?)?.toDouble() ??
+          (audioProsodySummary?['calibrated_noise_floor_db'] as num?)
+              ?.toDouble(),
+      -52.0,
+      -68.0,
+      -24.0,
+    );
     final double effectiveVoiceFloor =
         (calibratedNoiseFloorDbfs + 5.5).clamp(-54.0, -36.0).toDouble();
     final double snrDb =
-        (avgDecibels - calibratedNoiseFloorDbfs).clamp(0.0, 60.0).toDouble();
+        (safeAvgDecibels - calibratedNoiseFloorDbfs).clamp(0.0, 60.0).toDouble();
     final bool hasActiveSpokenDelivery =
-        snrDb >= 6.0 || avgDecibels >= effectiveVoiceFloor;
+        snrDb >= 6.0 || safeAvgDecibels >= effectiveVoiceFloor;
     final isHardwareSilenceOrAborted =
         recordedDurationMs < 2000 || !hasActiveSpokenDelivery;
 
@@ -603,19 +615,33 @@ class AiTelemetricsReport {
         facialTelemetrySummary['available'] == true) {
       final sampleCount =
           (facialTelemetrySummary['sampleCount'] as num?)?.toInt() ?? 0;
-      detectedFacePresence =
-          (facialTelemetrySummary['facePresenceRatio'] as num?)?.toDouble() ??
-              1.0;
+      detectedFacePresence = safeFinite(
+        (facialTelemetrySummary['facePresenceRatio'] as num?)?.toDouble(),
+        0.0,
+        0.0,
+        1.0,
+      );
       final smileRange = facialTelemetrySummary['smileRange'];
       final smileVar = smileRange is Map
-          ? ((smileRange['variance'] as num?)?.toDouble() ?? 0.0)
+          ? safeFinite(
+              (smileRange['variance'] as num?)?.toDouble(),
+              0.0,
+              0.0,
+              10.0,
+            )
           : 0.0;
-      final browVar =
-          (facialTelemetrySummary['browTensionVariance'] as num?)?.toDouble() ??
-              0.0;
-      final mouthActivity =
-          (facialTelemetrySummary['mouthActivityScore'] as num?)?.toDouble() ??
-              0.0;
+      final browVar = safeFinite(
+        (facialTelemetrySummary['browTensionVariance'] as num?)?.toDouble(),
+        0.0,
+        0.0,
+        10.0,
+      );
+      final mouthActivity = safeFinite(
+        (facialTelemetrySummary['mouthActivityScore'] as num?)?.toDouble(),
+        0.0,
+        0.0,
+        100.0,
+      );
       final bool zeroVarianceTake = sampleCount >= 6 &&
           smileVar < 0.0004 &&
           browVar < 0.0004 &&
@@ -633,8 +659,12 @@ class AiTelemetricsReport {
         audioProsodySummary['available'] == true) {
       final audioCount =
           (audioProsodySummary['sampleCount'] as num?)?.toInt() ?? 0;
-      detectedSpeechRatio =
-          (audioProsodySummary['activeSpeechRatio'] as num?)?.toDouble() ?? 1.0;
+      detectedSpeechRatio = safeFinite(
+        (audioProsodySummary['activeSpeechRatio'] as num?)?.toDouble(),
+        0.0,
+        0.0,
+        1.0,
+      );
       if (audioCount >= 10 && detectedSpeechRatio < 0.15) {
         isAntiCheeseSilenceTriggered = true;
       }
@@ -651,11 +681,11 @@ class AiTelemetricsReport {
     final bool isSevereSilentTake =
         isSilentSpeechSyncTake || isAntiCheeseSilenceTriggered;
 
-    double fk = facialKinesiologyScore.clamp(0.0, 100.0).toDouble();
-    double of = ocularFidelityScore.clamp(0.0, 100.0).toDouble();
-    double vp = vocalProsodyScore.clamp(0.0, 100.0).toDouble();
-    double st = somaticTensionScore.clamp(0.0, 100.0).toDouble();
-    double ca = curveballAdaptationScore.clamp(0.0, 100.0).toDouble();
+    double fk = safeFinite(facialKinesiologyScore, 50.0, 0.0, 100.0);
+    double of = safeFinite(ocularFidelityScore, 50.0, 0.0, 100.0);
+    double vp = safeFinite(vocalProsodyScore, 50.0, 0.0, 100.0);
+    double st = safeFinite(somaticTensionScore, 50.0, 0.0, 100.0);
+    double ca = safeFinite(curveballAdaptationScore, 50.0, 0.0, 100.0);
 
     if (isHardwareSilenceOrAborted) {
       fk = fk.clamp(18.0, 48.0).toDouble();
@@ -679,7 +709,8 @@ class AiTelemetricsReport {
     final double groundedFivePillarMean = isVoiceOnlyRadioDrama
         ? ((ca * 0.40) + (vp * 0.30) + (st * 0.30)).clamp(0.0, 100.0).toDouble()
         : ((fk + of + vp + st + ca) / 5.0).clamp(0.0, 100.0).toDouble();
-    final double rawComposite = compositeAiScore.clamp(0.0, 100.0).toDouble();
+    final double rawComposite =
+        safeFinite(compositeAiScore, groundedFivePillarMean, 0.0, 100.0);
     double groundedComposite = isHardwareSilenceOrAborted
         ? groundedFivePillarMean.clamp(20.0, 48.5).toDouble()
         : ((rawComposite - groundedFivePillarMean).abs() > 12.0
@@ -705,7 +736,7 @@ class AiTelemetricsReport {
           (e) => FacialMicroExpressionTelemetry(
             timestampMs: e.timestampMs.clamp(200, safeMaxMs).toInt(),
             microExpression: e.microExpression,
-            intensity: e.intensity.clamp(0.0, 1.0).toDouble(),
+            intensity: safeFinite(e.intensity, 0.5, 0.0, 1.0),
             impactOnScore: e.impactOnScore,
           ),
         )
@@ -716,7 +747,7 @@ class AiTelemetricsReport {
           (e) => VocalProsodyShiftTelemetry(
             timestampMs: e.timestampMs.clamp(250, safeMaxMs).toInt(),
             prosodyShift: e.prosodyShift,
-            decibelLevelDb: e.decibelLevelDb.clamp(-60.0, 6.0).toDouble(),
+            decibelLevelDb: safeFinite(e.decibelLevelDb, -32.0, -60.0, 6.0),
             impactOnScore: e.impactOnScore,
           ),
         )

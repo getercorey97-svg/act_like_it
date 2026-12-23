@@ -1175,7 +1175,9 @@ class _SoundstageShellScreenState extends State<SoundstageShellScreen> {
                       if (ctx.mounted) {
                         Navigator.of(ctx).pop();
                       }
-                      setState(() {});
+                      if (mounted) {
+                        setState(() {});
+                      }
                     },
                     child: const Text('Save Runtime Configuration'),
                   ),
@@ -1185,7 +1187,12 @@ class _SoundstageShellScreenState extends State<SoundstageShellScreen> {
           ),
         );
       },
-    );
+    ).whenComplete(() {
+      geminiCtrl.dispose();
+      supaUrlCtrl.dispose();
+      supaKeyCtrl.dispose();
+      liveKitCtrl.dispose();
+    });
   }
 
   @override
