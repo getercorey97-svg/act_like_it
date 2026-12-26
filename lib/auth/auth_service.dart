@@ -318,6 +318,48 @@ class AuthService extends ChangeNotifier {
   String? get forcedSignOutNotice => _forcedSignOutNotice;
   bool get isAuthenticated => _currentProfile != null;
 
+  /// Backward-compatible read-only sign-in status getter: true whenever an
+  /// active registered, Founder, VIP tester, or guest session is loaded.
+  bool get isSignedIn {
+    if (_currentProfile != null || _isFounderAdmin || _isVipTesterBypass) {
+      return true;
+    }
+    if (AppConfig.hasCloudSupabase) {
+      try {
+        if (Supabase.instance.client.auth.currentSession != null ||
+            Supabase.instance.client.auth.currentUser != null) {
+          return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  /// Backward-compatible active handle / stage name getter (non-nullable).
+  String get currentUsername {
+    final String profileHandle = _currentProfile?.username.trim() ?? '';
+    if (profileHandle.isNotEmpty) return profileHandle;
+    if (_isVipTesterBypass && _vipTesterUsername.trim().isNotEmpty) {
+      return _vipTesterUsername.trim();
+    }
+    if (_isFounderAdmin) {
+      return 'founder88';
+    }
+    if (AppConfig.hasCloudSupabase) {
+      try {
+        final user = Supabase.instance.client.auth.currentUser;
+        final dynamic metaName =
+            user?.userMetadata?['username'] ?? user?.userMetadata?['full_name'];
+        if (metaName is String && metaName.trim().isNotEmpty) {
+          return metaName.trim();
+        }
+        final String emailPrefix = (user?.email ?? '').split('@').first.trim();
+        if (emailPrefix.isNotEmpty) return emailPrefix;
+      } catch (_) {}
+    }
+    return '';
+  }
+
   /// True when the active session is a Track B / VIP Guest or anonymous local
   /// guest session; false for authenticated Supabase users, Founder Tech-Staff,
   /// and the 12 Hidden VIP Testers.

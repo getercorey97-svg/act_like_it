@@ -1699,7 +1699,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   int _curveballForeshadowCountdown = 2;
   Timer? _curveballForeshadowTimer;
   Timer? _finalLookHoldTimer;
-  double _wrappingHoldProgress = 0.0;
   final ValueNotifier<double> _wrappingHoldProgressNotifier =
       ValueNotifier<double>(0.0);
   bool _isWrappingTake = false;
@@ -2686,7 +2685,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
 
     _isWrappingTake = false;
-    _wrappingHoldProgress = 0.0;
     _wrappingHoldProgressNotifier.value = 0.0;
     setState(() {
       _stagePhase = SoundstagePhase.rolling;
@@ -2997,7 +2995,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _curveballForeshadowTimer?.cancel();
     _curveballForeshadowTimer = null;
     _autoCutTriggeredAt30s = true;
-    _wrappingHoldProgress = 0.0;
     _wrappingHoldProgressNotifier.value = 0.0;
     HapticFeedback.mediumImpact();
     setState(() {
@@ -3022,7 +3019,6 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         );
       }
       final double progress = (ticks / totalTicks).clamp(0.0, 1.0).toDouble();
-      _wrappingHoldProgress = progress;
       _wrappingHoldProgressNotifier.value = progress;
       if (ticks >= totalTicks) {
         timer.cancel();
@@ -6486,7 +6482,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     final double peakDb = (floorDb + 28.0).clamp(-34.0, -8.0).toDouble();
     return ValueListenableBuilder<double>(
       valueListenable: _vuDancingOffsetNotifier,
-      builder: (context, _, _) {
+      builder: (context, vuOffset, _) {
         final double normalized =
             ((_latestAudioDb - floorDb) / math.max(12.0, peakDb - floorDb))
                 .clamp(0.0, 1.0)
@@ -7849,7 +7845,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   Widget _buildVocalProjectionVuMeter() {
     return ValueListenableBuilder<double>(
       valueListenable: _vuDancingOffsetNotifier,
-      builder: (context, _, _) {
+      builder: (context, vuOffset, _) {
         final double normalized =
             ((_latestAudioDb + 60.0) / 50.0).clamp(0.08, 1.0).toDouble();
         return Container(

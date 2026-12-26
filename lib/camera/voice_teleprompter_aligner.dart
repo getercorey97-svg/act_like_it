@@ -240,6 +240,26 @@ class AdaptiveTeleprompterProfileStore {
     }
     return profile;
   }
+
+  /// Safely clamps and persists an updated teleprompter pace trim multiplier
+  /// (`0.75x – 1.35x`) for the active or specified `profileId`.
+  Future<AdaptiveTeleprompterProfile> updatePaceTrimMultiplier(
+    double multiplier, {
+    String? profileId,
+  }) async {
+    final double clamped =
+        (multiplier.isFinite ? multiplier : 1.0).clamp(0.75, 1.35).toDouble();
+    final AdaptiveTeleprompterProfile current = activeProfile;
+    final String resolvedId =
+        (profileId != null && profileId.trim().isNotEmpty)
+            ? profileId.trim()
+            : current.profileId;
+    final AdaptiveTeleprompterProfile updated = current.copyWith(
+      profileId: resolvedId,
+      paceTrimMultiplier: clamped,
+    );
+    return saveProfile(updated);
+  }
 }
 
 /// Visual & tracking state of each token in the Zero-Lag Hybrid Teleprompter.
