@@ -1,12 +1,239 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../audio/voice_baseline.dart';
+
+/// Per-user adaptive voice-teleprompter calibration profile persisted per
+/// `profileId` in `SharedPreferences` (`adaptive_teleprompter_v1_<profileId>`)
+/// and optionally synced fail-safely to Supabase `profiles`.
+class AdaptiveTeleprompterProfile {
+  final String profileId;
+  final double personalSyllablesPerSec;
+  final double paceTrimMultiplier;
+  final double personalVoiceOffsetDb;
+  final int calibratedSamplesCount;
+  final double lastKnownRoomFloorDb;
+
+  const AdaptiveTeleprompterProfile({
+    this.profileId = 'local-s26-actor',
+    this.personalSyllablesPerSec = 3.2,
+    this.paceTrimMultiplier = 1.0,
+    this.personalVoiceOffsetDb = 7.5,
+    this.calibratedSamplesCount = 0,
+    this.lastKnownRoomFloorDb = -52.0,
+  });
+
+  double get effectiveSyllablesPerSec =>
+      (personalSyllablesPerSec * paceTrimMultiplier).clamp(1.35, 7.4).toDouble();
+
+  /// Approximate spoken words-per-minute derived from syllables/sec (~1.42 syl/word).
+  int get estimatedWpm =>
+      ((effectiveSyllablesPerSec / 1.42) * 60.0).round().clamp(70, 260).toInt();
+
+  /// Dynamic session speech activation threshold locked above ambient room floor.
+  double computeActiveSpeechThresholdDb(double currentSessionFloorDb) {
+    final double floor = currentSessionFloorDb.isFinite
+        ? currentSessionFloorDb.clamp(-66.0, -30.0).toDouble()
+        : lastKnownRoomFloorDb;
+    return (floor + personalVoiceOffsetDb).clamp(-50.0, -22.0).toDouble();
+  }
+
+  AdaptiveTeleprompterProfile copyWith({
+    String? profileId,
+    double? personalSyllablesPerSec,
+    double? paceTrimMultiplier,
+    double? personalVoiceOffsetDb,
+    int? calibratedSamplesCount,
+    double? lastKnownRoomFloorDb,
+  }) {
+    return AdaptiveTeleprompterProfile(
+      profileId: profileId ?? this.profileId,
+      personalSyllablesPerSec:
+          (personalSyllablesPerSec ?? this.personalSyllablesPerSec)
+              .clamp(1.8, 5.5)
+              .toDouble(),
+      paceTrimMultiplier: (paceTrimMultiplier ?? this.paceTrimMultiplier)
+          .clamp(0.75, 1.35)
+          .toDouble(),
+      personalVoiceOffsetDb:
+          (personalVoiceOffsetDb ?? this.personalVoiceOffsetDb)
+              .clamp(4.5, 14.0)
+              .toDouble(),
+      calibratedSamplesCount:
+          calibratedSamplesCount ?? this.calibratedSamplesCount,
+      lastKnownRoomFloorDb: (lastKnownRoomFloorDb ?? this.lastKnownRoomFloorDb)
+          .clamp(-66.0, -30.0)
+          .toDouble(),
+    );
+  }
+
+  /// Continuous self-learning EMA update after every Practice Run & Live Take.
+  /// Only adapts when `activeVoicedSeconds >= 3.0` and `spokenWordCount >= 6`.
+  AdaptiveTeleprompterProfile applyObservedTakeEma({
+    required double activeVoicedSeconds,
+    required int spokenWordCount,
+    double? observedSyllables,
+    double? observedRoomFloorDb,
+  }) {
+    AdaptiveTeleprompterProfile updated = this;
+    if (observedRoomFloorDb != null && observedRoomFloorDb.isFinite) {
+      updated = updated.copyWith(lastKnownRoomFloorDb: observedRoomFloorDb);
+    }
+    if (activeVoicedSeconds < 3.0 || spokenWordCount < 6) {
+      return updated;
+    }
+    final double totalSyllables = (observedSyllables != null &&
+            observedSyllables.isFinite &&
+            observedSyllables > 0)
+        ? observedSyllables
+        : (spokenWordCount * 1.42);
+    final double observedSps =
+        (totalSyllables / activeVoicedSeconds).clamp(1.8, 5.5).toDouble();
+    final double emaSps =
+        ((updated.personalSyllablesPerSec * 0.70) + (observedSps * 0.30))
+            .clamp(1.8, 5.5)
+            .toDouble();
+    return updated.copyWith(
+      personalSyllablesPerSec: emaSps,
+      calibratedSamplesCount: updated.calibratedSamplesCount + 1,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'profileId': profileId,
+        'personalSyllablesPerSec':
+            double.parse(personalSyllablesPerSec.toStringAsFixed(3)),
+        'paceTrimMultiplier':
+            double.parse(paceTrimMultiplier.toStringAsFixed(2)),
+        'personalVoiceOffsetDb':
+            double.parse(personalVoiceOffsetDb.toStringAsFixed(2)),
+        'calibratedSamplesCount': calibratedSamplesCount,
+        'lastKnownRoomFloorDb':
+            double.parse(lastKnownRoomFloorDb.toStringAsFixed(1)),
+      };
+
+  factory AdaptiveTeleprompterProfile.fromJson(
+    Map<String, dynamic> json, {
+    String fallbackProfileId = 'local-s26-actor',
+  }) {
+    final String pid = (json['profileId'] as String?)?.trim().isNotEmpty == true
+        ? (json['profileId'] as String).trim()
+        : fallbackProfileId;
+    return AdaptiveTeleprompterProfile(
+      profileId: pid,
+      personalSyllablesPerSec:
+          ((json['personalSyllablesPerSec'] as num?)?.toDouble() ?? 3.2)
+              .clamp(1.8, 5.5)
+              .toDouble(),
+      paceTrimMultiplier:
+          ((json['paceTrimMultiplier'] as num?)?.toDouble() ?? 1.0)
+              .clamp(0.75, 1.35)
+              .toDouble(),
+      personalVoiceOffsetDb:
+          ((json['personalVoiceOffsetDb'] as num?)?.toDouble() ?? 7.5)
+              .clamp(4.5, 14.0)
+              .toDouble(),
+      calibratedSamplesCount:
+          (json['calibratedSamplesCount'] as num?)?.toInt() ?? 0,
+      lastKnownRoomFloorDb:
+          ((json['lastKnownRoomFloorDb'] as num?)?.toDouble() ?? -52.0)
+              .clamp(-66.0, -30.0)
+              .toDouble(),
+    );
+  }
+}
+
+/// Singleton per-user store for [AdaptiveTeleprompterProfile] keyed by
+/// `profileId` in `SharedPreferences`, with an optional fail-safe cloud sync
+/// callback wired by `AuthService`.
+class AdaptiveTeleprompterProfileStore {
+  AdaptiveTeleprompterProfileStore._();
+  static final AdaptiveTeleprompterProfileStore instance =
+      AdaptiveTeleprompterProfileStore._();
+
+  static const String _kPrefsPrefix = 'adaptive_teleprompter_v1_';
+
+  final ValueNotifier<AdaptiveTeleprompterProfile> activeProfileNotifier =
+      ValueNotifier<AdaptiveTeleprompterProfile>(
+    const AdaptiveTeleprompterProfile(),
+  );
+
+  /// Optional fail-safe cloud sync hook set by `AuthService` (never blocks offline).
+  Future<void> Function(AdaptiveTeleprompterProfile profile)? onCloudSyncHook;
+
+  AdaptiveTeleprompterProfile get activeProfile => activeProfileNotifier.value;
+
+  static String prefsKeyFor(String profileId) {
+    final safe = profileId.trim().isEmpty ? 'local-s26-actor' : profileId.trim();
+    return '$_kPrefsPrefix$safe';
+  }
+
+  Future<AdaptiveTeleprompterProfile> loadForProfile(
+    String profileId, {
+    Map<String, dynamic>? cloudFallbackJson,
+  }) async {
+    final String safeId =
+        profileId.trim().isEmpty ? 'local-s26-actor' : profileId.trim();
+    AdaptiveTeleprompterProfile resolved =
+        AdaptiveTeleprompterProfile(profileId: safeId);
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(prefsKeyFor(safeId));
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          resolved = AdaptiveTeleprompterProfile.fromJson(
+            decoded,
+            fallbackProfileId: safeId,
+          );
+        }
+      } else if (cloudFallbackJson != null && cloudFallbackJson.isNotEmpty) {
+        resolved = AdaptiveTeleprompterProfile.fromJson(
+          cloudFallbackJson,
+          fallbackProfileId: safeId,
+        );
+        await prefs.setString(prefsKeyFor(safeId), jsonEncode(resolved.toJson()));
+      }
+    } catch (_) {
+      if (cloudFallbackJson != null && cloudFallbackJson.isNotEmpty) {
+        resolved = AdaptiveTeleprompterProfile.fromJson(
+          cloudFallbackJson,
+          fallbackProfileId: safeId,
+        );
+      }
+    }
+
+    activeProfileNotifier.value = resolved;
+    return resolved;
+  }
+
+  Future<AdaptiveTeleprompterProfile> saveProfile(
+    AdaptiveTeleprompterProfile profile,
+  ) async {
+    activeProfileNotifier.value = profile;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        prefsKeyFor(profile.profileId),
+        jsonEncode(profile.toJson()),
+      );
+    } catch (_) {}
+
+    final hook = onCloudSyncHook;
+    if (hook != null) {
+      unawaited(hook(profile).catchError((_) {}));
+    }
+    return profile;
+  }
+}
 
 /// Visual & tracking state of each token in the Zero-Lag Hybrid Teleprompter.
 enum WordState {
@@ -130,13 +357,11 @@ class VoiceTeleprompterReport {
 ///    controller so mid-take UI rebuilds or Intercom clips pause and resume at
 ///    the EXACT word without resetting to Word #1.
 class VoiceTeleprompterAligner extends ChangeNotifier {
-  static const int _kLookaheadMaxForwardWords = 4;
+  static const int _kLookaheadMaxForwardWords = 5;
   static const int _kTheatricalBeatMinMs = 400;
   static const int _kSilenceGlideThresholdMs = 1800;
   static const int _kStallWarningThresholdMs = 3000;
   static const int _kMonitorTickMs = 33;
-  static const double _kSilenceAutoGlideFactor = 0.78;
-  static const double _kTargetTakeSpanFraction = 0.85;
   static const int _kDefaultTakeDurationMs = 30000;
   static const int _kAndroidMicLockDetectMs = 1500;
 
@@ -233,16 +458,30 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
   bool _isRestartPending = false;
   bool _isDisposed = false;
 
-  // Calibrated forensic vocal baseline pacing
-  double _baselineSpeechRateSyllablesPerSec = 3.5; // ~145 WPM default
-  double _calibratedNoiseFloorDb = -52.0;
+  // Per-user Auto-Adaptive Voice-Teleprompter profile & live session floor
+  AdaptiveTeleprompterProfile _adaptiveProfile =
+      AdaptiveTeleprompterProfileStore.instance.activeProfile;
+  double _baselineSpeechRateSyllablesPerSec =
+      AdaptiveTeleprompterProfileStore.instance.activeProfile
+          .personalSyllablesPerSec;
+  double _calibratedNoiseFloorDb =
+      AdaptiveTeleprompterProfileStore.instance.activeProfile
+          .lastKnownRoomFloorDb;
+  double _currentSessionFloorDb =
+      AdaptiveTeleprompterProfileStore.instance.activeProfile
+          .lastKnownRoomFloorDb;
+  bool _isRoomFloorAutoLocked = false;
   double _lastPcmLiveDbfs = -72.0;
+  double _lastSpeechBandDbfs = -72.0;
+  bool _lastPcmChunkWasSpeechLike = false;
   double _liveMouthAperture = 0.0;
   int _lastPcmFrameEpochMs = 0;
   bool _pcmVoiceActivityDetected = false;
   bool _singleOwnerPcmVadMode = false;
   bool _externalCoStarSpeaking = false;
   double _activeWordElapsedMs = 0.0;
+  int _activeVoicedMs = 0;
+  StreamSubscription<Uint8List>? _pcmStreamSub;
 
   // Android exclusive CameraController audio-recording mic lock detection
   bool _isRecordingVideoWithAudio = false;
@@ -412,13 +651,21 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     return (_activeWordElapsedMs / weight).clamp(0.0, 1.0).toDouble();
   }
 
-  /// Adaptive voice activity floor derived from the actor's calibrated ambient
-  /// room floor (`(calibratedNoiseFloorDbfs + 5.5).clamp(-54.0, -36.0)`).
-  double get effectiveVoiceFloorDb {
-    final double floor =
-        _voiceBaseline?.ambientFloorDb ?? _calibratedNoiseFloorDb;
-    return (floor + 5.5).clamp(-54.0, -36.0).toDouble();
-  }
+  AdaptiveTeleprompterProfile get adaptiveProfile => _adaptiveProfile;
+  double get currentSessionFloorDb => _currentSessionFloorDb;
+  bool get isRoomFloorAutoLocked => _isRoomFloorAutoLocked;
+  double get activeVoicedSeconds => _activeVoicedMs / 1000.0;
+  double get paceTrimMultiplier => _adaptiveProfile.paceTrimMultiplier;
+  int get effectiveWordsPerMinute => _adaptiveProfile.estimatedWpm;
+
+  /// Dynamic session voice-activation threshold:
+  /// `(currentSessionFloorDb + profile.personalVoiceOffsetDb).clamp(-50.0, -22.0)`.
+  double get activeSpeechThresholdDb =>
+      _adaptiveProfile.computeActiveSpeechThresholdDb(_currentSessionFloorDb);
+
+  /// Adaptive voice activity floor (alias of [activeSpeechThresholdDb] for
+  /// full compatibility with existing callers & tests).
+  double get effectiveVoiceFloorDb => activeSpeechThresholdDb;
 
   /// Persists scroll offset directly inside this controller so Curveball or
   /// Director Intercom rebuilds never lose the actor's reading line.
@@ -507,12 +754,22 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
 
     _preparedScriptSignature = signature;
     _takeDurationMs = takeDurationMs.clamp(8000, 120000).toInt();
+    _adaptiveProfile = AdaptiveTeleprompterProfileStore.instance.activeProfile;
+    _baselineSpeechRateSyllablesPerSec =
+        _adaptiveProfile.effectiveSyllablesPerSec;
     _tokens = _tokenizeScript(
       rawScript,
       takeDurationMs: _takeDurationMs,
-      speechRateSyllablesPerSec: _baselineSpeechRateSyllablesPerSec,
+      speechRateSyllablesPerSec: _adaptiveProfile.effectiveSyllablesPerSec,
     );
     _totalSpeakableWords = _tokens.where((t) => !t.isStageCue).length;
+    _resetTakeStateCountersOnly();
+    _advanceCursorPastStageCues();
+    _markActiveCursorToken();
+    _safeNotifyListeners();
+  }
+
+  void _resetTakeStateCountersOnly() {
     _currentWordIndex = 0;
     _pausedWordIndex = null;
     _scrollOffset = 0.0;
@@ -532,19 +789,218 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _hasSttSoundLevel = false;
     _androidMicLockAutoPace = false;
     _lastPcmLiveDbfs = -72.0;
+    _lastSpeechBandDbfs = -72.0;
+    _lastPcmChunkWasSpeechLike = false;
     _liveMouthAperture = 0.0;
     _lastPcmFrameEpochMs = 0;
     _pcmVoiceActivityDetected = false;
     _singleOwnerPcmVadMode = false;
     _externalCoStarSpeaking = false;
     _activeWordElapsedMs = 0.0;
+    _activeVoicedMs = 0;
     _committedTranscriptChunks.clear();
     _currentSessionTranscript = '';
     _processedSessionWordCount = 0;
+  }
 
+  /// Explicitly resets cursor, timers, pause coaching, and prior PCM stream
+  /// bindings before starting Practice Run or Live Rolling so no stale state
+  /// carries over between modes.
+  Future<void> resetForNewTake() async {
+    await stopListening();
+    await detachPcmStream();
+    for (final token in _tokens) {
+      token.state = WordState.upcoming;
+    }
+    _resetTakeStateCountersOnly();
     _advanceCursorPastStageCues();
     _markActiveCursorToken();
     _safeNotifyListeners();
+  }
+
+  /// Binds a loaded per-user [AdaptiveTeleprompterProfile] and refreshes word
+  /// durations immediately so pacing matches the signed-in actor.
+  void applyAdaptiveProfile(
+    AdaptiveTeleprompterProfile profile, {
+    double? sessionRoomFloorDb,
+  }) {
+    _adaptiveProfile = profile;
+    _baselineSpeechRateSyllablesPerSec = profile.effectiveSyllablesPerSec;
+    if (sessionRoomFloorDb != null && sessionRoomFloorDb.isFinite) {
+      _currentSessionFloorDb = sessionRoomFloorDb.clamp(-66.0, -30.0).toDouble();
+      _calibratedNoiseFloorDb = _currentSessionFloorDb;
+      _isRoomFloorAutoLocked = true;
+    } else if (!_isRoomFloorAutoLocked) {
+      _currentSessionFloorDb = profile.lastKnownRoomFloorDb;
+      _calibratedNoiseFloorDb = profile.lastKnownRoomFloorDb;
+    }
+    _recalculateTokenWeightsForCurrentPace();
+    _safeNotifyListeners();
+  }
+
+  /// Locks the dynamic room-noise floor measured by the silent 1.5s Room Auto-Sniff.
+  void applyAmbientRoomFloorDb(double roomFloorDb) {
+    if (!roomFloorDb.isFinite) return;
+    _currentSessionFloorDb = roomFloorDb.clamp(-66.0, -30.0).toDouble();
+    _calibratedNoiseFloorDb = _currentSessionFloorDb;
+    _isRoomFloorAutoLocked = true;
+    _safeNotifyListeners();
+  }
+
+  /// Adjusts quick `-` / `1.0x` / `+` pace trim (`0.75..1.35`) live and saves
+  /// immediately to the active user's [AdaptiveTeleprompterProfile].
+  Future<void> setPaceTrimMultiplier(double multiplier) async {
+    final next = _adaptiveProfile.copyWith(
+      paceTrimMultiplier: multiplier.clamp(0.75, 1.35).toDouble(),
+    );
+    _adaptiveProfile = next;
+    _baselineSpeechRateSyllablesPerSec = next.effectiveSyllablesPerSec;
+    _recalculateTokenWeightsForCurrentPace();
+    _safeNotifyListeners();
+    await AdaptiveTeleprompterProfileStore.instance.saveProfile(next);
+  }
+
+  void _recalculateTokenWeightsForCurrentPace() {
+    if (_tokens.isEmpty) return;
+    final double sps = _adaptiveProfile.effectiveSyllablesPerSec;
+    for (int i = 0; i < _tokens.length; i++) {
+      final t = _tokens[i];
+      if (t.isStageCue) continue;
+      final double updatedMs = computeWordDurationMs(
+        syllables: t.syllableCount,
+        rawDisplayText: t.displayText,
+        effectiveSyllablesPerSec: sps,
+      );
+      _tokens[i] = TeleprompterToken(
+        index: t.index,
+        displayText: t.displayText,
+        normalizedText: t.normalizedText,
+        isStageCue: false,
+        state: t.state,
+        syllableCount: t.syllableCount,
+        punctuationBeatWeight: t.punctuationBeatWeight,
+        wordWeightMs: updatedMs,
+      );
+    }
+  }
+
+  /// Attaches directly to the single-owner 16kHz Mono PCM16 broadcast stream
+  /// from `ForensicVocalEngine` (ZERO second recorder) for 300–3400 Hz speech
+  /// band energy gating.
+  void attachPcmStream(Stream<Uint8List> pcmStream) {
+    unawaited(detachPcmStream());
+    _pcmStreamSub = pcmStream.listen(
+      ingestPcm16Chunk,
+      onError: (_) {},
+      cancelOnError: false,
+    );
+  }
+
+  Future<void> detachPcmStream() async {
+    final sub = _pcmStreamSub;
+    _pcmStreamSub = null;
+    if (sub != null) {
+      try {
+        await sub.cancel();
+      } catch (_) {}
+    }
+  }
+
+  /// Pure, unit-testable 300–3400 Hz speech-band energy & zero-crossing-rate
+  /// analyzer on 16 kHz Mono PCM16 bytes. Rejects constant low-frequency AC/fan
+  /// rumble (`< 300 Hz`) while reacting cleanly to human speech bursts.
+  static ({double dbfs, double speechBandDbfs, double zcr, bool isSpeechLike})
+      analyzePcm16SpeechBand(Uint8List bytes) {
+    if (bytes.length < 4) {
+      return (
+        dbfs: -72.0,
+        speechBandDbfs: -72.0,
+        zcr: 0.0,
+        isSpeechLike: false,
+      );
+    }
+    final int sampleCount = bytes.length ~/ 2;
+    final ByteData view = ByteData.sublistView(bytes);
+    double sumSqRaw = 0.0;
+    double sumSqHp = 0.0;
+    double prevX = 0.0;
+    double prevY = 0.0;
+    int zeroCrossings = 0;
+    const double hpAlpha = 0.89; // ~280 Hz high-pass at 16 kHz sample rate
+
+    for (int i = 0; i < sampleCount; i++) {
+      final double x = view.getInt16(i * 2, Endian.little) / 32768.0;
+      sumSqRaw += x * x;
+      final double y = hpAlpha * (prevY + x - prevX);
+      sumSqHp += y * y;
+      if ((prevY >= 0.0 && y < 0.0) || (prevY < 0.0 && y >= 0.0)) {
+        zeroCrossings += 1;
+      }
+      prevX = x;
+      prevY = y;
+    }
+
+    final double rmsRaw = math.sqrt(sumSqRaw / sampleCount);
+    final double rmsHp = math.sqrt(sumSqHp / sampleCount);
+    final double rawDb = rmsRaw > 1e-6
+        ? (20.0 * (math.log(rmsRaw) / math.ln10)).clamp(-72.0, 0.0).toDouble()
+        : -72.0;
+    final double hpDb = rmsHp > 1e-6
+        ? (20.0 * (math.log(rmsHp) / math.ln10)).clamp(-72.0, 0.0).toDouble()
+        : -72.0;
+    final double zcr = zeroCrossings / sampleCount;
+    // Human voiced/unvoiced speech at 16 kHz spans ~200–3500 Hz -> ZCR ~0.025..0.46
+    // and retains meaningful energy after the ~280 Hz high-pass filter.
+    final bool hasSpeechBandEnergy = hpDb >= (rawDb - 9.0);
+    final bool isSpeechZcr = zcr >= 0.022 && zcr <= 0.48;
+    return (
+      dbfs: rawDb,
+      speechBandDbfs: hpDb,
+      zcr: zcr,
+      isSpeechLike: hasSpeechBandEnergy && isSpeechZcr,
+    );
+  }
+
+  /// Processes a raw 16kHz Mono PCM16 chunk from `ForensicVocalEngine`.
+  void ingestPcm16Chunk(Uint8List bytes) {
+    if (_isDisposed || !_isActive || bytes.length < 4) return;
+    if (_isPausedForCoStar || _externalCoStarSpeaking) return;
+    final analysis = analyzePcm16SpeechBand(bytes);
+    _lastSpeechBandDbfs = analysis.speechBandDbfs;
+    _lastPcmChunkWasSpeechLike = analysis.isSpeechLike;
+    ingestLiveMicTelemetry(
+      dbFs: analysis.isSpeechLike
+          ? analysis.speechBandDbfs
+          : (analysis.speechBandDbfs - 8.0).clamp(-72.0, 0.0).toDouble(),
+      mouthAperture: _liveMouthAperture,
+      isCoStarSpeaking: _isPausedForCoStar || _externalCoStarSpeaking,
+    );
+  }
+
+  /// Continuous self-learning EMA hook called at the end of every Practice Run
+  /// and Live Take. Updates `personalSyllablesPerSec` (`0.70*old + 0.30*observed`)
+  /// when `activeVoicedSeconds >= 3.0 && spokenWordCount >= 6` and persists it.
+  Future<AdaptiveTeleprompterProfile> recordCompletedTakeForSelfLearning() async {
+    int spokenWords = 0;
+    double spokenSyllables = 0.0;
+    for (final token in _tokens) {
+      if (!token.isStageCue && token.state == WordState.spoken) {
+        spokenWords += 1;
+        spokenSyllables += token.syllableCount;
+      }
+    }
+    final AdaptiveTeleprompterProfile updated =
+        _adaptiveProfile.applyObservedTakeEma(
+      activeVoicedSeconds: activeVoicedSeconds,
+      spokenWordCount: spokenWords,
+      observedSyllables: spokenSyllables,
+      observedRoomFloorDb: _isRoomFloorAutoLocked ? _currentSessionFloorDb : null,
+    );
+    _adaptiveProfile = updated;
+    _baselineSpeechRateSyllablesPerSec = updated.effectiveSyllablesPerSec;
+    await AdaptiveTeleprompterProfileStore.instance.saveProfile(updated);
+    _safeNotifyListeners();
+    return updated;
   }
 
   void setAutoPaceFallback(bool enabled) {
@@ -555,8 +1011,9 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
 
   void updateVoiceBaseline(VoiceBaseline? baseline) {
     _voiceBaseline = baseline;
-    if (baseline != null) {
+    if (baseline != null && !_isRoomFloorAutoLocked) {
       _calibratedNoiseFloorDb = baseline.ambientFloorDb;
+      _currentSessionFloorDb = baseline.ambientFloorDb;
     }
   }
 
@@ -567,12 +1024,21 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     double? noiseFloorDbfs,
   }) {
     if (speechRateSyllablesPerSec != null &&
-        speechRateSyllablesPerSec.isFinite) {
+        speechRateSyllablesPerSec.isFinite &&
+        _adaptiveProfile.calibratedSamplesCount == 0) {
+      _adaptiveProfile = _adaptiveProfile.copyWith(
+        personalSyllablesPerSec:
+            speechRateSyllablesPerSec.clamp(1.8, 5.5).toDouble(),
+      );
       _baselineSpeechRateSyllablesPerSec =
-          speechRateSyllablesPerSec.clamp(1.6, 6.5).toDouble();
+          _adaptiveProfile.effectiveSyllablesPerSec;
+      _recalculateTokenWeightsForCurrentPace();
     }
-    if (noiseFloorDbfs != null && noiseFloorDbfs.isFinite) {
-      _calibratedNoiseFloorDb = noiseFloorDbfs.clamp(-68.0, -24.0).toDouble();
+    if (noiseFloorDbfs != null &&
+        noiseFloorDbfs.isFinite &&
+        !_isRoomFloorAutoLocked) {
+      _calibratedNoiseFloorDb = noiseFloorDbfs.clamp(-66.0, -30.0).toDouble();
+      _currentSessionFloorDb = _calibratedNoiseFloorDb;
     }
   }
 
@@ -581,9 +1047,11 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     double liveDbfs, {
     double? baselineSpeechRateSps,
   }) {
-    if (baselineSpeechRateSps != null && baselineSpeechRateSps.isFinite) {
+    if (baselineSpeechRateSps != null &&
+        baselineSpeechRateSps.isFinite &&
+        _adaptiveProfile.calibratedSamplesCount == 0) {
       _baselineSpeechRateSyllablesPerSec =
-          baselineSpeechRateSps.clamp(1.6, 6.5).toDouble();
+          baselineSpeechRateSps.clamp(1.8, 5.5).toDouble();
     }
     ingestLiveMicTelemetry(
       dbFs: liveDbfs,
@@ -1061,7 +1529,10 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
         : _voiceThresholdDb;
     final bool hasMouthMotion =
         _liveMouthAperture >= 0.12 || (_mouthMotionProvider?.call() ?? false);
-    final bool isActivelySpeaking = effectiveDb > gateDb ||
+    final bool hasSpeechEnergy = _lastPcmChunkWasSpeechLike
+        ? (_lastSpeechBandDbfs > gateDb || effectiveDb > gateDb)
+        : (effectiveDb > gateDb);
+    final bool isActivelySpeaking = hasSpeechEnergy ||
         (hasMouthMotion && effectiveDb > (gateDb - 2.5));
 
     // When legacy Android mic lock bypass is active, glide smoothly on the
@@ -1078,6 +1549,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
 
     if (isActivelySpeaking) {
       _pcmVoiceActivityDetected = true;
+      _activeVoicedMs += _kMonitorTickMs;
       _currentSilenceRunMs = 0;
       _isAutoGliding = false;
       final bool bandChanged =
@@ -1088,28 +1560,22 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       if (bandChanged) {
         _safeNotifyListeners();
       }
-      // Subtle responsive energy scaling around the syllable-weighted clock.
+      // Subtle responsive energy scaling around the per-user syllable clock.
       final double snrOverGate =
           (effectiveDb - gateDb).clamp(0.0, 26.0).toDouble();
       final double energyMultiplier =
-          (0.95 + ((snrOverGate / 26.0) * 0.23)).clamp(0.92, 1.18).toDouble();
+          (0.95 + ((snrOverGate / 26.0) * 0.18)).clamp(0.92, 1.13).toDouble();
       _advanceSyllableClock(deltaMs: _kMonitorTickMs * energyMultiplier);
       return;
     }
 
-    // Calm 3-band theatrical pause & dead-air coaching (ONLY on player's turn):
+    // Immediate silence pause: holds cursor cleanly until the actor resumes
+    // speaking (ZERO blind auto-scroll through silence!).
     // - 0.4s – 1.8s: calm 24K Gold `⏸ BEAT…` validating dramatic pauses.
     // - 1.8s – 3.0s: soft neutral hold halo on next word (zero warning color).
-    // - > 3.0s: amber `SPEAK LINE TO ADVANCE` pill + excess stall into deadAirSeconds
-    //   (plus optional gentle auto-glide if fallback is enabled so quiet rooms never stall).
+    // - > 3.0s: amber `SPEAK LINE TO ADVANCE` pill + excess stall into deadAirSeconds.
+    _isAutoGliding = false;
     _accumulateSilenceTick(hasAcousticOrFacialActivity: hasMouthMotion);
-    if (_currentSilenceRunMs > _kStallWarningThresholdMs &&
-        _autoPaceFallbackEnabled) {
-      _isAutoGliding = true;
-      _advanceSyllableClock(
-        deltaMs: _kMonitorTickMs * _kSilenceAutoGlideFactor,
-      );
-    }
   }
 
   void _advanceSyllableClock({required double deltaMs}) {
@@ -1239,46 +1705,52 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     return matches.clamp(1, 7).toInt();
   }
 
-  /// Computes dramatic punctuation beat weight for trailing punctuation.
-  static double _punctuationBeatWeight(String rawSegment) {
+  /// Computes dramatic punctuation breathing pause in milliseconds:
+  /// - `,` -> `+180ms`
+  /// - `;` / `:` / `—` -> `+250ms`
+  /// - `.` / `!` / `?` / `…` -> `+380ms`
+  static double punctuationPauseMs(String rawSegment) {
     final s = rawSegment.trim();
     if (s.isEmpty) return 0.0;
-    if (s.endsWith('...') || s.endsWith('…')) return 2.1;
-    final String last = s.substring(s.length - 1);
-    if (last == '.' || last == '!' || last == '?' || last == '—') {
-      return 1.8;
-    }
-    if (last == ',' || last == ';' || last == ':') {
-      return 0.9;
-    }
+    if (s.endsWith('...') || s.endsWith('…')) return 380.0;
+    final String stripped =
+        s.endsWith('"') || s.endsWith("'") || s.endsWith('”') || s.endsWith('’')
+            ? s.substring(0, s.length - 1)
+            : s;
+    if (stripped.isEmpty) return 0.0;
+    final String last = stripped.substring(stripped.length - 1);
+    if (last == '.' || last == '!' || last == '?') return 380.0;
+    if (last == ';' || last == ':' || last == '—' || last == '-') return 250.0;
+    if (last == ',') return 180.0;
     return 0.0;
+  }
+
+  /// Computes exact syllable + punctuation duration for a single word scaled by
+  /// the actor's `(personalSyllablesPerSec * paceTrimMultiplier)`.
+  static double computeWordDurationMs({
+    required int syllables,
+    required String rawDisplayText,
+    required double effectiveSyllablesPerSec,
+  }) {
+    final double safeSps = effectiveSyllablesPerSec.clamp(1.35, 7.4).toDouble();
+    final double baseMs = (math.max(1, syllables) / safeSps) * 1000.0;
+    final double pauseMs = punctuationPauseMs(rawDisplayText);
+    return (baseMs + pauseMs).clamp(140.0, 1500.0).toDouble();
   }
 
   static List<TeleprompterToken> _tokenizeScript(
     String rawScript, {
     int takeDurationMs = _kDefaultTakeDurationMs,
-    double speechRateSyllablesPerSec = 3.5,
+    double speechRateSyllablesPerSec = 3.2,
   }) {
     final cleaned = rawScript.trim();
     if (cleaned.isEmpty) return <TeleprompterToken>[];
 
-    // Preserve bracketed `[STAGE CUES]` (e.g., `[LEAN IN · WHISPER]`,
-    // `[SNAP INTO RAGE · ROAR]`, `[FREEZE · DEAD-EYED]`) as non-blocking cues
-    // so they are NEVER counted as spoken words or allowed to stall the cursor.
+    // Preserve bracketed `[STAGE CUES]` as non-blocking cues so they NEVER
+    // count as spoken words or stall the cursor.
     final regex = RegExp(r'\[[^\]]+\]|[^\s]+');
-    final rawSegments = <({
-      int index,
-      String displayText,
-      String normalizedText,
-      bool isStageCue,
-      int syllables,
-      double punctWeight,
-      double rawUnitWeight,
-    })>[];
-
+    final result = <TeleprompterToken>[];
     int idx = 0;
-    double totalRawWeight = 0.0;
-    int speakableCount = 0;
 
     for (final match in regex.allMatches(cleaned)) {
       final segment = match.group(0)?.trim() ?? '';
@@ -1287,53 +1759,23 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
       final String norm = isCue ? '' : _normalizeWord(segment);
       final bool treatAsBypass = isCue || norm.isEmpty;
       final int syllables = treatAsBypass ? 0 : estimateSyllables(norm);
-      final double punct = treatAsBypass ? 0.0 : _punctuationBeatWeight(segment);
-      final double unitWeight = treatAsBypass ? 0.0 : (syllables * 1.0 + 0.55 + punct);
-      if (!treatAsBypass) {
-        totalRawWeight += unitWeight;
-        speakableCount += 1;
-      }
-      rawSegments.add((
-        index: idx++,
-        displayText: segment,
-        normalizedText: norm,
-        isStageCue: treatAsBypass,
-        syllables: syllables,
-        punctWeight: punct,
-        rawUnitWeight: unitWeight,
-      ));
-    }
-
-    // Scale pre-calculated syllable+punctuation weights to span 85% of the
-    // active take duration (`25.5s` for a `30s` take), bounded naturally for
-    // very short scripts so 6-word scenes don't drag over 4 seconds per word.
-    final double maxTargetSpanMs =
-        (takeDurationMs * _kTargetTakeSpanFraction).clamp(6000.0, 96000.0).toDouble();
-    final double naturalSpeechSpanMs = totalRawWeight > 0
-        ? (totalRawWeight * (1000.0 / speechRateSyllablesPerSec.clamp(2.2, 5.2)))
-        : maxTargetSpanMs;
-    final double minReasonableSpanMs =
-        math.min(maxTargetSpanMs, math.max(speakableCount * 240.0, 3500.0));
-    final double effectiveTargetSpanMs = speakableCount >= 24
-        ? maxTargetSpanMs
-        : naturalSpeechSpanMs.clamp(minReasonableSpanMs, maxTargetSpanMs).toDouble();
-
-    final result = <TeleprompterToken>[];
-    for (final seg in rawSegments) {
-      final double weightedMs = seg.isStageCue || totalRawWeight <= 0.0
+      final double pauseMs = treatAsBypass ? 0.0 : punctuationPauseMs(segment);
+      final double weightedMs = treatAsBypass
           ? 0.0
-          : ((seg.rawUnitWeight / totalRawWeight) * effectiveTargetSpanMs)
-              .clamp(165.0, 1180.0)
-              .toDouble();
+          : computeWordDurationMs(
+              syllables: syllables,
+              rawDisplayText: segment,
+              effectiveSyllablesPerSec: speechRateSyllablesPerSec,
+            );
       result.add(
         TeleprompterToken(
-          index: seg.index,
-          displayText: seg.displayText,
-          normalizedText: seg.normalizedText,
-          isStageCue: seg.isStageCue,
+          index: idx++,
+          displayText: segment,
+          normalizedText: norm,
+          isStageCue: treatAsBypass,
           state: WordState.upcoming,
-          syllableCount: seg.syllables,
-          punctuationBeatWeight: seg.punctWeight,
+          syllableCount: syllables,
+          punctuationBeatWeight: pauseMs / 200.0,
           wordWeightMs: weightedMs,
         ),
       );
@@ -1407,6 +1849,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
     _isDisposed = true;
     _monitorTimer?.cancel();
     _restartTimer?.cancel();
+    unawaited(detachPcmStream());
     try {
       if (_speechToText.isListening) {
         unawaited(_speechToText.cancel());

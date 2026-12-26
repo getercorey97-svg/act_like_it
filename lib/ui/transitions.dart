@@ -282,12 +282,15 @@ class BespokeTransitionEngine {
           child: destination,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(
-            opacity: CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOut,
+          return ColoredBox(
+            color: const Color(0xFF07090E),
+            child: FadeTransition(
+              opacity: CurvedAnimation(
+                parent: animation,
+                curve: Curves.easeOut,
+              ),
+              child: child,
             ),
-            child: child,
           );
         },
       );
@@ -298,11 +301,14 @@ class BespokeTransitionEngine {
       reverseTransitionDuration: reverseDuration,
       pageBuilder: (context, animation, secondaryAnimation) => destination,
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
-        return _BespokeFirstPersonTransitionStage(
-          animation: animation,
-          type: type,
-          playerArchetype: chosenArchetype,
-          child: child,
+        return ColoredBox(
+          color: const Color(0xFF07090E),
+          child: _BespokeFirstPersonTransitionStage(
+            animation: animation,
+            type: type,
+            playerArchetype: chosenArchetype,
+            child: child,
+          ),
         );
       },
     );
@@ -409,19 +415,21 @@ class BespokeTransitionEngine {
               ((t - 0.12) / 0.88).clamp(0.0, 1.0).toDouble(),
             );
 
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                if (veilAlpha > 0.01)
-                  IgnorePointer(
-                    child: ColoredBox(
-                      color: Color.fromRGBO(9, 12, 20, veilAlpha),
+            return ColoredBox(
+              color: const Color(0xFF07090E),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (veilAlpha > 0.01)
+                    IgnorePointer(
+                      child: ColoredBox(
+                        color: Color.fromRGBO(9, 12, 20, veilAlpha),
+                      ),
                     ),
+                  Opacity(
+                    opacity: fadeIn,
+                    child: child,
                   ),
-                Opacity(
-                  opacity: fadeIn,
-                  child: child,
-                ),
                 if (flashOpacity > 0.01)
                   IgnorePointer(
                     child: DecoratedBox(
@@ -440,7 +448,8 @@ class BespokeTransitionEngine {
                       ),
                     ),
                   ),
-              ],
+                ],
+              ),
             );
           },
         );
@@ -1455,7 +1464,7 @@ class BespokeVideoStingerOverlay extends StatefulWidget {
 }
 
 class _VideoStingerTransitionOverlay extends State<BespokeVideoStingerOverlay>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static final Map<String, bool> _assetExistenceCache = <String, bool>{};
 
   VideoPlayerController? _controller;
@@ -1471,6 +1480,7 @@ class _VideoStingerTransitionOverlay extends State<BespokeVideoStingerOverlay>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _fallbackPainterController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 520),
@@ -1481,6 +1491,17 @@ class _VideoStingerTransitionOverlay extends State<BespokeVideoStingerOverlay>
       });
 
     unawaited(_initializeAndPlayVideo());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      // Never freeze on a black transition overlay if a phone call interrupts.
+      _beginCrossFadeOut();
+    }
   }
 
   Future<bool> _assetExistsInBundle(String path) async {
@@ -1607,6 +1628,7 @@ class _VideoStingerTransitionOverlay extends State<BespokeVideoStingerOverlay>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _maxPlayTimer?.cancel();
     _fadeCompleteTimer?.cancel();
     _fallbackPainterController.dispose();
@@ -1645,21 +1667,38 @@ class _VideoStingerTransitionOverlay extends State<BespokeVideoStingerOverlay>
               ),
             ),
             if (showVideo)
-              SizedBox.expand(
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  clipBehavior: Clip.hardEdge,
-                  child: SizedBox(
-                    width: ctrl.value.size.width > 0
-                        ? ctrl.value.size.width
-                        : 1080,
-                    height: ctrl.value.size.height > 0
-                        ? ctrl.value.size.height
-                        : 1920,
-                    child: VideoPlayer(ctrl),
+              (() {
+                final bool isVelvetCurtain =
+                    widget.assetPath ==
+                        DashboardMediaRegistry.transitionLoginToDashboard ||
+                    widget.assetPath.contains('trans_auth_to_dashboard');
+                final Widget videoFrame = SizedBox.expand(
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: ctrl.value.size.width > 0
+                          ? ctrl.value.size.width
+                          : 1080,
+                      height: ctrl.value.size.height > 0
+                          ? ctrl.value.size.height
+                          : 1920,
+                      child: VideoPlayer(ctrl),
+                    ),
                   ),
-                ),
-              )
+                );
+                if (isVelvetCurtain) {
+                  // Crop baked bottom-edge hex codes (520002 / E11342) cleanly off-screen
+                  return ClipRect(
+                    child: Transform.scale(
+                      scale: 1.07,
+                      alignment: Alignment.topCenter,
+                      child: videoFrame,
+                    ),
+                  );
+                }
+                return videoFrame;
+              })()
             else if (_useFallbackPainter && widget.fallbackPainterBuilder != null)
               AnimatedBuilder(
                 animation: _fallbackPainterController,

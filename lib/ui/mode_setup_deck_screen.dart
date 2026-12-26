@@ -296,14 +296,14 @@ class _ModeSetupDeckScreenState extends State<ModeSetupDeckScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.fade,
+                        maxLines: 3,
+                        softWrap: true,
                         style: const TextStyle(
                           fontSize: 11.2,
-                          height: 1.25,
+                          height: 1.3,
                           color: Color(0xFF94A3B8),
                         ),
                       ),
@@ -536,7 +536,7 @@ class _ModeSetupDeckScreenState extends State<ModeSetupDeckScreen> {
         accentColor: const Color(0xFFF59E0B),
         title: 'Midpoint Improv Curveball',
         subtitle:
-            'Sentence-boundary wildcard twist preceded by a calm 2.5s silent foreshadow.',
+            'Triggers a midpoint improv twist after a calm 2.5s silent cue.',
         trailingControl: Switch.adaptive(
           value: c.improvCurveballEnabled,
           activeThumbColor: const Color(0xFFF59E0B),
@@ -556,7 +556,7 @@ class _ModeSetupDeckScreenState extends State<ModeSetupDeckScreen> {
         accentColor: const Color(0xFFE11342),
         title: 'Stone-Faced No-Laugh Hazard',
         subtitle:
-            'Hold deadpan composure without cracking a smile while distractions fire.',
+            'Hold deadpan composure without cracking a smile during distractions.',
         trailingControl: Switch.adaptive(
           value: c.stoneFacedHazardEnabled,
           activeThumbColor: const Color(0xFFE11342),
@@ -576,7 +576,7 @@ class _ModeSetupDeckScreenState extends State<ModeSetupDeckScreen> {
         accentColor: const Color(0xFFA855F7),
         title: 'Voice-Only Radio Drama',
         subtitle:
-            'Disable camera video and compete strictly on vocal projection and cadence.',
+            'Turn off camera video and compete purely on voice and cadence.',
         trailingControl: Switch.adaptive(
           value: c.voiceOnlyRadioMode,
           activeThumbColor: const Color(0xFFA855F7),
@@ -596,7 +596,7 @@ class _ModeSetupDeckScreenState extends State<ModeSetupDeckScreen> {
         accentColor: const Color(0xFF0CB6D4),
         title: 'AI Co-Star Reader',
         subtitle:
-            'Play pre-rendered Co-Star & Boss Rival voice lines with half-duplex echo guard.',
+            'Plays voiced Co-Star and Boss Rival cue lines with echo guard.',
         trailingControl: Switch.adaptive(
           value: c.aiCoStarReaderEnabled,
           activeThumbColor: const Color(0xFF0CB6D4),
@@ -614,9 +614,9 @@ class _ModeSetupDeckScreenState extends State<ModeSetupDeckScreen> {
         tutorialKey: FeatureTutorialKey.guidedFlowWrap,
         icon: Icons.replay_circle_filled_rounded,
         accentColor: const Color(0xFF10B981),
-        title: 'Pre-Take Practice Pass Shortcut',
+        title: 'Pre-Take Practice Pass',
         subtitle:
-            'Show a 0-token, no-camera Practice Run button during Script Rehearsal.',
+            'Shows an untimed, no-camera Practice Run button before rolling.',
         trailingControl: Switch.adaptive(
           value: c.practicePassShortcutEnabled,
           activeThumbColor: const Color(0xFF10B981),

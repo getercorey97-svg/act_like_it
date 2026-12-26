@@ -207,10 +207,11 @@ class _LivingMarqueeDashboardScreenState
   bool _routingForcedLogout = false;
 
   static const List<String> _liveMarqueeFeedItems = [
-    'STAGE LIVE · ROOM #482910 PERFORMING "THE GOTHAM INTERROGATION" — FULL ENSEMBLE ON SET',
-    'HIGH SCORE · @NAOMI_V HIT 98.4 COMPOSITE TRI-MODAL SCORE ON "WHIPLASH"',
+    'STAGE SPOTLIGHT · "PARK BENCH BOX OF MYSTERY SNACKS" — QUICK PLAY FAVORITE',
+    'PREMIERE SHOWCASE · "MIDNIGHT JAZZ TEMPO BREAKDOWN" — STUDIO VOCAL & EXPRESSION TEST',
     'AI DIRECTOR · 100% MULTIMODAL TELEMETRICS EVALUATING MICRO-EXPRESSIONS & VOCAL PROSODY',
     'STORY MODE · SEASON 1 "HOLLYWOOD RISE" · 35 BRANCHING EPISODES + 4 ENDINGS',
+    'SCENE VAULT · "DON OF THE VELVET ROOM" & "NEON ALLEY ROOFTOP ULTIMATUM" READY ON SET',
     'COUCH PASS & PLAY · 2–8 LOCAL ACTORS · PASS-THE-PHONE AI SHOWDOWNS LIVE NOW',
   ];
 
@@ -286,6 +287,41 @@ class _LivingMarqueeDashboardScreenState
     }
   }
 
+  static const Set<String> _kIgnoredPlaceholderRoomCodes = <String>{
+    '123456',
+    '000000',
+    '999999',
+    '111111',
+    '654321',
+  };
+  static final Set<String> _dismissedClipboardCodes = <String>{};
+
+  static String? _extractGenuineClipboardRoomCode(String rawText) {
+    final String trimmed = rawText.trim();
+    if (trimmed.isEmpty) return null;
+    final String lower = trimmed.toLowerCase();
+    final bool looksLikeInviteLinkOrPrompt = lower.contains('act-like-it') ||
+        lower.contains('/room/') ||
+        lower.contains('room=') ||
+        lower.contains('room #') ||
+        lower.contains('invite');
+    final RegExp exactSixDigits = RegExp(r'^[0-9]{6}$');
+    String? candidate;
+    if (exactSixDigits.hasMatch(trimmed)) {
+      candidate = trimmed;
+    } else if (looksLikeInviteLinkOrPrompt) {
+      final RegExpMatch? match = RegExp(r'(?<![0-9])([0-9]{6})(?![0-9])')
+          .firstMatch(trimmed);
+      candidate = match?.group(1);
+    }
+    if (candidate == null ||
+        _kIgnoredPlaceholderRoomCodes.contains(candidate) ||
+        _dismissedClipboardCodes.contains(candidate)) {
+      return null;
+    }
+    return candidate;
+  }
+
   Future<void> _refreshDashboardState() async {
     unawaited(
       SoundstageAudioController.instance.enterZone(
@@ -297,11 +333,8 @@ class _LivingMarqueeDashboardScreenState
     String? clipCode;
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
-      final raw = data?.text?.trim() ?? '';
-      final match = RegExp(r'\b([0-9]{6})\b').firstMatch(raw);
-      if (match != null) {
-        clipCode = match.group(1);
-      }
+      final raw = data?.text ?? '';
+      clipCode = _extractGenuineClipboardRoomCode(raw);
     } catch (_) {}
 
     if (!mounted) return;
@@ -1481,54 +1514,98 @@ class _LivingMarqueeDashboardScreenState
                                         if (_detectedClipboardCode != null &&
                                             _detectedClipboardCode !=
                                                 _savedActiveRoomCode) ...[
-                                          GestureDetector(
-                                            onTap: () => _navigateWithTransition(
-                                              type: BespokeTransitionType
-                                                  .spotlightSweep,
-                                              destination:
-                                                  const LobbyMatchmakingScreen(
-                                                startInJoinMode: true,
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 10,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xE60B1926),
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(
+                                                color: const Color(0xFF0CB6D4),
+                                                width: 1.5,
                                               ),
                                             ),
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 14,
-                                                vertical: 10,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xE60B1926),
-                                                borderRadius:
-                                                    BorderRadius.circular(14),
-                                                border: Border.all(
-                                                  color:
-                                                      const Color(0xFF0CB6D4),
-                                                  width: 1.5,
-                                                ),
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  const Icon(
-                                                    Icons
-                                                        .confirmation_num_rounded,
-                                                    color: Color(0xFF0CB6D4),
-                                                    size: 18,
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Expanded(
-                                                    child: Text(
-                                                      '🎟️ Room #$_detectedClipboardCode detected on clipboard — TAP TO JOIN',
-                                                      style: const TextStyle(
-                                                        fontFamily: 'monospace',
-                                                        fontSize: 10.5,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        color: Colors.white,
+                                            child: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: GestureDetector(
+                                                    behavior:
+                                                        HitTestBehavior.opaque,
+                                                    onTap: () =>
+                                                        _navigateWithTransition(
+                                                      type: BespokeTransitionType
+                                                          .spotlightSweep,
+                                                      destination:
+                                                          const LobbyMatchmakingScreen(
+                                                        startInJoinMode: true,
                                                       ),
                                                     ),
+                                                    child: Row(
+                                                      children: [
+                                                        const Icon(
+                                                          Icons
+                                                              .confirmation_num_rounded,
+                                                          color:
+                                                              Color(0xFF0CB6D4),
+                                                          size: 18,
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 8,
+                                                        ),
+                                                        Expanded(
+                                                          child: Text(
+                                                            '🎟️ Room #$_detectedClipboardCode detected on clipboard — TAP TO JOIN',
+                                                            style:
+                                                                const TextStyle(
+                                                              fontFamily:
+                                                                  'monospace',
+                                                              fontSize: 10.5,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              color:
+                                                                  Colors.white,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
                                                   ),
-                                                ],
-                                              ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                InkWell(
+                                                  onTap: () {
+                                                    HapticFeedback
+                                                        .selectionClick();
+                                                    final String? code =
+                                                        _detectedClipboardCode;
+                                                    if (code != null) {
+                                                      _dismissedClipboardCodes
+                                                          .add(code);
+                                                    }
+                                                    setState(
+                                                      () =>
+                                                          _detectedClipboardCode =
+                                                              null,
+                                                    );
+                                                  },
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                    999,
+                                                  ),
+                                                  child: const Padding(
+                                                    padding: EdgeInsets.all(4),
+                                                    child: Icon(
+                                                      Icons.close_rounded,
+                                                      color: Color(0xFFF5DEB3),
+                                                      size: 16,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                           const SizedBox(height: 10),

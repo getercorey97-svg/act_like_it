@@ -43,9 +43,9 @@ const Map<FeatureTutorialKey, FeatureTutorialSpec> kFeatureTutorialRegistry =
     title: 'Guided 5-Beat Flow & Wrap-When-Done',
     badgeTag: 'SOLO PACING',
     whatItDoes:
-        'Rehearse untimed, lock your eye-line on 3-2-1, set your own acting tempo, and tap I\'M DONE — CUT! when you finish.',
+        'Rehearse untimed, act at your own tempo, and tap I\'M DONE — CUT! when you finish.',
     judgingImpact:
-        'Eliminates rushed reading so your final 1.75s expression hold lands cleanly on peak facial keyframes.',
+        'Eliminates rushed reads so your final 1.75s expression hold lands on peak keyframes.',
     accentColor: Color(0xFFFFD700),
     icon: Icons.movie_creation_rounded,
   ),
@@ -55,9 +55,9 @@ const Map<FeatureTutorialKey, FeatureTutorialSpec> kFeatureTutorialRegistry =
     title: 'Under-Lens Eye-Line & Glanceable Beats',
     badgeTag: 'TELEPROMPTER',
     whatItDoes:
-        'Docks 2 compact script lines right below your front camera lens with tiny peripheral cue icons (↓ WHISPER, ↑ PROJECT, 👁 LENS).',
+        'Docks 2 clean script lines right under your lens with subtle cue icons (↓ WHISPER, ↑ PROJECT).',
     judgingImpact:
-        'Boosts Eye-Line Lock Ratio and rewards calm 0.4s–1.8s theatrical pauses without false dead-air penalties.',
+        'Boosts Eye-Line Lock and rewards natural 0.4s–1.8s theatrical pauses without dead-air penalties.',
     accentColor: Color(0xFF0CB6D4),
     icon: Icons.visibility_rounded,
   ),
@@ -67,9 +67,9 @@ const Map<FeatureTutorialKey, FeatureTutorialSpec> kFeatureTutorialRegistry =
     title: 'Sentence-Boundary Curveball & Foreshadow',
     badgeTag: 'IMPROV TWIST',
     whatItDoes:
-        'Fires at a natural midpoint sentence break after a calm 2.5s silent countdown (⚡ TWIST IN 2… 1…) instead of ambushing mid-word.',
+        'Fires a midpoint twist at a natural sentence break after a calm 2.5s countdown.',
     judgingImpact:
-        'Starts the curveball pivot stopwatch right when the twist opens so judges score true adaptability over startle shock.',
+        'Starts the pivot stopwatch when the twist opens so judges score true adaptability.',
     accentColor: Color(0xFFF59E0B),
     icon: Icons.bolt_rounded,
   ),
@@ -79,9 +79,9 @@ const Map<FeatureTutorialKey, FeatureTutorialSpec> kFeatureTutorialRegistry =
     title: 'Stone-Faced No-Laugh Hazard',
     badgeTag: 'METHOD HAZARD',
     whatItDoes:
-        'Challenges you to hold a razor-serious deadpan while comedic distractions try to crack your composure.',
+        'Hold a razor-serious deadpan while comedic distractions try to crack your composure.',
     judgingImpact:
-        'Calibrated actors get precision smile-break detection; uncalibrated guests receive a fair +0.08 tolerance buffer.',
+        'Uses calibrated smile-break thresholds, with a fair +0.08 buffer for uncalibrated guests.',
     accentColor: Color(0xFFE11342),
     icon: Icons.sentiment_neutral_rounded,
   ),
@@ -91,9 +91,9 @@ const Map<FeatureTutorialKey, FeatureTutorialSpec> kFeatureTutorialRegistry =
     title: 'Co-Star Turn Beacon & Screen Test Duet',
     badgeTag: 'CO-STAR / DUET',
     whatItDoes:
-        'Alternates Cyan Co-Star dialogue with a warm-gold GET READY… echo guard before handing the floor cleanly to your Gold lines.',
+        'Alternates Cyan Co-Star lines with a gold GET READY cue before handing you the floor.',
     judgingImpact:
-        'Pauses dead-air and countdown clocks during Co-Star audio while preserving single-owner Android mic capture.',
+        'Pauses dead-air timers during Co-Star lines while keeping studio mic capture locked.',
     accentColor: Color(0xFF0CB6D4),
     icon: Icons.record_voice_over_rounded,
   ),
@@ -103,9 +103,9 @@ const Map<FeatureTutorialKey, FeatureTutorialSpec> kFeatureTutorialRegistry =
     title: 'Voice-Only Radio Drama Mode',
     badgeTag: 'AUDIO ONLY',
     whatItDoes:
-        'Turns off camera recording and spotlights pure voice acting, cadence contrast, and studio microphone projection.',
+        'Turns off camera capture to spotlight pure voice acting, cadence, and vocal projection.',
     judgingImpact:
-        'Shifts judging weight completely onto vocal prosody, dynamic dBFS range, and calibrated noise-floor clarity.',
+        'Shifts judging weight completely onto vocal prosody, dynamic range, and mic clarity.',
     accentColor: Color(0xFFA855F7),
     icon: Icons.mic_rounded,
   ),
@@ -115,9 +115,9 @@ const Map<FeatureTutorialKey, FeatureTutorialSpec> kFeatureTutorialRegistry =
     title: 'Multiplayer Fixed Timer & Backstage Lounge',
     badgeTag: 'MULTIPLAYER',
     whatItDoes:
-        'Locks every cast member to a fair 30s, 45s, or 60s countdown while rivals watch live and queue hype from Backstage.',
+        'Locks every actor to a synchronized 30s, 45s, or 60s clock while rivals watch live.',
     judgingImpact:
-        'Keeps multi-actor rounds synchronized with transparent AI, Peer, and Social judging weights totaling 100%.',
+        'Keeps cast rounds fair with transparent AI, Peer, and Social judging totaling 100%.',
     accentColor: Color(0xFFE11342),
     icon: Icons.timer_rounded,
   ),
@@ -127,9 +127,9 @@ const Map<FeatureTutorialKey, FeatureTutorialSpec> kFeatureTutorialRegistry =
     title: 'Biometric Calibration & Tri-Modal Judging',
     badgeTag: 'JUDGING ENGINE',
     whatItDoes:
-        'Personalizes facial delta thresholds and vocal dynamic range to your unique neutral face and room acoustics.',
+        'Personalizes facial delta thresholds and vocal dynamic range to your face and room.',
     judgingImpact:
-        'Unlocks the emerald CALIBRATED ✓ badge and feeds personalized baseline metrics directly into the AI Director panel.',
+        'Unlocks the emerald CALIBRATED ✓ badge and sends personalized baselines to the AI panel.',
     accentColor: Color(0xFF10B981),
     icon: Icons.auto_awesome_rounded,
   ),
@@ -200,17 +200,51 @@ class _FeatureTutorialTheaterState extends State<FeatureTutorialTheater>
     }
   }
 
+  Timer? _resumeRecoveryTimer;
+  bool _wasPausedByLifecycle = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final controller = _videoController;
-    if (controller == null || !controller.value.isInitialized) return;
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      unawaited(controller.pause());
-    } else if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(controller.play());
+      _resumeRecoveryTimer?.cancel();
+      _resumeRecoveryTimer = null;
+      _wasPausedByLifecycle = true;
+      final controller = _videoController;
+      if (controller != null && controller.value.isInitialized) {
+        unawaited(controller.pause());
+      }
+    } else if (state == AppLifecycleState.resumed &&
+        _wasPausedByLifecycle &&
+        mounted) {
+      _wasPausedByLifecycle = false;
+      _resumeRecoveryTimer?.cancel();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _resumeRecoveryTimer?.cancel();
+        _resumeRecoveryTimer = Timer(const Duration(milliseconds: 350), () {
+          if (!mounted) return;
+          unawaited(_recoverVideoAfterLifecycleResume());
+        });
+      });
+    }
+  }
+
+  Future<void> _recoverVideoAfterLifecycleResume() async {
+    final controller = _videoController;
+    if (controller == null || !controller.value.isInitialized) {
+      unawaited(_loadVideoForCurrentSpec());
+      return;
+    }
+    try {
+      await controller.setVolume(0.0);
+      await controller.play().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      if (mounted) {
+        unawaited(_loadVideoForCurrentSpec());
+      }
     }
   }
 
@@ -279,6 +313,8 @@ class _FeatureTutorialTheaterState extends State<FeatureTutorialTheater>
 
   @override
   void dispose() {
+    _resumeRecoveryTimer?.cancel();
+    _resumeRecoveryTimer = null;
     _loadGeneration += 1;
     WidgetsBinding.instance.removeObserver(this);
     _fallbackAnim.dispose();
@@ -540,11 +576,11 @@ class _FeatureTutorialTheaterState extends State<FeatureTutorialTheater>
                     Expanded(
                       child: Text(
                         spec.whatItDoes,
-                        maxLines: 2,
-                        overflow: TextOverflow.fade,
+                        maxLines: 3,
+                        softWrap: true,
                         style: const TextStyle(
-                          fontSize: 11.4,
-                          height: 1.28,
+                          fontSize: 11.2,
+                          height: 1.3,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFFF1F5F9),
                         ),
@@ -552,7 +588,7 @@ class _FeatureTutorialTheaterState extends State<FeatureTutorialTheater>
                     ),
                   ],
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 6),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -568,11 +604,11 @@ class _FeatureTutorialTheaterState extends State<FeatureTutorialTheater>
                     Expanded(
                       child: Text(
                         spec.judgingImpact,
-                        maxLines: 2,
-                        overflow: TextOverflow.fade,
+                        maxLines: 3,
+                        softWrap: true,
                         style: const TextStyle(
-                          fontSize: 11.2,
-                          height: 1.28,
+                          fontSize: 11.0,
+                          height: 1.3,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFFCBD5E1),
                         ),

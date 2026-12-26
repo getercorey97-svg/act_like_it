@@ -774,25 +774,36 @@ class ForensicVocalEngine extends ChangeNotifier {
   double _liveNoiseFloorDbfs = -56.0;
   int _activeVoicedFrameCount = 0;
   bool _enableVoiceProcessing = false;
-  bool _preferMicSource = false;
+  bool _preferMicSource = true;
   bool _manageBluetooth = false;
   bool _isRebindingRoute = false;
-  String _activeSourceLabel = 'camcorder';
+  String _activeSourceLabel = 'mic';
   String? _lastError;
+  final StreamController<Uint8List> _pcmBroadcastController =
+      StreamController<Uint8List>.broadcast();
+
+  /// Broadcast stream of raw 16kHz Mono PCM16 audio chunks from the single-owner
+  /// hardware microphone (`AndroidAudioSource.mic`), allowing the adaptive
+  /// teleprompter to measure 300–3400 Hz speech energy with ZERO second recorder.
+  Stream<Uint8List> get pcmChunkStream => _pcmBroadcastController.stream;
+
+  /// Human-readable hardware input badge for Forensic Vocal Calibration UI.
+  String get displaySourceBadge =>
+      kIsWeb ? 'SOURCE: WEB STUDIO MIC' : 'SOURCE: STUDIO MIC';
 
   static const List<({AndroidAudioSource source, String label})>
       _kAndroidFailoverChain = <({AndroidAudioSource source, String label})>[
-    (source: AndroidAudioSource.camcorder, label: 'camcorder'),
     (source: AndroidAudioSource.mic, label: 'mic'),
     (source: AndroidAudioSource.unprocessed, label: 'unprocessed'),
+    (source: AndroidAudioSource.camcorder, label: 'camcorder'),
   ];
 
   static const List<({AndroidAudioSource source, String label})>
       _kSoundstageMicFirstFailoverChain =
       <({AndroidAudioSource source, String label})>[
-    (source: AndroidAudioSource.camcorder, label: 'camcorder'),
     (source: AndroidAudioSource.mic, label: 'mic'),
     (source: AndroidAudioSource.unprocessed, label: 'unprocessed'),
+    (source: AndroidAudioSource.camcorder, label: 'camcorder'),
   ];
 
   List<({AndroidAudioSource source, String label})> get _activeFailoverChain =>
@@ -1049,6 +1060,12 @@ class ForensicVocalEngine extends ChangeNotifier {
   void _onPcmChunk(Uint8List chunk) {
     if (_isDisposed || !_isStreaming || chunk.isEmpty) return;
 
+    if (!_pcmBroadcastController.isClosed && _pcmBroadcastController.hasListener) {
+      try {
+        _pcmBroadcastController.add(chunk);
+      } catch (_) {}
+    }
+
     if (_captureTakeBuffer && _capturedBytesLen < _kMaxCapturedPcmBytes) {
       final int remaining = _kMaxCapturedPcmBytes - _capturedBytesLen;
       if (chunk.length <= remaining) {
@@ -1241,13 +1258,71 @@ class ForensicVocalEngine extends ChangeNotifier {
     }
   }
 
+  /// Runs a silent ambient room-noise sniff (default `1.5s`) over the
+  /// single-owner 16 kHz PCM stream (`AndroidAudioSource.mic`) and returns the
+  /// median room floor dBFS (`-66.0..-30.0`). Reuses the live stream if already
+  /// open, or starts/stops cleanly if idle.
+  Future<double> runAmbientRoomNoiseSniff({
+    Duration duration = const Duration(milliseconds: 1500),
+  }) async {
+    if (_isDisposed) return _liveNoiseFloorDbfs;
+    final bool wasAlreadyStreaming = _isStreaming;
+    if (!wasAlreadyStreaming) {
+      final bool started = await startStreaming(
+        captureWavBufferForGemini: false,
+        resetFrames: true,
+        enableVoiceProcessing: true,
+        preferMicSource: true,
+      ).timeout(const Duration(seconds: 3), onTimeout: () => false);
+      if (!started) return _liveNoiseFloorDbfs;
+    }
+
+    final List<double> samples = <double>[];
+    final Completer<void> done = Completer<void>();
+    final Timer sampler = Timer.periodic(
+      const Duration(milliseconds: 75),
+      (_) {
+        if (_isDisposed) return;
+        final double db = _liveDbfs;
+        if (db.isFinite && db > -71.5) {
+          samples.add(db.clamp(-68.0, -24.0).toDouble());
+        }
+      },
+    );
+    final Timer endTimer = Timer(duration, () {
+      if (!done.isCompleted) done.complete();
+    });
+
+    await done.future;
+    sampler.cancel();
+    endTimer.cancel();
+
+    if (!wasAlreadyStreaming) {
+      await stopStreaming();
+    }
+
+    if (samples.isEmpty) {
+      return _liveNoiseFloorDbfs.clamp(-66.0, -30.0).toDouble();
+    }
+    samples.sort();
+    // Use the 45th-percentile (robust lower-median) so an accidental cough or
+    // chair scrape does not skew the room floor upward.
+    final int idx = ((samples.length - 1) * 0.45).round().clamp(0, samples.length - 1).toInt();
+    final double medianFloor = samples[idx].clamp(-66.0, -30.0).toDouble();
+    _liveNoiseFloorDbfs = medianFloor;
+    notifyListeners();
+    return medianFloor;
+  }
+
   Future<void> stopStreaming() async {
     _isStreaming = false;
     _failoverTimer?.cancel();
     _failoverTimer = null;
     _webPollTimer?.cancel();
     _webPollTimer = null;
-    await _pcmSub?.cancel();
+    try {
+      await _pcmSub?.cancel().timeout(const Duration(seconds: 2));
+    } catch (_) {}
     _pcmSub = null;
     if (kIsWeb) {
       try {
@@ -1255,8 +1330,11 @@ class ForensicVocalEngine extends ChangeNotifier {
       } catch (_) {}
     } else {
       try {
-        if (await _recorder.isRecording()) {
-          await _recorder.stop();
+        final bool recording = await _recorder
+            .isRecording()
+            .timeout(const Duration(seconds: 2), onTimeout: () => false);
+        if (recording) {
+          await _recorder.stop().timeout(const Duration(seconds: 2));
         }
       } catch (_) {}
     }
@@ -1266,6 +1344,9 @@ class ForensicVocalEngine extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     unawaited(stopStreaming());
+    if (!_pcmBroadcastController.isClosed) {
+      unawaited(_pcmBroadcastController.close());
+    }
     try {
       unawaited(_recorder.dispose());
     } catch (_) {}

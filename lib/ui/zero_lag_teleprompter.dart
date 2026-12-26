@@ -42,6 +42,7 @@ class ZeroLagTeleprompter extends StatefulWidget {
   final double liveMicDbfs;
   final double noiseFloorDbfs;
   final String duetLeadBText;
+  final bool isPracticeRunMode;
 
   const ZeroLagTeleprompter({
     super.key,
@@ -61,6 +62,7 @@ class ZeroLagTeleprompter extends StatefulWidget {
     this.liveMicDbfs = -72.0,
     this.noiseFloorDbfs = -52.0,
     this.duetLeadBText = '',
+    this.isPracticeRunMode = false,
   });
 
   /// Converts verbose bracketed `[STAGE CUES]` into glanceable micro-chips
@@ -107,6 +109,20 @@ class ZeroLagTeleprompter extends StatefulWidget {
         lower.contains('wait')) {
       return '⏸ 1s BEAT';
     }
+    if (lower.contains('chuckle') ||
+        lower.contains('chuckling') ||
+        lower.contains('warm') && lower.contains('laugh')) {
+      return '😊 WARM CHUCKLE';
+    }
+    if (lower.contains('smile') || lower.contains('grin')) {
+      return '😊 WARM SMILE';
+    }
+    if (lower.contains('laugh') || lower.contains('giggle')) {
+      return '😄 LAUGH';
+    }
+    if (lower.contains('sigh') || lower.contains('exhale')) {
+      return '😮‍💨 SOFT SIGH';
+    }
     if (lower.contains('freeze') ||
         lower.contains('hold') ||
         lower.contains('stone') ||
@@ -115,14 +131,16 @@ class ZeroLagTeleprompter extends StatefulWidget {
       return '😐 HOLD';
     }
     final shortUpper = cleaned.toUpperCase();
-    if (shortUpper.length <= 14) {
-      return '✦ $shortUpper';
-    }
     final firstSegment = shortUpper.split(RegExp(r'[·—,-]')).first.trim();
-    if (firstSegment.isNotEmpty && firstSegment.length <= 14) {
-      return '✦ $firstSegment';
-    }
-    return '✦ ${shortUpper.substring(0, 12)}';
+    final List<String> words = firstSegment
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return null;
+    // Never slice mid-word: emit up to 2 complete words cleanly.
+    final String conciseTwoWords =
+        words.length <= 2 ? words.join(' ') : '${words[0]} ${words[1]}';
+    return '✦ $conciseTwoWords';
   }
 
   @override
@@ -271,23 +289,38 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter>
                 ? const Color(0xFFFFD700).withValues(alpha: 0.68)
                 : const Color(0xFFF5DEB3).withValues(alpha: 0.22);
 
+    final bool isPractice = widget.isPracticeRunMode;
+    final EdgeInsets outerPadding = isPractice
+        ? EdgeInsets.zero
+        : EdgeInsets.fromLTRB(
+            10,
+            isTop ? 62 : 0,
+            10,
+            isTop ? 0 : 72,
+          );
+    // Keep live Under-Lens Teleprompter text 48px clear of the right-side 💡 tip button.
+    final EdgeInsets containerPadding = isPractice
+        ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+        : (isTop
+            ? const EdgeInsets.only(left: 12, right: 48, top: 8, bottom: 8)
+            : const EdgeInsets.fromLTRB(12, 8, 12, 8));
+
     return Align(
-      alignment: isTop ? Alignment.topCenter : Alignment.bottomCenter,
+      alignment: isPractice
+          ? Alignment.center
+          : (isTop ? Alignment.topCenter : Alignment.bottomCenter),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          10,
-          isTop ? 62 : 0,
-          10,
-          isTop ? 0 : 72,
-        ),
+        padding: outerPadding,
         child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: maxStripHeight,
-            maxWidth: 560,
-          ),
+          constraints: isPractice
+              ? const BoxConstraints(maxWidth: 600)
+              : BoxConstraints(
+                  maxHeight: maxStripHeight,
+                  maxWidth: 560,
+                ),
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(12, 7, 12, 8),
+            padding: containerPadding,
             decoration: BoxDecoration(
               color: const Color(0xFF07090E).withValues(alpha: clampedOpacity),
               borderRadius: BorderRadius.circular(14),
@@ -306,7 +339,7 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter>
               ],
             ),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisSize: isPractice ? MainAxisSize.max : MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Co-Star cue line OR calm Pause Coaching micro-pill
@@ -470,9 +503,15 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter>
                   child: SingleChildScrollView(
                     controller: _scrollController,
                     physics: const ClampingScrollPhysics(),
+                    padding: isPractice
+                        ? const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 18,
+                          )
+                        : const EdgeInsets.symmetric(vertical: 2),
                     child: Wrap(
                       spacing: 5,
-                      runSpacing: 3,
+                      runSpacing: isPractice ? 6 : 3,
                       alignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: tokens.map((token) {

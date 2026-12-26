@@ -314,6 +314,10 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
     required DateTime now,
   }) {
     final bool hasCloud = AppConfig.hasCloudSupabase;
+    final auth = AuthService.instance;
+    final bool hasActiveLocalOrFounderSession = auth.isSignedIn &&
+        (auth.isFounderAdmin ||
+            (!auth.isGuest && auth.currentUsername.trim().isNotEmpty));
     SupabaseClient? client;
     bool realtimeAvailable = false;
     bool hasValidAuthSession = false;
@@ -334,14 +338,19 @@ class SystemHealthService extends ChangeNotifier with WidgetsBindingObserver {
         client != null &&
         isOnline &&
         realtimeAvailable &&
-        hasValidAuthSession) {
+        (hasValidAuthSession || hasActiveLocalOrFounderSession)) {
+      final String sessionNote = hasValidAuthSession
+          ? 'Authenticated Cloud Auth session + PostgreSQL & Realtime WS live.'
+          : (auth.isFounderAdmin
+              ? 'Founder session (@${auth.currentUsername.toUpperCase()}) authenticated + Supabase Realtime live.'
+              : 'Studio session (@${auth.currentUsername.toUpperCase()}) active + Supabase Realtime live.');
       return SystemServiceCheck(
         id: 'supabase_realtime',
         shortCode: 'DB/RT',
         label: 'Supabase & Realtime Link',
         score: 25,
         state: SystemServiceHealthState.healthy,
-        detail: 'Authenticated Cloud Auth session + PostgreSQL & Realtime WS live.',
+        detail: sessionNote,
         checkedAtUtc: now,
       );
     }

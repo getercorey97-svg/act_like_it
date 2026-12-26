@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../main.dart';
 import '../biometrics/calibration_persistence_service.dart';
+import '../camera/voice_teleprompter_aligner.dart';
 
 /// Immutable snapshot of an actor's persistent profile, Red Carpet
 /// questionnaire answers, 18+ age-gate birth year, Acting DNA, and AI Token balance.
@@ -1114,8 +1115,43 @@ class AuthService extends ChangeNotifier {
     } catch (e) {
       _lastError = e.toString();
     } finally {
+      _wireAdaptiveTeleprompterStoreHook();
+      unawaited(_hydrateAdaptiveTeleprompterForCurrentProfile());
       _setLoading(false);
     }
+  }
+
+  void _wireAdaptiveTeleprompterStoreHook() {
+    AdaptiveTeleprompterProfileStore.instance.onCloudSyncHook =
+        (AdaptiveTeleprompterProfile teleprompterProfile) async {
+      final current = _currentProfile;
+      if (current == null || !AppConfig.hasCloudSupabase) return;
+      if (current.userId != teleprompterProfile.profileId) return;
+      final mergedUpgrades = <String, dynamic>{
+        ...current.characterUpgrades,
+        'adaptive_teleprompter_v1': teleprompterProfile.toJson(),
+      };
+      try {
+        await Supabase.instance.client.from('profiles').update(
+          <String, dynamic>{'character_upgrades': mergedUpgrades},
+        ).eq('id', current.userId).timeout(const Duration(seconds: 4));
+      } catch (_) {
+        // Offline / RLS / guest mode — local SharedPreferences already persisted.
+      }
+    };
+  }
+
+  Future<void> _hydrateAdaptiveTeleprompterForCurrentProfile() async {
+    final profile = _currentProfile;
+    final String pid = profile?.userId ?? 'local-s26-actor';
+    final dynamic cloudRaw =
+        profile?.characterUpgrades['adaptive_teleprompter_v1'];
+    final Map<String, dynamic>? cloudJson =
+        cloudRaw is Map ? Map<String, dynamic>.from(cloudRaw) : null;
+    await AdaptiveTeleprompterProfileStore.instance.loadForProfile(
+      pid,
+      cloudFallbackJson: cloudJson,
+    );
   }
 
   /// Switches the active profile across the entire app immediately.
@@ -1127,6 +1163,7 @@ class AuthService extends ChangeNotifier {
 
     _currentProfile = target;
     await _writeLocalProfile(target);
+    unawaited(_hydrateAdaptiveTeleprompterForCurrentProfile());
     notifyListeners();
     return target;
   }
@@ -1706,6 +1743,7 @@ class AuthService extends ChangeNotifier {
       startForceLogoutMonitor();
     }
     await _writeLocalProfile(profile);
+    unawaited(_hydrateAdaptiveTeleprompterForCurrentProfile());
     notifyListeners();
 
     if (!AppConfig.hasCloudSupabase) return;

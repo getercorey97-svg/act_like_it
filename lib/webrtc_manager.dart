@@ -296,7 +296,7 @@ class WebRtcStageManager extends ChangeNotifier {
     if (controller == null) return;
     try {
       if (controller.value.isInitialized && controller.value.isStreamingImages) {
-        await controller.stopImageStream();
+        await controller.stopImageStream().timeout(const Duration(seconds: 2));
       }
     } catch (_) {}
   }
@@ -445,7 +445,7 @@ class WebRtcStageManager extends ChangeNotifier {
     _safeNotifyListeners();
     await _stopHardwareImageStreamSafely(previousController);
     try {
-      await previousController?.dispose();
+      await previousController?.dispose().timeout(const Duration(seconds: 2));
     } catch (_) {}
 
     if (_isDisposed) return;
@@ -473,11 +473,11 @@ class WebRtcStageManager extends ChangeNotifier {
         imageFormatGroup: preferredFormat,
       );
       try {
-        await candidate.initialize();
+        await candidate.initialize().timeout(const Duration(seconds: 3));
         return candidate;
       } catch (_) {
         try {
-          await candidate.dispose();
+          await candidate.dispose().timeout(const Duration(seconds: 2));
         } catch (_) {}
         return null;
       }
@@ -802,7 +802,11 @@ class WebRtcStageManager extends ChangeNotifier {
     _stopLiveKitTelemetryLoop();
     _facialTelemetryEngine.stopTake();
     _audioProsodySampler.stopTake();
-    unawaited(_forensicVocalEngine.stopStreaming());
+    try {
+      await _forensicVocalEngine
+          .stopStreaming()
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
     if (_isRecordingTake && !_isFinishingTake) {
       await finishRecordingTake();
       return;
@@ -813,10 +817,12 @@ class WebRtcStageManager extends ChangeNotifier {
     _safeNotifyListeners();
     await _stopHardwareImageStreamSafely(oldCam);
     try {
-      await oldCam?.setFlashMode(hw_cam.FlashMode.off);
+      await oldCam
+          ?.setFlashMode(hw_cam.FlashMode.off)
+          .timeout(const Duration(seconds: 2));
     } catch (_) {}
     try {
-      await oldCam?.dispose();
+      await oldCam?.dispose().timeout(const Duration(seconds: 2));
     } catch (_) {}
   }
 
@@ -1212,15 +1218,21 @@ class WebRtcStageManager extends ChangeNotifier {
 
     if (_forensicVocalEngine.isStreaming || _forensicVocalEngine.frameCount > 0) {
       try {
-        await _forensicVocalEngine.stopStreaming();
+        await _forensicVocalEngine
+            .stopStreaming()
+            .timeout(const Duration(seconds: 2));
         _lastForensicVocalSummary = _forensicVocalEngine.buildSummary(
           knownNoiseFloorDbfs:
               _loadedVocalProfile?.fusedTemplate?.noiseFloorDbfs.mean,
         );
-        final Uint8List wav =
-            await _forensicVocalEngine.exportCapturedTakeWavBytesAsync(
-          maxBytes: 1450 * 1024,
-        );
+        final Uint8List wav = await _forensicVocalEngine
+            .exportCapturedTakeWavBytesAsync(
+              maxBytes: 1450 * 1024,
+            )
+            .timeout(
+              const Duration(seconds: 2),
+              onTimeout: () => Uint8List(0),
+            );
         _lastForensicTakeWavBytes = wav.isNotEmpty ? wav : null;
       } catch (_) {}
     }
@@ -1234,15 +1246,21 @@ class WebRtcStageManager extends ChangeNotifier {
         await _stopHardwareImageStreamSafely(cam);
         if (cam.value.isRecordingVideo) {
           try {
-            final xfile = await cam.stopVideoRecording();
+            final xfile = await cam
+                .stopVideoRecording()
+                .timeout(const Duration(seconds: 2));
             _isRecordingTake = false;
             recordedPath = xfile.path;
             _lastRecordedVideoPath = recordedPath;
-            recordedBytes = await xfile.readAsBytes();
+            recordedBytes = await xfile
+                .readAsBytes()
+                .timeout(const Duration(seconds: 2));
           } catch (_) {}
         }
         try {
-          await cam.setFlashMode(hw_cam.FlashMode.off);
+          await cam
+              .setFlashMode(hw_cam.FlashMode.off)
+              .timeout(const Duration(seconds: 2));
         } catch (_) {}
       }
 
@@ -1254,7 +1272,7 @@ class WebRtcStageManager extends ChangeNotifier {
       _isRearTorchEnabled = false;
       _safeNotifyListeners();
       try {
-        await oldController?.dispose();
+        await oldController?.dispose().timeout(const Duration(seconds: 2));
       } catch (_) {}
 
       return (filePath: recordedPath, bytes: recordedBytes);
@@ -1278,22 +1296,29 @@ class WebRtcStageManager extends ChangeNotifier {
     }
   }
 
-  /// Restores hardware camera preview cleanly after the app returns from true backgrounding.
+  /// Restores hardware camera preview cleanly after the app returns from true
+  /// backgrounding or a phone call by tearing down any stale SurfaceTexture
+  /// and cleanly rebuilding `CameraController` (never calling `resumePreview()`).
   Future<void> resumeCameraPreviewAfterBackground() async {
     if (_isDisposed ||
         _isVoiceOnlyMode ||
+        !_isCameraEnabled ||
         _role != SfuParticipantRole.activePerformer ||
         _liveKitOwnsHardwareCamera) {
       return;
     }
-    if (_hwCameraController == null ||
-        !_hwCameraController!.value.isInitialized) {
-      await _initializeHardwareCamera();
-    } else if (_isCameraEnabled) {
-      try {
-        await _hwCameraController!.resumePreview();
-      } catch (_) {}
-    }
+    final oldCam = _hwCameraController;
+    _hwCameraController = null;
+    _isRecordingTake = false;
+    _safeNotifyListeners();
+    await _stopHardwareImageStreamSafely(oldCam);
+    try {
+      await oldCam?.dispose().timeout(const Duration(seconds: 2));
+    } catch (_) {}
+    if (_isDisposed) return;
+    try {
+      await _initializeHardwareCamera().timeout(const Duration(seconds: 3));
+    } catch (_) {}
     _safeNotifyListeners();
   }
 
@@ -1356,15 +1381,25 @@ class WebRtcStageManager extends ChangeNotifier {
     _isCameraEnabled = !_isCameraEnabled;
     _safeNotifyListeners();
 
-    final cam = _hwCameraController;
-    if (cam != null && cam.value.isInitialized) {
-      try {
-        if (_isCameraEnabled) {
-          await cam.resumePreview();
-        } else {
-          await cam.pausePreview();
+    if (!_liveKitOwnsHardwareCamera && !_isVoiceOnlyMode) {
+      if (_isCameraEnabled) {
+        if (_hwCameraController == null ||
+            !_hwCameraController!.value.isInitialized) {
+          try {
+            await _initializeHardwareCamera()
+                .timeout(const Duration(seconds: 3));
+          } catch (_) {}
         }
-      } catch (_) {}
+      } else {
+        final oldCam = _hwCameraController;
+        _hwCameraController = null;
+        _isRearTorchEnabled = false;
+        _safeNotifyListeners();
+        await _stopHardwareImageStreamSafely(oldCam);
+        try {
+          await oldCam?.dispose().timeout(const Duration(seconds: 2));
+        } catch (_) {}
+      }
     }
 
     try {
@@ -1660,6 +1695,14 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   Timer? _curveballForeshadowTimer;
   Timer? _finalLookHoldTimer;
   double _wrappingHoldProgress = 0.0;
+  final ValueNotifier<double> _wrappingHoldProgressNotifier =
+      ValueNotifier<double>(0.0);
+  bool _isWrappingTake = false;
+  bool _needsMediaRebuildOnResume = false;
+  Timer? _lifecycleResumeTimer;
+  int _lastStageUiRebuildMs = 0;
+  int _lastVoiceUiRebuildMs = 0;
+  bool _isRoomNoiseSniffRunning = false;
   String _completedProgressStage = 'Saving clip...';
 
   // Countdown & legacy rules timer handles
@@ -1745,9 +1788,11 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   // Prevent duplicate verdict navigation between auto-cut & broadcast
   bool _isNavigatingToVerdict = false;
 
-  // VU Meter Dynamic Dancing Animation
+  // VU Meter Dynamic Dancing Animation (isolated ValueNotifier — zero root setState)
   Timer? _vuModulationTimer;
   double _vuDancingOffset = 0.0;
+  final ValueNotifier<double> _vuDancingOffsetNotifier =
+      ValueNotifier<double>(0.0);
 
   // Pro Studio Optics HUD State (Tap-to-Focus Reticle, Exposure Slider, Pinch-to-Zoom Pill)
   Offset? _focusReticleNormalized;
@@ -1953,7 +1998,13 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         }
       });
     }
-    setState(() {});
+    // ZeroLagTeleprompter listens directly to _voiceAligner; throttle root HUD
+    // rebuilds to <= 15 Hz (>= 66ms) so CameraX & UI thread never saturate.
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastVoiceUiRebuildMs >= 66) {
+      _lastVoiceUiRebuildMs = nowMs;
+      setState(() {});
+    }
   }
 
   Future<void> _enableStageWakelock() async {
@@ -2094,6 +2145,33 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
   }
 
+  Future<void> _runSilentPreTakeRoomNoiseSniff() async {
+    if (!mounted || _isRoomNoiseSniffRunning) return;
+    _isRoomNoiseSniffRunning = true;
+    try {
+      await _stageManager.startPreTakeHardwareProbe();
+      if (!mounted || _stagePhase != SoundstagePhase.scriptPrep) return;
+      final double lockedFloorDb = await _stageManager.forensicVocalEngine
+          .runAmbientRoomNoiseSniff(
+            duration: const Duration(milliseconds: 1500),
+          )
+          .timeout(
+            const Duration(milliseconds: 2200),
+            onTimeout: () =>
+                _stageManager.forensicVocalEngine.liveNoiseFloorDbfs,
+          );
+      if (!mounted) return;
+      _voiceAligner.applyAmbientRoomFloorDb(lockedFloorDb);
+      setState(() {});
+    } catch (_) {
+    } finally {
+      _isRoomNoiseSniffRunning = false;
+      if (mounted) {
+        setState(() {});
+      }
+    }
+  }
+
   /// Enters the untimed Script Prep & Rehearsal Gate (camera recording OFF,
   /// countdown PAUSED). Unlimited time in Single-Player Story Mode, Quick Play,
   /// and Couch Pass & Play; optional 60s host-safe cap only in online rooms.
@@ -2105,7 +2183,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _rulesBriefingTimer = null;
     _onlinePrepCapTimer?.cancel();
     _onlinePrepCapTimer = null;
-    unawaited(_voiceAligner.stopListening());
+    _isWrappingTake = false;
+    _voiceAligner.detachPcmStream();
+    unawaited(_voiceAligner.resetForNewTake());
     unawaited(_dialogueDirector.stopAllDialogue());
     _dialogueDirector.resetForNewTake();
     _syncLocalObserverState('PRE-ROLL');
@@ -2114,6 +2194,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     final liveDialogue = _resolveLiveDialogueExpectation(scene);
     _teleprompterWordKeys.clear();
     _lastScrolledWordIndex = -1;
+    _voiceAligner.applyAdaptiveProfile(
+      AdaptiveTeleprompterProfileStore.instance.activeProfile,
+    );
     _voiceAligner.prepareScript(
       _resolvePlayerScriptForTeleprompter(scene),
       voiceBaseline: _loadedVoiceBaseline,
@@ -2136,8 +2219,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       );
     }
 
-    // Phase 2 Feature 1: Start lightweight Pre-Take Face Lighting & Mic Probe
-    unawaited(_stageManager.startPreTakeHardwareProbe());
+    // Start Pre-Take Face Lighting & Mic Probe + silent 1.5s Room Noise Auto-Sniff
+    unawaited(_runSilentPreTakeRoomNoiseSniff());
 
     if (!mounted) return;
     setState(() {
@@ -2182,6 +2265,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     }
     if (_isPracticeRunActive) {
       _isPracticeRunActive = false;
+      unawaited(_voiceAligner.recordCompletedTakeForSelfLearning());
+      _voiceAligner.detachPcmStream();
       unawaited(_voiceAligner.stopListening());
     }
     _isReleasingPreTakeProbe = true;
@@ -2193,14 +2278,19 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   }
 
   /// Zero-token on-device Practice Run (Solo `scriptPrep` only):
-  /// runs the voice-synced teleprompter locally with mic STT only (no camera
-  /// recording, 0 cloud AI tokens) and lets the actor tap "READY TO ROLL FOR REAL".
+  /// runs the exact same unified Per-User Adaptive Voice-Teleprompter Engine
+  /// attached to the single-owner 16 kHz PCM stream (no camera recording,
+  /// 0 cloud AI tokens) and lets the actor tap "READY TO ROLL FOR REAL".
   Future<void> _startLocalPracticeRun() async {
     if (_stagePhase != SoundstagePhase.scriptPrep || _isPracticeRunActive) {
       return;
     }
     HapticFeedback.selectionClick();
     await _dialogueDirector.stopAllDialogue();
+    await _voiceAligner.resetForNewTake();
+    _voiceAligner.applyAdaptiveProfile(
+      AdaptiveTeleprompterProfileStore.instance.activeProfile,
+    );
     final scene = widget.lobbySession.activeScene;
     _voiceAligner.prepareScript(
       _resolvePlayerScriptForTeleprompter(scene),
@@ -2208,12 +2298,25 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       autoPaceFallback: false,
       takeDurationMs: _activeTakeCeilingSeconds * 1000,
     );
+    if (!_stageManager.forensicVocalEngine.isStreaming &&
+        !_stageManager.liveKitOwnsHardwareCamera &&
+        _stageManager.isMicEnabled) {
+      await _stageManager.forensicVocalEngine.startStreaming(
+        captureWavBufferForGemini: false,
+        resetFrames: false,
+        enableVoiceProcessing: true,
+        preferMicSource: true,
+      );
+    }
+    _voiceAligner.attachPcmStream(
+      _stageManager.forensicVocalEngine.pcmChunkStream,
+    );
     if (!mounted) return;
     setState(() {
       _isPracticeRunActive = true;
     });
     await _voiceAligner.startListening(
-      liveMicDbProvider: () => _stageManager.audioProsodySampler.livePreviewDb,
+      liveMicDbProvider: () => _stageManager.sampleLiveMicrophoneDb().db,
       mouthMotionProvider: () =>
           _stageManager.facialTelemetryEngine.hasRecentMouthActivity,
       startPausedForCoStar: false,
@@ -2225,6 +2328,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   Future<void> _stopLocalPracticeRun({bool rollImmediately = false}) async {
     if (!_isPracticeRunActive) return;
+    await _voiceAligner.recordCompletedTakeForSelfLearning();
+    _voiceAligner.detachPcmStream();
     await _voiceAligner.stopListening();
     if (!mounted) return;
     setState(() {
@@ -2544,21 +2649,27 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _curveballForeshadowTimer = null;
     _finalLookHoldTimer?.cancel();
     _finalLookHoldTimer = null;
+    _voiceAligner.detachPcmStream();
+    _voiceAligner.applyAdaptiveProfile(
+      AdaptiveTeleprompterProfileStore.instance.activeProfile,
+    );
     _voiceAligner.prepareScript(
       _resolvePlayerScriptForTeleprompter(scene),
       voiceBaseline: _loadedVoiceBaseline,
       autoPaceFallback:
           GameSettingsModal.latestConfig.teleprompterAutoPaceFallback,
       takeDurationMs: takeCeilingSecs * 1000,
-      preserveActiveTakeProgress: _stagePhase == SoundstagePhase.rolling,
+      preserveActiveTakeProgress: false,
     );
 
+    _isWrappingTake = false;
+    _wrappingHoldProgress = 0.0;
+    _wrappingHoldProgressNotifier.value = 0.0;
     setState(() {
       _stagePhase = SoundstagePhase.rolling;
       _isPracticeRunActive = false;
       _curveballForeshadowActive = false;
       _curveballForeshadowCountdown = 2;
-      _wrappingHoldProgress = 0.0;
       if (_isLocalDevicePerformer) {
         _activePanoramicTab = 1;
       }
@@ -2634,6 +2745,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         !_stageManager.liveKitOwnsHardwareCamera &&
         _stageManager.isMicEnabled;
 
+    _voiceAligner.attachPcmStream(
+      _stageManager.forensicVocalEngine.pcmChunkStream,
+    );
     unawaited(
       _voiceAligner.startListening(
         liveMicDbProvider: () => _stageManager.sampleLiveMicrophoneDb().db,
@@ -2715,19 +2829,23 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         final double vuVisualDelta = liveMic.isHardware
             ? ((liveSampleDb + 32.0) * 0.35).clamp(-10.0, 10.0).toDouble()
             : (randomJitter * 0.2);
-        setState(() {
-          _vuDancingOffset = vuVisualDelta;
-        });
+        // Decoupled ValueNotifier update: zero root setState() at 10 Hz during rolling!
+        _vuDancingOffset = vuVisualDelta;
+        _vuDancingOffsetNotifier.value = vuVisualDelta;
       }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // NEVER pause or tear down the camera on brief AppLifecycleState.inactive
-    // blips (notification shade, gesture bar, volume HUD) during live takes.
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _lifecycleResumeTimer?.cancel();
+      _lifecycleResumeTimer = null;
+      _needsMediaRebuildOnResume = true;
+      _voiceAligner.detachPcmStream();
+      unawaited(_voiceAligner.stopListening());
       unawaited(_dialogueDirector.stopAllDialogue());
       try {
         unawaited(WakelockPlus.disable());
@@ -2735,8 +2853,27 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       unawaited(_stageManager.suspendHardwareForBackground());
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_enableStageWakelock());
-      unawaited(_stageManager.resumeCameraPreviewAfterBackground());
+      if (_needsMediaRebuildOnResume) {
+        _needsMediaRebuildOnResume = false;
+        _lifecycleResumeTimer?.cancel();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _lifecycleResumeTimer = Timer(const Duration(milliseconds: 350), () {
+            if (!mounted) return;
+            unawaited(
+              _stageManager
+                  .resumeCameraPreviewAfterBackground()
+                  .timeout(const Duration(seconds: 3))
+                  .catchError((_) {}),
+            );
+          });
+        });
+      }
     } else if (state == AppLifecycleState.detached) {
+      _lifecycleResumeTimer?.cancel();
+      _lifecycleResumeTimer = null;
+      _voiceAligner.detachPcmStream();
+      unawaited(_voiceAligner.stopListening());
       unawaited(_dialogueDirector.stopAllDialogue());
       try {
         unawaited(WakelockPlus.disable());
@@ -2822,21 +2959,24 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   /// reading `HOLD YOUR EXPRESSION… CUT!` and flags the closing steady
   /// expression frame for `FacialTelemetryEngine`'s Peak-Delta keyframe selector.
   void _enterFinalLookHoldWrapping() {
-    if (_stagePhase == SoundstagePhase.wrapping ||
+    if (_isWrappingTake ||
+        _stagePhase == SoundstagePhase.wrapping ||
         _stagePhase == SoundstagePhase.completed ||
         _stageManager.isFinishingTake ||
         _isNavigatingToVerdict ||
         !mounted) {
       return;
     }
+    _isWrappingTake = true;
     _curveballForeshadowTimer?.cancel();
     _curveballForeshadowTimer = null;
     _autoCutTriggeredAt30s = true;
+    _wrappingHoldProgress = 0.0;
+    _wrappingHoldProgressNotifier.value = 0.0;
     HapticFeedback.mediumImpact();
     setState(() {
       _stagePhase = SoundstagePhase.wrapping;
       _curveballForeshadowActive = false;
-      _wrappingHoldProgress = 0.0;
     });
     final int holdStartMs = _stageManager.performanceElapsedSeconds * 1000;
     int ticks = 0;
@@ -2855,10 +2995,9 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           holdStartMs + 900,
         );
       }
-      setState(() {
-        _wrappingHoldProgress =
-            (ticks / totalTicks).clamp(0.0, 1.0).toDouble();
-      });
+      final double progress = (ticks / totalTicks).clamp(0.0, 1.0).toDouble();
+      _wrappingHoldProgress = progress;
+      _wrappingHoldProgressNotifier.value = progress;
       if (ticks >= totalTicks) {
         timer.cancel();
         _stageManager.facialTelemetryEngine.markFinalLookHoldWindow(
@@ -2997,7 +3136,13 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       _stagePhase = SoundstagePhase.completed;
     }
     unawaited(_dialogueDirector.stopAllDialogue());
-    await _voiceAligner.stopListening();
+    unawaited(_voiceAligner.recordCompletedTakeForSelfLearning());
+    _voiceAligner.detachPcmStream();
+    try {
+      await _voiceAligner
+          .stopListening()
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
     final VoiceTeleprompterReport voiceReport = _voiceAligner.buildReport();
 
     SoundstageAudioController.instance.playClapperSnap();
@@ -3296,7 +3441,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
       _enterFinalLookHoldWrapping();
       return;
     }
-    setState(() {});
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastStageUiRebuildMs >= 66 ||
+        _stagePhase != SoundstagePhase.rolling) {
+      _lastStageUiRebuildMs = nowMs;
+      setState(() {});
+    }
   }
 
   double get _latestAudioDb {
@@ -3325,12 +3475,16 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     _improvTwistCompactTimer?.cancel();
     _curveballForeshadowTimer?.cancel();
     _finalLookHoldTimer?.cancel();
+    _lifecycleResumeTimer?.cancel();
     _focusReticleTimer?.cancel();
     _zoomPillTimer?.cancel();
     _audioRoutePillTimer?.cancel();
+    _vuDancingOffsetNotifier.dispose();
+    _wrappingHoldProgressNotifier.dispose();
     _audioRouteMonitor.dispose();
     _panoramicPageController.dispose();
     _stageKeyboardFocusNode.dispose();
+    _voiceAligner.detachPcmStream();
     _voiceAligner.removeListener(_onVoiceOrDialogueUpdated);
     _voiceAligner.dispose();
     _dialogueDirector.canPlayPrepBriefing = null;
@@ -4747,43 +4901,55 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             _buildStageControlBar(isPerformer),
             const SizedBox(height: 14),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 color: const Color(0xFF111624),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFF1E293B)),
               ),
-              child: SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                activeThumbColor: const Color(0xFF0CB6D4),
-                title: const Text(
-                  'Auto-Pace Fallback (No-STT Browser)',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                  ),
-                ),
-                subtitle: Text(
-                  _voiceAligner.isSpeechAvailable
-                      ? 'Live Speech Recognition ACTIVE · Voice-synced highlighting locked.'
-                      : 'Speech recognition unavailable here — advance lines only while live mic voice exceeds room floor.',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: Color(0xFF94A3B8),
-                  ),
-                ),
-                value: GameSettingsModal
-                    .latestConfig.teleprompterAutoPaceFallback,
-                onChanged: (val) {
-                  HapticFeedback.selectionClick();
-                  GameSettingsModal.latestConfig =
-                      GameSettingsModal.latestConfig.copyWith(
-                    teleprompterAutoPaceFallback: val,
+              child: ValueListenableBuilder<AdaptiveTeleprompterProfile>(
+                valueListenable:
+                    AdaptiveTeleprompterProfileStore.instance.profileNotifier,
+                builder: (context, profile, _) {
+                  final double floorDb = _voiceAligner.isRoomFloorAutoLocked
+                      ? _voiceAligner.ambientRoomFloorDbfs
+                      : profile.lastAmbientRoomFloorDb;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.graphic_eq_rounded,
+                            size: 16,
+                            color: Color(0xFF0CB6D4),
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Adaptive Voice-Sync Engine',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          _buildAdaptivePaceTrimChip(),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Room Floor ${floorDb.toStringAsFixed(0)}dB · Pace ${profile.estimatedWpm} WPM · Pauses instantly on silence & learns from every take.',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          height: 1.35,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ],
                   );
-                  _voiceAligner.setAutoPaceFallback(val);
-                  setState(() {});
                 },
               ),
             ),
@@ -5971,6 +6137,98 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     );
   }
 
+  Widget _buildAdaptivePaceTrimChip() {
+    return ValueListenableBuilder<AdaptiveTeleprompterProfile>(
+      valueListenable:
+          AdaptiveTeleprompterProfileStore.instance.profileNotifier,
+      builder: (context, profile, _) {
+        final double mult = profile.paceTrimMultiplier;
+        void nudge(double delta) {
+          HapticFeedback.selectionClick();
+          final double next = (mult + delta).clamp(0.75, 1.35).toDouble();
+          _voiceAligner.setPaceTrimMultiplier(next);
+          unawaited(
+            AdaptiveTeleprompterProfileStore.instance
+                .updatePaceTrimMultiplier(next),
+          );
+        }
+
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          decoration: BoxDecoration(
+            color: const Color(0xFF07090E),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: const Color(0xFF0CB6D4).withValues(alpha: 0.65),
+              width: 1.0,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => nudge(-0.05),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  child: Text(
+                    '−',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFFF5DEB3),
+                    ),
+                  ),
+                ),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _voiceAligner.setPaceTrimMultiplier(1.0);
+                  unawaited(
+                    AdaptiveTeleprompterProfileStore.instance
+                        .updatePaceTrimMultiplier(1.0),
+                  );
+                },
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  child: Text(
+                    '${mult.toStringAsFixed(2)}x',
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF0CB6D4),
+                    ),
+                  ),
+                ),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => nudge(0.05),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  child: Text(
+                    '+',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFFF5DEB3),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildLocalPracticeRunCard(ScenePrompt? scene) {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -5991,16 +6249,22 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
               ),
               const SizedBox(width: 8),
               const Expanded(
-                child: Text(
-                  'PRACTICE RUN · LOCAL VOICE TELEPROMPTER (0 TOKENS)',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF0CB6D4),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'PRACTICE RUN · ADAPTIVE VOICE SYNC (0 TOKENS)',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF0CB6D4),
+                    ),
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
+              _buildAdaptivePaceTrimChip(),
               TextButton(
                 onPressed: () =>
                     unawaited(_stopLocalPracticeRun(rollImmediately: false)),
@@ -6021,12 +6285,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             child: ZeroLagTeleprompter(
               aligner: _voiceAligner,
               isPreRolling: false,
+              isPracticeRunMode: true,
               position: TeleprompterPosition.topLensAdjacent,
               guidanceLevel: _activeModeSetup.guidanceLevel,
               fontSize: _teleprompterFontSize + 1.0,
               backgroundOpacity: 0.72,
-              liveMicDbfs: _stageManager.audioProsodySampler.livePreviewDb,
-              noiseFloorDbfs: _loadedVoiceBaseline?.ambientNoiseDb ?? -52.0,
+              liveMicDbfs: _stageManager.sampleLiveMicrophoneDb().db,
+              noiseFloorDbfs: _voiceAligner.isRoomFloorAutoLocked
+                  ? _voiceAligner.ambientRoomFloorDbfs
+                  : (_loadedVoiceBaseline?.ambientNoiseDb ?? -52.0),
             ),
           ),
           const SizedBox(height: 8),
@@ -6191,48 +6458,53 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         _loadedVoiceBaseline?.ambientFloorDb ??
         -52.0;
     final double peakDb = (floorDb + 28.0).clamp(-34.0, -8.0).toDouble();
-    final double normalized =
-        ((_latestAudioDb - floorDb) / math.max(12.0, peakDb - floorDb))
-            .clamp(0.0, 1.0)
-            .toDouble();
-    final Color dotColor = normalized >= 0.72
-        ? const Color(0xFFFFD700)
-        : normalized >= 0.25
-            ? const Color(0xFF22C55E)
-            : const Color(0xFF64748B);
-    final double dotSize = 8.0 + (normalized * 7.0);
-    return Tooltip(
-      message: 'Calibrated Vocal Meter',
-      child: Container(
-        width: 28,
-        height: 28,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: const Color(0xD907090E),
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: dotColor.withValues(alpha: 0.75),
-            width: 1.2,
+    return ValueListenableBuilder<double>(
+      valueListenable: _vuDancingOffsetNotifier,
+      builder: (context, _, _) {
+        final double normalized =
+            ((_latestAudioDb - floorDb) / math.max(12.0, peakDb - floorDb))
+                .clamp(0.0, 1.0)
+                .toDouble();
+        final Color dotColor = normalized >= 0.72
+            ? const Color(0xFFFFD700)
+            : normalized >= 0.25
+                ? const Color(0xFF22C55E)
+                : const Color(0xFF64748B);
+        final double dotSize = 8.0 + (normalized * 7.0);
+        return Tooltip(
+          message: 'Calibrated Vocal Meter',
+          child: Container(
+            width: 28,
+            height: 28,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xD907090E),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: dotColor.withValues(alpha: 0.75),
+                width: 1.2,
+              ),
+            ),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 90),
+              width: dotSize,
+              height: dotSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dotColor,
+                boxShadow: normalized >= 0.25
+                    ? [
+                        BoxShadow(
+                          color: dotColor.withValues(alpha: 0.65),
+                          blurRadius: 8,
+                        ),
+                      ]
+                    : null,
+              ),
+            ),
           ),
-        ),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 90),
-          width: dotSize,
-          height: dotSize,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: dotColor,
-            boxShadow: normalized >= 0.25
-                ? [
-                    BoxShadow(
-                      color: dotColor.withValues(alpha: 0.65),
-                      blurRadius: 8,
-                    ),
-                  ]
-                : null,
-          ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -6302,6 +6574,8 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   /// once >= 80% of script words are synced (or after 6s minimum), entering
   /// Beat 4 (`1.75s` Final Look Hold).
   Widget _buildBottomRightWrapCutPill() {
+    final bool isBusyWrapping =
+        _isWrappingTake || _stageManager.isFinishingTake;
     final bool readyToWrap = _isWrapWhenDone &&
         (_voiceAligner.scriptProgressFraction >= 0.80 ||
             _stageManager.playerActiveSpeakingSeconds >= 6);
@@ -6316,9 +6590,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(999),
-          onTap: _stageManager.isFinishingTake
-              ? null
-              : _enterFinalLookHoldWrapping,
+          onTap: isBusyWrapping ? null : _enterFinalLookHoldWrapping,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 220),
             constraints: const BoxConstraints(minHeight: 48),
@@ -6348,20 +6620,34 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  readyToWrap
-                      ? Icons.movie_creation_rounded
-                      : Icons.stop_rounded,
-                  size: 16,
-                  color: readyToWrap
-                      ? const Color(0xFF07090E)
-                      : const Color(0xFFFFD700),
-                ),
+                if (isBusyWrapping)
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.0,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        readyToWrap ? const Color(0xFF07090E) : Colors.white,
+                      ),
+                    ),
+                  )
+                else
+                  Icon(
+                    readyToWrap
+                        ? Icons.movie_creation_rounded
+                        : Icons.stop_rounded,
+                    size: 16,
+                    color: readyToWrap
+                        ? const Color(0xFF07090E)
+                        : const Color(0xFFFFD700),
+                  ),
                 const SizedBox(width: 6),
                 Text(
-                  _isWrapWhenDone
-                      ? "I'M DONE — CUT!"
-                      : 'CUT (${remaining}s)',
+                  isBusyWrapping
+                      ? 'WRAPPING…'
+                      : (_isWrapWhenDone
+                          ? "I'M DONE — CUT!"
+                          : 'CUT (${remaining}s)'),
                   style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 11.5,
@@ -6417,13 +6703,18 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                 SizedBox(
                   width: 28,
                   height: 28,
-                  child: CircularProgressIndicator(
-                    value: _wrappingHoldProgress.clamp(0.05, 1.0).toDouble(),
-                    strokeWidth: 3.2,
-                    backgroundColor: const Color(0xFF1E293B),
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      Color(0xFFFFD700),
-                    ),
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _wrappingHoldProgressNotifier,
+                    builder: (context, progress, _) {
+                      return CircularProgressIndicator(
+                        value: progress.clamp(0.05, 1.0).toDouble(),
+                        strokeWidth: 3.2,
+                        backgroundColor: const Color(0xFF1E293B),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          Color(0xFFFFD700),
+                        ),
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -6666,7 +6957,11 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerLeft,
                                 child: Text(
-                                  '[● MIC LIVE] ${liveDb.toStringAsFixed(0)}dB',
+                                  _voiceAligner.isRoomFloorAutoLocked
+                                      ? 'MIC LIVE · AUTO-LOCKED ${_voiceAligner.ambientRoomFloorDbfs.toStringAsFixed(0)}dB'
+                                      : (_isRoomNoiseSniffRunning
+                                          ? 'MIC LIVE · SNIFFING ROOM…'
+                                          : '[● MIC LIVE] ${liveDb.toStringAsFixed(0)}dB'),
                                   style: TextStyle(
                                     fontFamily: 'monospace',
                                     fontSize: 10.5,
@@ -6682,7 +6977,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   micLive
-                                      ? 'Single-owner PCM'
+                                      ? 'Studio Mic · Adaptive Sync'
                                       : 'Unmute / check mic',
                                   maxLines: 1,
                                   style: const TextStyle(
@@ -6971,10 +7266,12 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                   scene != null
                                       ? '"${scene.title}" · ${scene.characterName}'
                                       : 'Rolling camera...',
-                                  maxLines: 1,
+                                  maxLines: 2,
+                                  softWrap: true,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 13,
+                                    height: 1.25,
                                     fontWeight: FontWeight.w800,
                                     color: Colors.white,
                                   ),
@@ -7524,62 +7821,68 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
   }
 
   Widget _buildVocalProjectionVuMeter() {
-    final double normalized =
-        ((_latestAudioDb + 60.0) / 50.0).clamp(0.08, 1.0).toDouble();
-    return Container(
-      width: 16,
-      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
-      decoration: BoxDecoration(
-        color: const Color(0xB3050508),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0x44FFFFFF)),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          const Text(
-            'dB',
-            style: TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 7,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF94A3B8),
-            ),
+    return ValueListenableBuilder<double>(
+      valueListenable: _vuDancingOffsetNotifier,
+      builder: (context, _, _) {
+        final double normalized =
+            ((_latestAudioDb + 60.0) / 50.0).clamp(0.08, 1.0).toDouble();
+        return Container(
+          width: 16,
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
+          decoration: BoxDecoration(
+            color: const Color(0xB3050508),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0x44FFFFFF)),
           ),
-          const SizedBox(height: 4),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Safeguard against zero or unmeasured layout height
-                final rawMax =
-                    constraints.maxHeight.isFinite ? constraints.maxHeight : 80.0;
-                final safeMax = math.max(4.0, rawMax);
-                final double fillH =
-                    (safeMax * normalized).clamp(4.0, safeMax).toDouble();
-                return Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Container(
-                    width: 8,
-                    height: fillH,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(4),
-                      gradient: const LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [
-                          Color(0xFF10B981),
-                          Color(0xFFF59E0B),
-                          Color(0xFFE11D48),
-                        ],
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              const Text(
+                'dB',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 7,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF94A3B8),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Safeguard against zero or unmeasured layout height
+                    final rawMax = constraints.maxHeight.isFinite
+                        ? constraints.maxHeight
+                        : 80.0;
+                    final safeMax = math.max(4.0, rawMax);
+                    final double fillH =
+                        (safeMax * normalized).clamp(4.0, safeMax).toDouble();
+                    return Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Container(
+                        width: 8,
+                        height: fillH,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(4),
+                          gradient: const LinearGradient(
+                            begin: Alignment.bottomCenter,
+                            end: Alignment.topCenter,
+                            colors: [
+                              Color(0xFF10B981),
+                              Color(0xFFF59E0B),
+                              Color(0xFFE11D48),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                );
-              },
-            ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 

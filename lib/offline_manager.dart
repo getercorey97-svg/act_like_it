@@ -6,15 +6,18 @@ import 'package:camera/camera.dart' as hw_cam;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:video_player/video_player.dart';
 import 'main.dart';
 import 'lobby.dart';
 import 'judging_engine.dart';
 import 'services/ai_failover_router.dart';
+import 'services/hardware_profile_service.dart';
 import 'ui/game_settings_modal.dart';
 
 /// Represents a queued offline Pass-and-Play performance waiting for an active
@@ -720,6 +723,127 @@ class OfflineManager extends ChangeNotifier {
       return copied.path;
     }
     return targetPath;
+  }
+
+  // --------------------------------------------------------------------------
+  // 2B. HARDWARE-TIERED 4K / QHD+ HERO BACKGROUND LOADER & LOCAL CACHE
+  // --------------------------------------------------------------------------
+
+  static const String kHighDpiHeroCdnBaseUrl = String.fromEnvironment(
+    'ACT_LIKE_IT_HERO_CDN_URL',
+    defaultValue: '',
+  );
+  static final Map<String, bool> _heroAssetExistsCache = <String, bool>{};
+  static final Set<String> _inFlightHeroDownloads = <String>{};
+
+  Future<bool> _heroBundleAssetExists(String assetPath) async {
+    final bool? cached = _heroAssetExistsCache[assetPath];
+    if (cached != null) return cached;
+    try {
+      await rootBundle.load(assetPath);
+      _heroAssetExistsCache[assetPath] = true;
+      return true;
+    } catch (_) {
+      _heroAssetExistsCache[assetPath] = false;
+      return false;
+    }
+  }
+
+  /// Checks for a bundled or locally cached `_4k.mp4` / `_qhd.mp4` hero loop on
+  /// Ultra / high-DPI devices (`devicePixelRatio >= 3.0`) and Desktop Web.
+  /// Always returns `null` cleanly if none is available so the caller falls back
+  /// seamlessly to the bundled `.mp4` + high-DPI `.webp` poster with zero flash.
+  Future<VideoPlayerController?> createHighDpiHeroVideoController({
+    required String baseAssetPath,
+    required double devicePixelRatio,
+  }) async {
+    final hw = HardwareProfileService.instance;
+    if (!hw.shouldPreferHighDpiHeroVideo(devicePixelRatio)) {
+      return null;
+    }
+    final List<String> candidates = hw.candidateHighDpiAssetPaths(baseAssetPath);
+    if (candidates.isEmpty) return null;
+
+    // 1. Prefer bundled `_4k.mp4` / `_qhd.mp4` in `assets/dashboard/loops/` if present.
+    for (final String candidateAsset in candidates) {
+      if (await _heroBundleAssetExists(candidateAsset)) {
+        return VideoPlayerController.asset(
+          candidateAsset,
+          videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+        );
+      }
+    }
+
+    // 2. Check local disk cache on native platforms (populated from optional CDN bucket).
+    if (!kIsWeb) {
+      try {
+        final Directory tempDir = await getTemporaryDirectory();
+        final Directory cacheDir = Directory('${tempDir.path}/hero_hd_cache');
+        for (final String candidateAsset in candidates) {
+          final String fileName = candidateAsset.split('/').last;
+          final File cachedFile = File('${cacheDir.path}/$fileName');
+          if (cachedFile.existsSync() && cachedFile.lengthSync() > 4096) {
+            return VideoPlayerController.file(
+              cachedFile,
+              videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+            );
+          }
+        }
+        // Opportunistically warm the local 4K/QHD cache in background when CDN is configured.
+        if (kHighDpiHeroCdnBaseUrl.isNotEmpty) {
+          unawaited(_prefetchHighDpiHeroToDisk(candidates.first, cacheDir));
+        }
+      } catch (_) {}
+    } else if (kHighDpiHeroCdnBaseUrl.isNotEmpty) {
+      final String fileName = candidates.first.split('/').last;
+      final String base = kHighDpiHeroCdnBaseUrl.endsWith('/')
+          ? kHighDpiHeroCdnBaseUrl.substring(0, kHighDpiHeroCdnBaseUrl.length - 1)
+          : kHighDpiHeroCdnBaseUrl;
+      return VideoPlayerController.networkUrl(
+        Uri.parse('$base/$fileName'),
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
+    }
+
+    return null;
+  }
+
+  Future<void> _prefetchHighDpiHeroToDisk(
+    String candidateAsset,
+    Directory cacheDir,
+  ) async {
+    if (kIsWeb || kHighDpiHeroCdnBaseUrl.isEmpty) return;
+    final String fileName = candidateAsset.split('/').last;
+    if (!_inFlightHeroDownloads.add(fileName)) return;
+    HttpClient? client;
+    try {
+      if (!cacheDir.existsSync()) {
+        await cacheDir.create(recursive: true);
+      }
+      final String base = kHighDpiHeroCdnBaseUrl.endsWith('/')
+          ? kHighDpiHeroCdnBaseUrl.substring(0, kHighDpiHeroCdnBaseUrl.length - 1)
+          : kHighDpiHeroCdnBaseUrl;
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+      final HttpClientRequest req =
+          await client.getUrl(Uri.parse('$base/$fileName'));
+      final HttpClientResponse res =
+          await req.close().timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200) {
+        final File tmpFile = File('${cacheDir.path}/$fileName.part');
+        final IOSink sink = tmpFile.openWrite();
+        await res.pipe(sink);
+        await sink.close();
+        if (tmpFile.existsSync() && tmpFile.lengthSync() > 4096) {
+          await tmpFile.rename('${cacheDir.path}/$fileName');
+        } else if (tmpFile.existsSync()) {
+          await tmpFile.delete();
+        }
+      }
+    } catch (_) {
+    } finally {
+      client?.close(force: true);
+      _inFlightHeroDownloads.remove(fileName);
+    }
   }
 
   // --------------------------------------------------------------------------

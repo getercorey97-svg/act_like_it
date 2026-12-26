@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/auth_service.dart';
 import '../main.dart';
+import '../offline_manager.dart';
 import '../ui/lobby_models_and_realtime.dart';
 import '../ui/soundstage_audio_controller.dart';
 import '../ui/transitions.dart';
@@ -374,33 +375,130 @@ class ActorCareerStatsService extends ChangeNotifier {
     return 'local_actor_default';
   }
 
+  /// Reconciles a persisted 5-pillar radar snapshot with the authoritative
+  /// `OfflineManager.matchHistoryLog` so the 5-Pillar Academy Skill Radar
+  /// (`TAKES` & `AVG`) always stays synchronized with Career Stats & Trophy Showcase.
+  static ActorCareerStatsSnapshot syncSnapshotWithMatchHistory(
+    ActorCareerStatsSnapshot snap,
+    List<MatchHistoryRecord> history,
+  ) {
+    if (history.isEmpty || snap.totalTakes >= history.length) {
+      return snap;
+    }
+
+    final int historyCount = history.length;
+    final double historyAvg = history.fold<double>(
+          0.0,
+          (double sum, MatchHistoryRecord r) => sum + r.finalScore,
+        ) /
+        historyCount;
+    final double historyBest = history.fold<double>(
+      snap.bestOverallScore,
+      (double peak, MatchHistoryRecord r) => math.max(peak, r.finalScore),
+    );
+
+    double drama;
+    double facial;
+    double vocal;
+    double comedic;
+    double improv;
+
+    if (snap.totalTakes <= 0) {
+      // Zero-sum theatrical spread anchored squarely at `historyAvg` so the
+      // 5-pillar average matches Career Stats AVG SCORE to the tenth.
+      drama = (historyAvg + 1.4).clamp(0.0, 100.0).toDouble();
+      facial = (historyAvg - 0.8).clamp(0.0, 100.0).toDouble();
+      vocal = (historyAvg + 0.6).clamp(0.0, 100.0).toDouble();
+      comedic = (historyAvg - 1.2).clamp(0.0, 100.0).toDouble();
+      improv = historyAvg.clamp(0.0, 100.0).toDouble();
+    } else {
+      final int missingCount = historyCount - snap.totalTakes;
+      double blend(double existingAvg, double offset) {
+        final double missingAvg =
+            (historyAvg + offset).clamp(0.0, 100.0).toDouble();
+        return (((existingAvg * snap.totalTakes) + (missingAvg * missingCount)) /
+                historyCount)
+            .clamp(0.0, 100.0)
+            .toDouble();
+      }
+
+      drama = blend(snap.dramaEmotionAvg, 1.0);
+      facial = blend(snap.facialMicroAvg, -0.5);
+      vocal = blend(snap.vocalCommandAvg, 0.5);
+      comedic = blend(snap.comedicTimingAvg, -1.0);
+      improv = blend(snap.improvCurveballsAvg, 0.0);
+    }
+
+    final ActorCareerStatsSnapshot provisional = ActorCareerStatsSnapshot(
+      profileId: snap.profileId,
+      totalTakes: historyCount,
+      dramaEmotionAvg: drama,
+      facialMicroAvg: facial,
+      vocalCommandAvg: vocal,
+      comedicTimingAvg: comedic,
+      improvCurveballsAvg: improv,
+      bestOverallScore: historyBest.clamp(0.0, 100.0).toDouble(),
+      equippedStudioTitle: snap.equippedStudioTitle,
+      equippedAvatarFrameId: snap.equippedAvatarFrameId,
+      unlockedRewardIds: List<String>.from(snap.unlockedRewardIds),
+    );
+
+    final ActorCareerRank rank = provisional.currentRank;
+    final Set<String> unlocked = Set<String>.from(snap.unlockedRewardIds);
+    for (final ActorUnlockableReward reward in kActorCareerUnlockables) {
+      if (rank.index >= reward.requiredRank.index) {
+        unlocked.add(reward.id);
+      }
+    }
+
+    return ActorCareerStatsSnapshot(
+      profileId: snap.profileId,
+      totalTakes: historyCount,
+      dramaEmotionAvg: drama,
+      facialMicroAvg: facial,
+      vocalCommandAvg: vocal,
+      comedicTimingAvg: comedic,
+      improvCurveballsAvg: improv,
+      bestOverallScore: historyBest.clamp(0.0, 100.0).toDouble(),
+      equippedStudioTitle: snap.equippedStudioTitle,
+      equippedAvatarFrameId: snap.equippedAvatarFrameId,
+      unlockedRewardIds: unlocked.toList(),
+    );
+  }
+
   ActorCareerStatsSnapshot? peekForProfile([String? profileIdOverride]) {
     final String pid = profileIdOverride ?? resolveActiveProfileId();
-    return _cacheByProfile[pid];
+    final ActorCareerStatsSnapshot? cached = _cacheByProfile[pid];
+    if (cached == null) return null;
+    return syncSnapshotWithMatchHistory(
+      cached,
+      OfflineManager.instance.matchHistoryLog,
+    );
   }
 
   Future<ActorCareerStatsSnapshot> loadForProfile([
     String? profileIdOverride,
   ]) async {
     final String pid = profileIdOverride ?? resolveActiveProfileId();
+    ActorCareerStatsSnapshot base = ActorCareerStatsSnapshot(profileId: pid);
     try {
       final prefs = await SharedPreferences.getInstance();
       final String? raw = prefs.getString(_storageKey(pid));
       if (raw != null && raw.trim().isNotEmpty) {
         final dynamic decoded = jsonDecode(raw);
         if (decoded is Map<String, dynamic>) {
-          final parsed = ActorCareerStatsSnapshot.fromMap(decoded, pid);
-          _cacheByProfile[pid] = parsed;
-          notifyListeners();
-          return parsed;
+          base = ActorCareerStatsSnapshot.fromMap(decoded, pid);
         }
       }
     } catch (_) {}
 
-    final empty = ActorCareerStatsSnapshot(profileId: pid);
-    _cacheByProfile[pid] = empty;
+    final ActorCareerStatsSnapshot synced = syncSnapshotWithMatchHistory(
+      base,
+      OfflineManager.instance.matchHistoryLog,
+    );
+    _cacheByProfile[pid] = synced;
     notifyListeners();
-    return empty;
+    return synced;
   }
 
   /// Updates rolling lifetime averages across all 5 AI judging pillars after every
@@ -584,6 +682,7 @@ class _ActorSkillRadarWidgetState extends State<ActorSkillRadarWidget>
       duration: const Duration(milliseconds: 5200),
     )..repeat();
     ActorCareerStatsService.instance.addListener(_onStatsChanged);
+    OfflineManager.instance.addListener(_onOfflineHistoryChanged);
     _hydrate();
   }
 
@@ -605,9 +704,25 @@ class _ActorSkillRadarWidgetState extends State<ActorSkillRadarWidget>
     }
   }
 
+  void _onOfflineHistoryChanged() {
+    if (!mounted) return;
+    final ActorCareerStatsSnapshot current = _snapshot ??
+        ActorCareerStatsSnapshot(
+          profileId: widget.profileId ??
+              ActorCareerStatsService.instance.resolveActiveProfileId(),
+        );
+    final ActorCareerStatsSnapshot synced =
+        ActorCareerStatsService.syncSnapshotWithMatchHistory(
+      current,
+      OfflineManager.instance.matchHistoryLog,
+    );
+    setState(() => _snapshot = synced);
+  }
+
   @override
   void dispose() {
     ActorCareerStatsService.instance.removeListener(_onStatsChanged);
+    OfflineManager.instance.removeListener(_onOfflineHistoryChanged);
     _sweepController.dispose();
     super.dispose();
   }

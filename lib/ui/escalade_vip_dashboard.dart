@@ -107,6 +107,41 @@ class _EscaladeVipDashboardScreenState extends State<EscaladeVipDashboardScreen>
     }
   }
 
+  static const Set<String> _kIgnoredPlaceholderRoomCodes = <String>{
+    '123456',
+    '000000',
+    '999999',
+    '111111',
+    '654321',
+  };
+  static final Set<String> _dismissedClipboardCodes = <String>{};
+
+  static String? _extractGenuineClipboardRoomCode(String rawText) {
+    final String trimmed = rawText.trim();
+    if (trimmed.isEmpty) return null;
+    final String lower = trimmed.toLowerCase();
+    final bool looksLikeInviteLinkOrPrompt = lower.contains('act-like-it') ||
+        lower.contains('/room/') ||
+        lower.contains('room=') ||
+        lower.contains('room #') ||
+        lower.contains('invite');
+    final RegExp exactSixDigits = RegExp(r'^[0-9]{6}$');
+    String? candidate;
+    if (exactSixDigits.hasMatch(trimmed)) {
+      candidate = trimmed;
+    } else if (looksLikeInviteLinkOrPrompt) {
+      final RegExpMatch? match = RegExp(r'(?<![0-9])([0-9]{6})(?![0-9])')
+          .firstMatch(trimmed);
+      candidate = match?.group(1);
+    }
+    if (candidate == null ||
+        _kIgnoredPlaceholderRoomCodes.contains(candidate) ||
+        _dismissedClipboardCodes.contains(candidate)) {
+      return null;
+    }
+    return candidate;
+  }
+
   Future<void> _refreshArrivalState() async {
     unawaited(
       SoundstageAudioController.instance.enterZone(
@@ -118,11 +153,8 @@ class _EscaladeVipDashboardScreenState extends State<EscaladeVipDashboardScreen>
     String? clipCode;
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
-      final raw = data?.text?.trim() ?? '';
-      final match = RegExp(r'\b([0-9]{6})\b').firstMatch(raw);
-      if (match != null) {
-        clipCode = match.group(1);
-      }
+      final raw = data?.text ?? '';
+      clipCode = _extractGenuineClipboardRoomCode(raw);
     } catch (_) {}
 
     if (!mounted) return;
@@ -447,40 +479,67 @@ class _EscaladeVipDashboardScreenState extends State<EscaladeVipDashboardScreen>
         if (_detectedClipboardCode != null &&
             _detectedClipboardCode != _savedActiveRoomCode) ...[
           const SizedBox(height: 8),
-          GestureDetector(
-            onTap: () => _stepOutToRedCarpet(RedCarpetZone.invites),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xE60B1926),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF0CB6D4), width: 1.4),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.confirmation_num_rounded,
-                    size: 16,
-                    color: Color(0xFF0CB6D4),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'VIP ROOM #$_detectedClipboardCode ON CLIPBOARD — TAP TO STEP OUT & JOIN',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 9.8,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xE60B1926),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFF0CB6D4), width: 1.4),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _stepOutToRedCarpet(RedCarpetZone.invites),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.confirmation_num_rounded,
+                          size: 16,
+                          color: Color(0xFF0CB6D4),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'VIP ROOM #$_detectedClipboardCode ON CLIPBOARD — TAP TO STEP OUT & JOIN',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 9.8,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    final String? code = _detectedClipboardCode;
+                    if (code != null) {
+                      _dismissedClipboardCodes.add(code);
+                    }
+                    setState(() => _detectedClipboardCode = null);
+                  },
+                  borderRadius: BorderRadius.circular(999),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: Color(0xFFF5DEB3),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -790,9 +849,12 @@ class _EscaladeVipDashboardScreenState extends State<EscaladeVipDashboardScreen>
               accentColor: Color(0xFFFFD700),
               borderRadius: BorderRadius.zero,
               showBottomScrim: false,
+              alignment: Alignment(0.0, -0.35),
+              enableKenBurnsZoom: false,
+              enableHighDpiHeroUpgrade: true,
             ),
           ),
-          // Feather-soft edge scrims ONLY at top & bottom edges (clear center window)
+          // Targeted top & bottom readability vignettes ONLY (0.0 alpha middle viewport)
           const IgnorePointer(
             ignoring: true,
             child: DecoratedBox(
@@ -800,12 +862,12 @@ class _EscaladeVipDashboardScreenState extends State<EscaladeVipDashboardScreen>
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  stops: <double>[0.0, 0.24, 0.58, 1.0],
+                  stops: <double>[0.0, 0.22, 0.62, 1.0],
                   colors: <Color>[
-                    Color(0xBB07090E),
-                    Color(0x1807090E),
-                    Color(0x2807090E),
-                    Color(0xEE07090E),
+                    Color(0xAA07090E),
+                    Color(0x0007090E),
+                    Color(0x0007090E),
+                    Color(0xE607090E),
                   ],
                 ),
               ),

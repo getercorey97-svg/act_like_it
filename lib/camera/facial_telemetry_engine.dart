@@ -457,7 +457,7 @@ Map<String, dynamic> _compressFacialTelemetryInIsolate(
 /// - **Performance Mode**: Silent ~5-6 FPS (180ms throttled) delta-from-baseline
 ///   FACS-Lite cue extraction + Stone-Faced No-Laugh Break detection at $0 cloud cost.
 class FacialTelemetryEngine {
-  static const int _kMinCameraFrameIntervalMs = 180;
+  static const int _kMinCameraFrameIntervalMs = 250;
   static const int _kMinJpegFrameIntervalMs = 360;
   static const int _kMaxPeakTriggers = 5;
   static const int _kMinPeakSpacingMs = 2800;
@@ -496,7 +496,7 @@ class FacialTelemetryEngine {
   bool _laughBreakDetected = false;
   int? _laughBreakTimestampMs;
 
-  bool _isProcessingFrame = false;
+  bool _isAnalyzingFrame = false;
   bool _isRecordingTake = false;
   bool _isCalibrating = false;
   bool _isDisposed = false;
@@ -734,20 +734,22 @@ class FacialTelemetryEngine {
   }
 
   /// Processes a raw live `CameraImage` from `CameraController.startImageStream`
-  /// or `startVideoRecording(onAvailable: ...)` with strict mutex & 180ms throttle.
+  /// or `startVideoRecording(onAvailable: ...)` with strict non-reentrant mutex
+  /// & 250ms (<= 4 FPS) throttle checked BEFORE any byte copy so CameraX's
+  /// ImageProxy buffer pool never starves or deadlocks.
   Future<void> analyzeCameraImage(
     hw_cam.CameraImage image,
     hw_cam.CameraDescription camera,
     int elapsedTakeMs,
   ) async {
-    if (kIsWeb || _isDisposed || _isProcessingFrame) return;
+    if (kIsWeb || _isDisposed || _isAnalyzingFrame) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastProcessedEpochMs < _kMinCameraFrameIntervalMs) {
       return;
     }
 
-    _isProcessingFrame = true;
+    _isAnalyzingFrame = true;
     _lastProcessedEpochMs = nowMs;
 
     try {
@@ -755,10 +757,12 @@ class FacialTelemetryEngine {
       if (sampledLuma.isFinite) {
         frameLumaNotifier.value = sampledLuma.clamp(0.0, 1.0).toDouble();
       }
-      final inputImage = _cameraImageToInputImage(image, camera);
+      final inputImage = await _cameraImageToInputImage(image, camera);
       if (inputImage == null || _isDisposed) return;
 
-      final faces = await _faceDetector.processImage(inputImage);
+      final faces = await _faceDetector
+          .processImage(inputImage)
+          .timeout(const Duration(milliseconds: 900));
       if (_isDisposed) return;
 
       final effectiveElapsedMs = elapsedTakeMs >= 0
@@ -784,9 +788,9 @@ class FacialTelemetryEngine {
         elapsedTakeMs: effectiveElapsedMs,
       );
     } catch (_) {
-      // Never propagate frame-level ML Kit errors into the UI or camera pipeline.
+      // Never propagate frame-level ML Kit errors or timeouts into the UI or camera pipeline.
     } finally {
-      _isProcessingFrame = false;
+      _isAnalyzingFrame = false;
     }
   }
 
@@ -796,14 +800,14 @@ class FacialTelemetryEngine {
     Uint8List bytes,
     int elapsedTakeMs,
   ) async {
-    if (kIsWeb || _isDisposed || _isProcessingFrame || bytes.isEmpty) return;
+    if (kIsWeb || _isDisposed || _isAnalyzingFrame || bytes.isEmpty) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastProcessedEpochMs < _kMinJpegFrameIntervalMs) {
       return;
     }
 
-    _isProcessingFrame = true;
+    _isAnalyzingFrame = true;
     _lastProcessedEpochMs = nowMs;
 
     File? tempFile;
@@ -815,7 +819,9 @@ class FacialTelemetryEngine {
       if (_isDisposed) return;
 
       final inputImage = InputImage.fromFilePath(tempFile.path);
-      final faces = await _faceDetector.processImage(inputImage);
+      final faces = await _faceDetector
+          .processImage(inputImage)
+          .timeout(const Duration(milliseconds: 900));
       if (_isDisposed) return;
 
       final dims = _readJpegDimensions(bytes);
@@ -837,7 +843,7 @@ class FacialTelemetryEngine {
           await tempFile.delete();
         }
       } catch (_) {}
-      _isProcessingFrame = false;
+      _isAnalyzingFrame = false;
     }
   }
 
@@ -883,10 +889,11 @@ class FacialTelemetryEngine {
   /// Converts a `CameraImage` to ML Kit `InputImage`, explicitly handling the
   /// Android `camera_android_camerax` 0.7.6+2 NV21 quirk where Dart reports
   /// `ImageFormatGroup.yuv420` even though CameraX delivers NV21 bytes.
-  InputImage? _cameraImageToInputImage(
+  /// Heavy 3-plane YUV420 -> NV21 conversion is offloaded to `compute()`.
+  Future<InputImage?> _cameraImageToInputImage(
     hw_cam.CameraImage image,
     hw_cam.CameraDescription camera,
-  ) {
+  ) async {
     if (image.planes.isEmpty || image.width <= 0 || image.height <= 0) {
       return null;
     }
@@ -927,7 +934,24 @@ class FacialTelemetryEngine {
       }
 
       if (image.planes.length >= 3) {
-        final nv21Bytes = _convertYuv420ToNv21(image);
+        final yPlane = image.planes[0];
+        final uPlane = image.planes[1];
+        final vPlane = image.planes[2];
+        final Uint8List nv21Bytes = await compute<Map<String, dynamic>, Uint8List>(
+          _convertYuv420PlanesToNv21Isolate,
+          <String, dynamic>{
+            'width': image.width,
+            'height': image.height,
+            'yBytes': Uint8List.fromList(yPlane.bytes),
+            'uBytes': Uint8List.fromList(uPlane.bytes),
+            'vBytes': Uint8List.fromList(vPlane.bytes),
+            'yRowStride': yPlane.bytesPerRow,
+            'uRowStride': uPlane.bytesPerRow,
+            'vRowStride': vPlane.bytesPerRow,
+            'uPixelStride': uPlane.bytesPerPixel ?? 1,
+            'vPixelStride': vPlane.bytesPerPixel ?? 1,
+          },
+        );
         return InputImage.fromBytes(
           bytes: nv21Bytes,
           metadata: InputImageMetadata(
@@ -976,50 +1000,8 @@ class FacialTelemetryEngine {
     );
   }
 
-  Uint8List _convertYuv420ToNv21(hw_cam.CameraImage image) {
-    final width = image.width;
-    final height = image.height;
-    final ySize = width * height;
-    final uvSize = ySize ~/ 2;
-    final nv21 = Uint8List(ySize + uvSize);
-
-    final yPlane = image.planes[0];
-    final uPlane = image.planes[1];
-    final vPlane = image.planes[2];
-
-    final yBytes = yPlane.bytes;
-    final uBytes = uPlane.bytes;
-    final vBytes = vPlane.bytes;
-
-    final yRowStride = yPlane.bytesPerRow;
-    int dst = 0;
-    for (int row = 0; row < height; row++) {
-      final rowStart = row * yRowStride;
-      if (rowStart + width <= yBytes.length) {
-        nv21.setRange(dst, dst + width, yBytes, rowStart);
-      }
-      dst += width;
-    }
-
-    final uvHeight = height ~/ 2;
-    final uvWidth = width ~/ 2;
-    final uRowStride = uPlane.bytesPerRow;
-    final vRowStride = vPlane.bytesPerRow;
-    final uPixelStride = uPlane.bytesPerPixel ?? 1;
-    final vPixelStride = vPlane.bytesPerPixel ?? 1;
-
-    for (int row = 0; row < uvHeight; row++) {
-      for (int col = 0; col < uvWidth; col++) {
-        final vIdx = (row * vRowStride) + (col * vPixelStride);
-        final uIdx = (row * uRowStride) + (col * uPixelStride);
-        if (dst + 1 < nv21.length) {
-          nv21[dst++] = vIdx < vBytes.length ? vBytes[vIdx] : 128;
-          nv21[dst++] = uIdx < uBytes.length ? uBytes[uIdx] : 128;
-        }
-      }
-    }
-    return nv21;
-  }
+  // YUV420 -> NV21 packing moved to top-level `_convertYuv420PlanesToNv21Isolate`
+  // so 1080p frames never stall the Flutter UI isolate.
 
   InputImageRotation _mapSensorOrientationToRotation(int sensorOrientation) {
     switch (sensorOrientation) {
@@ -1586,3 +1568,48 @@ class FacialTelemetryEngine {
     frameLumaNotifier.dispose();
   }
 }
+
+/// Top-level `compute()` isolate worker for 3-plane YUV420 -> NV21 conversion
+/// so 1080p CameraX frames never stall the Flutter UI isolate.
+Uint8List _convertYuv420PlanesToNv21Isolate(Map<String, dynamic> payload) {
+  final int width = (payload['width'] as int?) ?? 0;
+  final int height = (payload['height'] as int?) ?? 0;
+  final Uint8List yBytes = (payload['yBytes'] as Uint8List?) ?? Uint8List(0);
+  final Uint8List uBytes = (payload['uBytes'] as Uint8List?) ?? Uint8List(0);
+  final Uint8List vBytes = (payload['vBytes'] as Uint8List?) ?? Uint8List(0);
+  final int yRowStride = (payload['yRowStride'] as int?) ?? width;
+  final int uRowStride = (payload['uRowStride'] as int?) ?? (width ~/ 2);
+  final int vRowStride = (payload['vRowStride'] as int?) ?? (width ~/ 2);
+  final int uPixelStride = (payload['uPixelStride'] as int?) ?? 1;
+  final int vPixelStride = (payload['vPixelStride'] as int?) ?? 1;
+
+  if (width <= 0 || height <= 0) return Uint8List(0);
+
+  final int ySize = width * height;
+  final int uvSize = ySize ~/ 2;
+  final Uint8List nv21 = Uint8List(ySize + uvSize);
+
+  int dst = 0;
+  for (int row = 0; row < height; row++) {
+    final int rowStart = row * yRowStride;
+    if (rowStart + width <= yBytes.length) {
+      nv21.setRange(dst, dst + width, yBytes, rowStart);
+    }
+    dst += width;
+  }
+
+  final int uvHeight = height ~/ 2;
+  final int uvWidth = width ~/ 2;
+  for (int row = 0; row < uvHeight; row++) {
+    for (int col = 0; col < uvWidth; col++) {
+      final int vIdx = (row * vRowStride) + (col * vPixelStride);
+      final int uIdx = (row * uRowStride) + (col * uPixelStride);
+      if (dst + 1 < nv21.length) {
+        nv21[dst++] = vIdx < vBytes.length ? vBytes[vIdx] : 128;
+        nv21[dst++] = uIdx < uBytes.length ? uBytes[uIdx] : 128;
+      }
+    }
+  }
+  return nv21;
+}
+

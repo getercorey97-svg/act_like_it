@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../offline_manager.dart';
 import '../services/hardware_profile_service.dart';
 import '../ui/boondocks_character_rig.dart';
 import 'story_asset_registry.dart';
@@ -317,6 +318,9 @@ class LivingMediaCard extends StatefulWidget {
   final VoidCallback? onVideoCompleted;
   final bool enable3DTouchTilt;
   final bool showBottomScrim;
+  final AlignmentGeometry alignment;
+  final bool enableKenBurnsZoom;
+  final bool enableHighDpiHeroUpgrade;
 
   const LivingMediaCard({
     super.key,
@@ -335,6 +339,9 @@ class LivingMediaCard extends StatefulWidget {
     this.onVideoCompleted,
     this.enable3DTouchTilt = false,
     this.showBottomScrim = true,
+    this.alignment = Alignment.center,
+    this.enableKenBurnsZoom = true,
+    this.enableHighDpiHeroUpgrade = false,
   });
 
   @override
@@ -408,16 +415,66 @@ class _LivingMediaCardState extends State<LivingMediaCard>
     }
   }
 
+  Timer? _resumeRecoveryTimer;
+  bool _wasPausedByLifecycle = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final ctrl = _controller;
-    if (ctrl == null || !_videoReady) return;
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.hidden) {
-      unawaited(ctrl.pause());
-    } else if (state == AppLifecycleState.resumed && widget.playVideo) {
-      unawaited(ctrl.play());
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _resumeRecoveryTimer?.cancel();
+      _resumeRecoveryTimer = null;
+      _wasPausedByLifecycle = true;
+      final ctrl = _controller;
+      if (ctrl != null && ctrl.value.isInitialized) {
+        unawaited(ctrl.pause());
+      }
+    } else if (state == AppLifecycleState.resumed &&
+        _wasPausedByLifecycle &&
+        widget.playVideo) {
+      _wasPausedByLifecycle = false;
+      _resumeRecoveryTimer?.cancel();
+      // Paint UI frame first, then wait 350ms for Android SurfaceFlinger /
+      // MediaCodec surfaces to settle after an incoming phone call or switch.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _resumeRecoveryTimer?.cancel();
+        _resumeRecoveryTimer = Timer(const Duration(milliseconds: 350), () {
+          if (!mounted || !widget.playVideo) return;
+          unawaited(_recoverVideoAfterLifecycleResume());
+        });
+      });
+    }
+  }
+
+  Future<void> _recoverVideoAfterLifecycleResume() async {
+    final ctrl = _controller;
+    if (ctrl == null || !_videoReady || !ctrl.value.isInitialized) {
+      _disposeController();
+      if (mounted) {
+        setState(() {
+          _videoReady = false;
+          _videoFailed = false;
+        });
+        unawaited(_initializeVideo());
+      }
+      return;
+    }
+    try {
+      await ctrl.setVolume(_effectiveMuted ? 0.0 : 1.0);
+      await ctrl.play().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // SurfaceTexture lost during phone call -> cleanly re-init video (or stay on crisp .webp still).
+      _disposeController();
+      if (mounted) {
+        setState(() {
+          _videoReady = false;
+          _videoFailed = false;
+        });
+        unawaited(_initializeVideo());
+      }
     }
   }
 
@@ -477,28 +534,54 @@ class _LivingMediaCardState extends State<LivingMediaCard>
     VideoPlayerController? created;
     try {
       if (assetPath != null && assetPath.isNotEmpty) {
-        try {
-          created = await _createAndStartController(
-            created: VideoPlayerController.asset(
-              assetPath,
-              videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-            ),
-          );
-        } catch (localErr) {
+        if (widget.enableHighDpiHeroUpgrade) {
+          final double dpr = WidgetsBinding
+              .instance.platformDispatcher.views.isNotEmpty
+              ? WidgetsBinding
+                  .instance.platformDispatcher.views.first.devicePixelRatio
+              : 1.0;
           try {
-            await created?.dispose();
-          } catch (_) {}
-          created = null;
-          if (!mounted) return;
-          if (remoteUrl != null && remoteUrl.isNotEmpty) {
+            final VideoPlayerController? highDpiCandidate =
+                await OfflineManager.instance.createHighDpiHeroVideoController(
+              baseAssetPath: assetPath,
+              devicePixelRatio: dpr,
+            );
+            if (highDpiCandidate != null) {
+              created = await _createAndStartController(
+                created: highDpiCandidate,
+              );
+            }
+          } catch (_) {
+            try {
+              await created?.dispose();
+            } catch (_) {}
+            created = null;
+          }
+        }
+        if (created == null) {
+          try {
             created = await _createAndStartController(
-              created: VideoPlayerController.networkUrl(
-                Uri.parse(remoteUrl),
+              created: VideoPlayerController.asset(
+                assetPath,
                 videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
               ),
             );
-          } else {
-            rethrow;
+          } catch (localErr) {
+            try {
+              await created?.dispose();
+            } catch (_) {}
+            created = null;
+            if (!mounted) return;
+            if (remoteUrl != null && remoteUrl.isNotEmpty) {
+              created = await _createAndStartController(
+                created: VideoPlayerController.networkUrl(
+                  Uri.parse(remoteUrl),
+                  videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+                ),
+              );
+            } else {
+              rethrow;
+            }
           }
         }
       } else if (remoteUrl != null && remoteUrl.isNotEmpty) {
@@ -593,6 +676,8 @@ class _LivingMediaCardState extends State<LivingMediaCard>
 
   @override
   void dispose() {
+    _resumeRecoveryTimer?.cancel();
+    _resumeRecoveryTimer = null;
     WidgetsBinding.instance.removeObserver(this);
     _ambientSweepController.dispose();
     _livingPhotoController.dispose();
@@ -690,6 +775,7 @@ class _LivingMediaCardState extends State<LivingMediaCard>
       baseImage = Image.network(
         remoteStill,
         fit: widget.fit,
+        alignment: widget.alignment,
         filterQuality: FilterQuality.high,
         isAntiAlias: true,
         errorBuilder: (_, __, ___) {
@@ -697,6 +783,7 @@ class _LivingMediaCardState extends State<LivingMediaCard>
             return Image.asset(
               stillAsset,
               fit: widget.fit,
+              alignment: widget.alignment,
               filterQuality: FilterQuality.high,
               isAntiAlias: true,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
@@ -709,6 +796,7 @@ class _LivingMediaCardState extends State<LivingMediaCard>
       baseImage = Image.asset(
         stillAsset,
         fit: widget.fit,
+        alignment: widget.alignment,
         filterQuality: FilterQuality.high,
         isAntiAlias: true,
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
@@ -717,7 +805,12 @@ class _LivingMediaCardState extends State<LivingMediaCard>
 
     if (baseImage == null) return const SizedBox.shrink();
 
-    // 60fps Cinematic Living-Photo Rig:
+    // Never double-zoom or overscan full-screen hero backgrounds when Ken Burns is disabled.
+    if (!widget.enableKenBurnsZoom) {
+      return RepaintBoundary(child: baseImage);
+    }
+
+    // 60fps Cinematic Living-Photo Rig (for compact dashboard/story cards):
     // - 11s ease-in-out Ken Burns breathing zoom (1.00 -> 1.07 -> 1.00)
     // - Subtle horizontal drift (-6px -> +6px)
     // - Sweeping 24K gold/cyan diagonal spotlight beam shimmer + rising dust motes
@@ -784,6 +877,7 @@ class _LivingMediaCardState extends State<LivingMediaCard>
                   curve: Curves.easeOutCubic,
                   child: FittedBox(
                     fit: widget.fit,
+                    alignment: widget.alignment,
                     clipBehavior: Clip.hardEdge,
                     child: SizedBox(
                       width: ctrl.value.size.width > 0

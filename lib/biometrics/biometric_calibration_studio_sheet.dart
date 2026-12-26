@@ -255,16 +255,44 @@ class _BiometricCalibrationStudioSheetState
     }
   }
 
+  Timer? _lifecycleResumeTimer;
+  bool _wasInterruptedByLifecycle = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      _lifecycleResumeTimer?.cancel();
+      _lifecycleResumeTimer = null;
+      _wasInterruptedByLifecycle = true;
       unawaited(_stopAllCaptureHardware());
       try {
         unawaited(WakelockPlus.disable());
       } catch (_) {}
     } else if (state == AppLifecycleState.resumed) {
-      unawaited(_enableWakelock());
+      final bool wasInterrupted = _wasInterruptedByLifecycle;
+      _wasInterruptedByLifecycle = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _lifecycleResumeTimer?.cancel();
+        _lifecycleResumeTimer = Timer(const Duration(milliseconds: 350), () {
+          if (!mounted) return;
+          unawaited(_enableWakelock());
+          if (wasInterrupted) {
+            setState(() {
+              _cameraInitializing = false;
+              if (_facialStage != _FacialStage.idle) {
+                _facialStage = _FacialStage.idle;
+              }
+              if (_vocalStage != _VocalStage.idle) {
+                _vocalStage = _VocalStage.idle;
+              }
+            });
+          }
+        });
+      });
     }
   }
 
@@ -276,7 +304,9 @@ class _BiometricCalibrationStudioSheetState
     _guidedAutoAdvanceTimer?.cancel();
     _guidedAutoAdvanceTimer = null;
     _facialEngine.stopCalibration();
-    await _vocalEngine.stopStreaming();
+    try {
+      await _vocalEngine.stopStreaming().timeout(const Duration(seconds: 2));
+    } catch (_) {}
     await _teardownCamera();
   }
 
@@ -286,17 +316,19 @@ class _BiometricCalibrationStudioSheetState
     if (cam != null) {
       try {
         if (cam.value.isInitialized && cam.value.isStreamingImages) {
-          await cam.stopImageStream();
+          await cam.stopImageStream().timeout(const Duration(seconds: 2));
         }
       } catch (_) {}
       try {
-        await cam.dispose();
+        await cam.dispose().timeout(const Duration(seconds: 2));
       } catch (_) {}
     }
   }
 
   @override
   void dispose() {
+    _lifecycleResumeTimer?.cancel();
+    _lifecycleResumeTimer = null;
     QaBugReporterOverlay.setAutoDockedForFocusMode(false);
     WidgetsBinding.instance.removeObserver(this);
     _vocalEngine.removeListener(_onVocalEngineTick);
@@ -1444,28 +1476,49 @@ class _BiometricCalibrationStudioSheetState
                 ],
               ),
             ),
-            // Primary Full 3-Minute Suite CTA
+            // Primary Full 3-Minute Suite CTA — locked dark obsidian ink in BOTH
+            // enabled and disabled states so the gold bar NEVER renders blank yellow.
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFFFD700),
                   foregroundColor: const Color(0xFF07090E),
-                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                  disabledBackgroundColor: const Color(0xFFD4AF37),
+                  disabledForegroundColor: const Color(0xFF07090E),
+                  iconColor: const Color(0xFF07090E),
+                  disabledIconColor: const Color(0xFF07090E),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 13,
+                    horizontal: 14,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
                 onPressed: isBusy ? null : _startFullThreeMinuteSuite,
-                icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                label: const FittedBox(
+                icon: Icon(
+                  isBusy
+                      ? Icons.hourglass_top_rounded
+                      : Icons.auto_awesome_rounded,
+                  size: 18,
+                  color: const Color(0xFF07090E),
+                ),
+                label: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    'RUN FULL 3-MINUTE STUDIO CALIBRATION (3D FACE + VOICE)',
-                    style: TextStyle(
+                    isBusy
+                        ? 'CALIBRATION IN PROGRESS…'
+                        : ((_facialProfile?.slotCount ?? 0) > 0 &&
+                                (_vocalProfile?.slotCount ?? 0) > 0)
+                            ? '3D FACE + VOICE CALIBRATED ✓ · RE-RUN FULL SUITE'
+                            : 'RUN FULL 3-MINUTE STUDIO CALIBRATION (3D FACE + VOICE)',
+                    maxLines: 1,
+                    style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 11,
                       fontWeight: FontWeight.w900,
+                      color: Color(0xFF07090E),
                     ),
                   ),
                 ),
@@ -2348,16 +2401,27 @@ class _BiometricCalibrationStudioSheetState
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFFFD700),
               foregroundColor: const Color(0xFF07090E),
+              disabledBackgroundColor: const Color(0xFFD4AF37),
+              disabledForegroundColor: const Color(0xFF07090E),
+              iconColor: const Color(0xFF07090E),
+              disabledIconColor: const Color(0xFF07090E),
+              padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
             ),
             onPressed: () => _tabController.animateTo(1),
-            icon: const Icon(Icons.graphic_eq_rounded, size: 18),
+            icon: const Icon(
+              Icons.graphic_eq_rounded,
+              size: 18,
+              color: Color(0xFF07090E),
+            ),
             label: const FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 'CONTINUE TO FORENSIC VOICE CALIBRATION ▶',
+                maxLines: 1,
                 style: TextStyle(
                   fontFamily: 'monospace',
                   fontWeight: FontWeight.w900,
+                  color: Color(0xFF07090E),
                 ),
               ),
             ),
@@ -2521,7 +2585,11 @@ class _BiometricCalibrationStudioSheetState
               ),
               _metricPill(
                 'SOURCE',
-                _vocalEngine.activeSourceLabel.toUpperCase(),
+                _vocalEngine.activeSourceLabel == 'mic'
+                    ? 'STUDIO MIC'
+                    : (_vocalEngine.activeSourceLabel == 'webAudioAnalyser'
+                        ? 'WEB STUDIO MIC'
+                        : _vocalEngine.activeSourceLabel.toUpperCase()),
               ),
             ],
           ),
@@ -2696,19 +2764,29 @@ class _BiometricCalibrationStudioSheetState
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFFFD700),
               foregroundColor: const Color(0xFF07090E),
-              padding: const EdgeInsets.symmetric(vertical: 13),
+              disabledBackgroundColor: const Color(0xFFD4AF37),
+              disabledForegroundColor: const Color(0xFF07090E),
+              iconColor: const Color(0xFF07090E),
+              disabledIconColor: const Color(0xFF07090E),
+              padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
             ),
             onPressed: () => _startVocalRecording(replaceSlotPosition: null),
-            icon: const Icon(Icons.mic_rounded, size: 18),
+            icon: const Icon(
+              Icons.mic_rounded,
+              size: 18,
+              color: Color(0xFF07090E),
+            ),
             label: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 (_vocalProfile?.slotCount ?? 0) < 3
                     ? 'RECORD FORENSIC VOICE SLOT ${(_vocalProfile?.slotCount ?? 0) + 1} OF 3 (~90s)'
                     : 'RE-RECORD FORENSIC VOICE SLOT 3 (~90s)',
+                maxLines: 1,
                 style: const TextStyle(
                   fontFamily: 'monospace',
                   fontWeight: FontWeight.w900,
+                  color: Color(0xFF07090E),
                 ),
               ),
             ),
@@ -2775,6 +2853,11 @@ class _BiometricCalibrationStudioSheetState
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFFFD700),
               foregroundColor: const Color(0xFF07090E),
+              disabledBackgroundColor: const Color(0xFFD4AF37),
+              disabledForegroundColor: const Color(0xFF07090E),
+              iconColor: const Color(0xFF07090E),
+              disabledIconColor: const Color(0xFF07090E),
+              padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
             ),
             onPressed: () async {
               HapticFeedback.mediumImpact();
@@ -2815,14 +2898,29 @@ class _BiometricCalibrationStudioSheetState
               final messenger = ScaffoldMessenger.maybeOf(context);
               Navigator.of(context).pop();
               messenger?.showSnackBar(
-                const SnackBar(
-                  backgroundColor: Color(0xFF0E1320),
+                SnackBar(
+                  backgroundColor: const Color(0xFF0E1320),
                   behavior: SnackBarBehavior.floating,
-                  duration: Duration(seconds: 3),
-                  content: Text(
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: const BorderSide(
+                      color: Color(0xFF34D399),
+                      width: 1.4,
+                    ),
+                  ),
+                  duration: const Duration(seconds: 3),
+                  content: const Text(
                     'Biometric & Vocal Profile Applied ✓',
+                    softWrap: true,
                     style: TextStyle(
                       fontFamily: 'monospace',
+                      fontSize: 12,
+                      height: 1.35,
                       fontWeight: FontWeight.w900,
                       color: Color(0xFF34D399),
                     ),
@@ -2830,14 +2928,20 @@ class _BiometricCalibrationStudioSheetState
                 ),
               );
             },
-            icon: const Icon(Icons.check_circle_rounded, size: 18),
+            icon: const Icon(
+              Icons.check_circle_rounded,
+              size: 18,
+              color: Color(0xFF07090E),
+            ),
             label: const FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 'DONE — APPLY TO LIVE SOUNDSTAGE',
+                maxLines: 1,
                 style: TextStyle(
                   fontFamily: 'monospace',
                   fontWeight: FontWeight.w900,
+                  color: Color(0xFF07090E),
                 ),
               ),
             ),

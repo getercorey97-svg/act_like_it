@@ -129,43 +129,73 @@ class HolographicLiveWireChyron extends StatelessWidget {
                   color: const Color(0xFF334155),
                 ),
                 Expanded(
-                  child: ShaderMask(
-                    shaderCallback: (Rect bounds) {
-                      return const LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                        colors: <Color>[
-                          Colors.transparent,
-                          Colors.white,
-                          Colors.white,
-                          Colors.transparent,
-                        ],
-                        stops: <double>[0.0, 0.06, 0.94, 1.0],
-                      ).createShader(bounds);
-                    },
-                    blendMode: BlendMode.dstIn,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: ClipRect(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: AnimatedBuilder(
-                          animation: tickerAnimation,
-                          builder: (context, _) {
-                            return FractionalTranslation(
-                              translation: Offset(
-                                1.0 - (tickerAnimation.value * 2.2),
-                                0.0,
+                      child: ShaderMask(
+                        shaderCallback: (Rect bounds) {
+                          return const LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: <Color>[
+                              Colors.transparent,
+                              Colors.white,
+                              Colors.white,
+                              Colors.transparent,
+                            ],
+                            stops: <double>[0.0, 0.08, 0.92, 1.0],
+                          ).createShader(bounds);
+                        },
+                        blendMode: BlendMode.dstIn,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final TextStyle marqueeStyle =
+                                GoogleFonts.montserrat(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFFE2E8F0),
+                            );
+                            final String singleSegment = '$joinedFeed   ✦   ';
+                            final TextPainter painter = TextPainter(
+                              text: TextSpan(
+                                text: singleSegment,
+                                style: marqueeStyle,
                               ),
-                              child: Text(
-                                '$joinedFeed   ✦   $joinedFeed',
-                                maxLines: 1,
-                                softWrap: false,
-                                overflow: TextOverflow.visible,
-                                style: GoogleFonts.montserrat(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFFE2E8F0),
-                                ),
-                              ),
+                              maxLines: 1,
+                              textDirection: TextDirection.ltr,
+                            )..layout();
+                            final double segmentWidth =
+                                math.max(120.0, painter.width);
+                            return AnimatedBuilder(
+                              animation: tickerAnimation,
+                              builder: (context, _) {
+                                final double dx =
+                                    -(tickerAnimation.value * segmentWidth);
+                                return OverflowBox(
+                                  maxWidth: double.infinity,
+                                  alignment: Alignment.centerLeft,
+                                  child: Transform.translate(
+                                    offset: Offset(dx, 0.0),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        Text(
+                                          singleSegment,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: marqueeStyle,
+                                        ),
+                                        Text(
+                                          singleSegment,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: marqueeStyle,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
                             );
                           },
                         ),

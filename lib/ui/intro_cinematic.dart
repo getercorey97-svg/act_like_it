@@ -37,7 +37,7 @@ class CellShadedIntroCinematicScreen extends StatefulWidget {
 
 class _CellShadedIntroCinematicScreenState
     extends State<CellShadedIntroCinematicScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   VideoPlayerController? _videoController;
   bool _isVideoReady = false;
 
@@ -48,6 +48,8 @@ class _CellShadedIntroCinematicScreenState
   Timer? _climaxTriggerTimer;
   Timer? _autoAuthTransitionTimer;
   Timer? _spotlightCycleTimer;
+  Timer? _lifecycleResumeTimer;
+  bool _pausedByLifecycle = false;
 
   bool _hasTriggeredLogoClimax = false;
   bool _isTransitioningToAuth = false;
@@ -57,6 +59,7 @@ class _CellShadedIntroCinematicScreenState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _walkController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 8),
@@ -171,7 +174,47 @@ class _CellShadedIntroCinematicScreenState
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _lifecycleResumeTimer?.cancel();
+      _lifecycleResumeTimer = null;
+      _pausedByLifecycle = true;
+      final ctrl = _videoController;
+      if (ctrl != null && ctrl.value.isInitialized) {
+        unawaited(ctrl.pause());
+      }
+    } else if (state == AppLifecycleState.resumed &&
+        _pausedByLifecycle &&
+        !_isTransitioningToAuth &&
+        mounted) {
+      _pausedByLifecycle = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _isTransitioningToAuth) return;
+        _lifecycleResumeTimer?.cancel();
+        _lifecycleResumeTimer = Timer(const Duration(milliseconds: 350), () {
+          if (!mounted || _isTransitioningToAuth) return;
+          final ctrl = _videoController;
+          if (ctrl != null && ctrl.value.isInitialized) {
+            unawaited(
+              ctrl
+                  .setVolume(_isMusicMuted ? 0.0 : 1.0)
+                  .then((_) => ctrl.play())
+                  .catchError((_) {}),
+            );
+          }
+        });
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _lifecycleResumeTimer?.cancel();
+    _lifecycleResumeTimer = null;
     _climaxTriggerTimer?.cancel();
     _autoAuthTransitionTimer?.cancel();
     _spotlightCycleTimer?.cancel();

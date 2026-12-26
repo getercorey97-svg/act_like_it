@@ -885,7 +885,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
 
           const SizedBox(height: 14),
 
-          // Quick Action Bar: VIP Box Office & Store + Career Trophy Room
+          // Quick Action Bar: VIP Box Office + Trophy Room
           Row(
             children: [
               Expanded(
@@ -893,7 +893,12 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFFFD700),
                     foregroundColor: const Color(0xFF05070B),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    disabledBackgroundColor: const Color(0xFFD4AF37),
+                    disabledForegroundColor: const Color(0xFF05070B),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 14,
+                    ),
                   ),
                   onPressed: () {
                     HapticFeedback.mediumImpact();
@@ -903,14 +908,20 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                       ),
                     );
                   },
-                  icon: const Icon(Icons.credit_card_rounded, size: 18),
+                  icon: const Icon(
+                    Icons.credit_card_rounded,
+                    size: 18,
+                    color: Color(0xFF05070B),
+                  ),
                   label: const FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      '💳 VIP BOX OFFICE & STORE',
+                      'VIP BOX OFFICE',
+                      maxLines: 1,
                       style: TextStyle(
                         fontFamily: 'monospace',
                         fontWeight: FontWeight.w900,
+                        color: Color(0xFF05070B),
                       ),
                     ),
                   ),
@@ -922,7 +933,12 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF06B6D4),
                     foregroundColor: const Color(0xFF05070B),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    disabledBackgroundColor: const Color(0xFF0891B2),
+                    disabledForegroundColor: const Color(0xFF05070B),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 14,
+                    ),
                   ),
                   onPressed: () {
                     HapticFeedback.mediumImpact();
@@ -932,14 +948,20 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
                       ),
                     );
                   },
-                  icon: const Icon(Icons.emoji_events_rounded, size: 18),
+                  icon: const Icon(
+                    Icons.emoji_events_rounded,
+                    size: 18,
+                    color: Color(0xFF05070B),
+                  ),
                   label: const FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      '🏆 CAREER TROPHY ROOM',
+                      'TROPHY ROOM',
+                      maxLines: 1,
                       style: TextStyle(
                         fontFamily: 'monospace',
                         fontWeight: FontWeight.w900,
+                        color: Color(0xFF05070B),
                       ),
                     ),
                   ),
@@ -1814,7 +1836,7 @@ class _ActorProfileScreenState extends State<ActorProfileScreen> {
             builder: (context) {
               final activeArchetype =
                   resolveAvatarArchetype(profile.avatarArchetypeId);
-              final totalTakes = offline.matchHistoryLog.length + 3;
+              final totalTakes = offline.matchHistoryLog.length;
               final masteryTier = ((totalTakes ~/ 2) + 1).clamp(1, 5);
               const tierNames = <String>[
                 'Tier 1: Understudy',

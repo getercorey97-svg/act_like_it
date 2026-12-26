@@ -21,6 +21,7 @@ import 'platform/pending_room_invite_controller.dart';
 import 'multiplayer/challenge_overlay_banner.dart';
 import 'multiplayer/step_acknowledgment_overlay.dart';
 import 'biometrics/calibration_persistence_service.dart';
+import 'ui/soundstage_audio_controller.dart';
 import 'ui/studio_permissions_gate_sheet.dart';
 
 /// Captures startup, plugin, and widget build exceptions in Release APKs so the
@@ -844,15 +845,56 @@ class ActLikeItApp extends StatefulWidget {
 }
 
 class _ActLikeItAppState extends State<ActLikeItApp> {
+  final SoundstageRouteAudioObserver _routeAudioObserver =
+      SoundstageRouteAudioObserver();
+
   @override
   void initState() {
     super.initState();
+    SoundstageAudioController.instance.telephonyAudioNoticeNotifier
+        .addListener(_onTelephonyAudioNotice);
     // Trigger 1 (App Startup): Right after the first MaterialApp frame mounts,
     // check every app permission upfront and open StudioPermissionsGateSheet
     // once per cold boot if any permission is ungranted.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_runStartupStudioPermissionsCheck());
     });
+  }
+
+  void _onTelephonyAudioNotice() {
+    final String? notice =
+        SoundstageAudioController.instance.telephonyAudioNoticeNotifier.value;
+    if (notice == null || notice.isEmpty || !mounted) return;
+    final BuildContext? navCtx = ActLikeItApp.navigatorKey.currentContext;
+    if (navCtx == null || !navCtx.mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(navCtx);
+    if (messenger == null) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          notice,
+          style: const TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: Color(0xFFF5DEB3),
+          ),
+        ),
+        backgroundColor: const Color(0xFF1A0710),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    if (SoundstageAudioController.hasInstance) {
+      SoundstageAudioController.instance.telephonyAudioNoticeNotifier
+          .removeListener(_onTelephonyAudioNotice);
+    }
+    super.dispose();
   }
 
   Future<void> _runStartupStudioPermissionsCheck() async {
@@ -929,7 +971,10 @@ class _ActLikeItAppState extends State<ActLikeItApp> {
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _ActLikeItScrollBehavior(),
       navigatorKey: ActLikeItApp.navigatorKey,
-      navigatorObservers: <NavigatorObserver>[QaRouteObserver.instance],
+      navigatorObservers: <NavigatorObserver>[
+        QaRouteObserver.instance,
+        _routeAudioObserver,
+      ],
       onGenerateInitialRoutes: (String initialRouteName) {
         final String? parsedRoom = PendingRoomInviteController.instance
                 .captureFromRouteOrUrl(initialRouteName) ??

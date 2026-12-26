@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../camera/voice_teleprompter_aligner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../audio/voice_baseline.dart';
@@ -608,37 +609,41 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
     required String handle,
     required String rankTitle,
   }) {
-    return SizedBox(
-      height: 152,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 148),
       child: Stack(
-        fit: StackFit.expand,
         children: [
-          const LivingMediaCard(
-            slot: DashboardMediaRegistry.dash1SettingsSlot,
-            accentColor: Color(0xFFFFD700),
-            borderRadius: BorderRadius.zero,
-            showBottomScrim: false,
+          const Positioned.fill(
+            child: LivingMediaCard(
+              slot: DashboardMediaRegistry.dash1SettingsSlot,
+              accentColor: Color(0xFFFFD700),
+              borderRadius: BorderRadius.zero,
+              showBottomScrim: false,
+            ),
           ),
           // Dimmed Obsidian studio scrim for crisp readability
-          const IgnorePointer(
-            ignoring: true,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: <Color>[
-                    Color(0xB807090E),
-                    Color(0x9A07090E),
-                    Color(0xF507090E),
-                  ],
+          const Positioned.fill(
+            child: IgnorePointer(
+              ignoring: true,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: <Color>[
+                      Color(0xB807090E),
+                      Color(0x9A07090E),
+                      Color(0xF507090E),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 14, 12),
+            padding: const EdgeInsets.fromLTRB(12, 12, 14, 14),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
@@ -682,6 +687,7 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                             alignment: Alignment.centerLeft,
                             child: Text(
                               'EXECUTIVE STUDIO COMMAND',
+                              maxLines: 1,
                               style: GoogleFonts.bebasNeue(
                                 fontSize: 25,
                                 letterSpacing: 1.8,
@@ -690,18 +696,22 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
+                          const SizedBox(height: 4),
+                          Align(
                             alignment: Alignment.centerLeft,
-                            child: Text(
-                              '@$handle · $rankTitle · ALL STUDIO CONTROLS',
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.9,
-                                color: Color(0xFFF5DEB3),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                '@$handle · $rankTitle · ALL STUDIO CONTROLS',
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.9,
+                                  color: Color(0xFFF5DEB3),
+                                ),
                               ),
                             ),
                           ),
@@ -710,30 +720,37 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
                     ),
                   ],
                 ),
-                const Spacer(),
+                const SizedBox(height: 16),
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC0E1320),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: const Color(0xFF0CB6D4),
-                          width: 1.1,
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
                         ),
-                      ),
-                      child: const Text(
-                        'CENTRALIZED CONSOLE · ZERO DUPLICATE MENUS',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 9.2,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.7,
-                          color: Color(0xFF0CB6D4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC0E1320),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: const Color(0xFF0CB6D4),
+                            width: 1.1,
+                          ),
+                        ),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'CENTRALIZED CONSOLE · ZERO DUPLICATE MENUS',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 9.2,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.7,
+                              color: Color(0xFF0CB6D4),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -1097,31 +1114,37 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
             },
           ),
           const Divider(color: Color(0xFF1E293B)),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            activeThumbColor: const Color(0xFF0CB6D4),
-            title: const Text(
-              'Auto-Pace Fallback (Teleprompter)',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-            subtitle: const Text(
-              'When speech recognition is unavailable on a restricted browser, pace lines only while active voice audio is detected.',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: Color(0xFF94A3B8),
-              ),
-            ),
-            value: _autoPaceFallback,
-            onChanged: (val) {
-              HapticFeedback.selectionClick();
-              setState(() => _autoPaceFallback = val);
-              GameSettingsModal.latestConfig =
-                  GameSettingsModal.latestConfig.copyWith(
-                teleprompterAutoPaceFallback: val,
+          ValueListenableBuilder<AdaptiveTeleprompterProfile>(
+            valueListenable:
+                AdaptiveTeleprompterProfileStore.instance.activeProfileNotifier,
+            builder: (context, adaptiveProfile, _) {
+              return SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                activeThumbColor: const Color(0xFF0CB6D4),
+                title: const Text(
+                  'Adaptive Voice-Sync Engine',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                subtitle: Text(
+                  'Room Floor ${adaptiveProfile.lastKnownRoomFloorDb.toStringAsFixed(0)} dB · User Pace ${adaptiveProfile.estimatedWpm} WPM (${adaptiveProfile.paceTrimMultiplier.toStringAsFixed(2)}x) · Auto-learns your speaking cadence.',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ),
+                value: _autoPaceFallback,
+                onChanged: (val) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _autoPaceFallback = val);
+                  GameSettingsModal.latestConfig =
+                      GameSettingsModal.latestConfig.copyWith(
+                    teleprompterAutoPaceFallback: val,
+                  );
+                },
               );
             },
           ),
@@ -1372,38 +1395,48 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
   }) {
     final borderColor = calibrated ? accent : const Color(0xFFFFD700);
     return Container(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       decoration: BoxDecoration(
         color: const Color(0xFF0E1320),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor, width: 1.5),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, color: borderColor, size: 22),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(icon, color: borderColor, size: 22),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       title,
+                      softWrap: true,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 11.5,
+                        height: 1.3,
                         fontWeight: FontWeight.w900,
                         color: Color(0xFFF5DEB3),
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 5),
                     Text(
                       statusLine,
+                      softWrap: true,
                       style: TextStyle(
                         fontFamily: 'monospace',
-                        fontSize: 10,
+                        fontSize: 10.2,
+                        height: 1.38,
                         fontWeight: FontWeight.w800,
                         color: borderColor,
                       ),
@@ -1413,25 +1446,30 @@ class _StudioSettingsScreenState extends State<StudioSettingsScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: borderColor,
               foregroundColor: const Color(0xFF07090E),
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              disabledBackgroundColor: borderColor.withValues(alpha: 0.72),
+              disabledForegroundColor: const Color(0xFF07090E),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             ),
             onPressed: onTap,
             icon: Icon(
               calibrated ? Icons.refresh_rounded : Icons.play_arrow_rounded,
               size: 18,
+              color: const Color(0xFF07090E),
             ),
             label: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 buttonLabel,
+                maxLines: 1,
                 style: const TextStyle(
                   fontFamily: 'monospace',
                   fontWeight: FontWeight.w900,
+                  color: Color(0xFF07090E),
                 ),
               ),
             ),

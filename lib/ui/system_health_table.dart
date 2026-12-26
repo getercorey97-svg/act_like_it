@@ -160,19 +160,93 @@ class _SystemHealthTableState extends State<SystemHealthTable> {
 
   bool _isExpanded = false;
   Timer? _autoFadeTimer;
+  OverlayEntry? _compactOverlayEntry;
+  final GlobalKey _ledAnchorKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     _isExpanded = !widget.compact || widget.initiallyExpanded;
     SystemHealthService.instance.startAutoRefresh();
+    if (widget.compact && _isExpanded) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showDockedCompactOverlay();
+        _resetAutoFadeTimer();
+      });
+    }
   }
 
   @override
   void dispose() {
     _autoFadeTimer?.cancel();
     _autoFadeTimer = null;
+    _removeDockedCompactOverlay();
     super.dispose();
+  }
+
+  void _removeDockedCompactOverlay() {
+    final entry = _compactOverlayEntry;
+    _compactOverlayEntry = null;
+    try {
+      entry?.remove();
+    } catch (_) {}
+  }
+
+  void _showDockedCompactOverlay() {
+    if (!widget.compact || !mounted) return;
+    _removeDockedCompactOverlay();
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+
+    double topDockOffset = MediaQuery.paddingOf(context).top + 56.0;
+    try {
+      final RenderBox? box =
+          _ledAnchorKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize) {
+        final Offset bottomLeft = box.localToGlobal(Offset(0, box.size.height));
+        topDockOffset = bottomLeft.dy + 8.0;
+      }
+    } catch (_) {}
+
+    final OverlayEntry entry = OverlayEntry(
+      builder: (overlayContext) {
+        final health = SystemHealthService.instance;
+        return Positioned(
+          top: topDockOffset,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            top: false,
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListenableBuilder(
+                  listenable: health,
+                  builder: (context, _) {
+                    final int pct = health.healthPercent.clamp(0, 100).toInt();
+                    final Color statusColor = _ledColorForPercent(pct);
+                    return GestureDetector(
+                      onTap: _resetAutoFadeTimer,
+                      child: _buildTelemetryCard(
+                        health: health,
+                        pct: pct,
+                        statusColor: statusColor,
+                        compactMode: true,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    _compactOverlayEntry = entry;
+    overlay.insert(entry);
   }
 
   void _toggleCompactPanel() {
@@ -180,6 +254,7 @@ class _SystemHealthTableState extends State<SystemHealthTable> {
       _collapseImmediately();
     } else {
       setState(() => _isExpanded = true);
+      _showDockedCompactOverlay();
       _resetAutoFadeTimer();
     }
   }
@@ -188,14 +263,14 @@ class _SystemHealthTableState extends State<SystemHealthTable> {
     if (!widget.compact) return;
     _autoFadeTimer?.cancel();
     _autoFadeTimer = Timer(_kAutoCollapseDuration, () {
-      if (!mounted) return;
-      setState(() => _isExpanded = false);
+      _collapseImmediately();
     });
   }
 
   void _collapseImmediately() {
     _autoFadeTimer?.cancel();
     _autoFadeTimer = null;
+    _removeDockedCompactOverlay();
     if (!mounted) return;
     setState(() => _isExpanded = false);
   }
@@ -238,39 +313,12 @@ class _SystemHealthTableState extends State<SystemHealthTable> {
         final Color statusColor = _ledColorForPercent(pct);
 
         if (widget.compact) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SystemStatusLedIndicator(
-                showFullPanel: _isExpanded,
-                onToggleExpanded: _toggleCompactPanel,
-              ),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topLeft,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeOut,
-                  opacity: _isExpanded ? 1.0 : 0.0,
-                  child: _isExpanded
-                      ? Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: GestureDetector(
-                            onTap: _resetAutoFadeTimer,
-                            child: _buildTelemetryCard(
-                              health: health,
-                              pct: pct,
-                              statusColor: statusColor,
-                              compactMode: true,
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ),
-            ],
+          return KeyedSubtree(
+            key: _ledAnchorKey,
+            child: SystemStatusLedIndicator(
+              showFullPanel: _isExpanded,
+              onToggleExpanded: _toggleCompactPanel,
+            ),
           );
         }
 

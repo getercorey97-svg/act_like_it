@@ -151,11 +151,21 @@ class SoundstageAudioController extends ChangeNotifier
   int _transitionToken = 0;
 
   Timer? _paparazziTimer;
+  Timer? _lifecycleResumeTimer;
   bool _useAlternateCamPlayer = false;
   final math.Random _rng = math.Random();
   int _paparazziBurstCount = 0;
 
-  /// Optional visual flash callback synced to ambient paparazzi shutter bursts.
+  /// Cache of asset byte-size validation (`>= 4096` bytes so 567-byte corrupt
+  /// stubs never stall ExoPlayer/MediaPlayer or hijack audio focus).
+  final Map<String, bool> _validAudioAssetCache = <String, bool>{};
+  static const int _kMinValidMp3Bytes = 4096;
+
+  /// Non-blocking notice emitted if an active phone call denies audio focus on resume.
+  final ValueNotifier<String?> telephonyAudioNoticeNotifier =
+      ValueNotifier<String?>(null);
+
+  /// Optional visual flash callback synced to one-shot paparazzi shutter flashes.
   VoidCallback? onPaparazziFlashVisual;
 
   /// Registers external dialogue/cutscene players so [stopAllMusicAndSfx]
@@ -451,6 +461,37 @@ class SoundstageAudioController extends ChangeNotifier
     notifyListeners();
   }
 
+  /// Verifies that an audio asset exists in the bundle and contains real
+  /// decoded audio frames (`>= 4096` bytes), preventing 567-byte placeholder
+  /// stubs from throwing MediaPlayer decode errors or stalling audio focus.
+  Future<bool> _isValidAudioAsset(String assetRelativePath) async {
+    final cached = _validAudioAssetCache[assetRelativePath];
+    if (cached != null) return cached;
+    try {
+      final ByteData data = await rootBundle.load('assets/$assetRelativePath');
+      final bool valid = data.lengthInBytes >= _kMinValidMp3Bytes;
+      _validAudioAssetCache[assetRelativePath] = valid;
+      return valid;
+    } catch (_) {
+      _validAudioAssetCache[assetRelativePath] = false;
+      return false;
+    }
+  }
+
+  /// Resolves a verified looping BGM asset. If a lounge/lobby theme is missing
+  /// or a `< 4KB` stub, falls back cleanly to `dashboard_theme.mp3` — NEVER to
+  /// an SFX, stinger, or procedural synth.
+  Future<String?> _resolveValidMusicAsset(String requestedAsset) async {
+    if (await _isValidAudioAsset(requestedAsset)) {
+      return requestedAsset;
+    }
+    if (requestedAsset != _kDashboardThemeAsset &&
+        await _isValidAudioAsset(_kDashboardThemeAsset)) {
+      return _kDashboardThemeAsset;
+    }
+    return null;
+  }
+
   /// Smooth 400ms fade-out -> track swap -> 400ms fade-in crossfade between looping themes.
   Future<void> _crossfadeToMusicAsset(String targetAsset) async {
     if (!_ensurePlayers()) {
@@ -459,6 +500,11 @@ class SoundstageAudioController extends ChangeNotifier
     }
     final AudioPlayer? music = _musicPlayer;
     if (music == null) {
+      _musicPlaying = false;
+      return;
+    }
+    final String? resolvedAsset = await _resolveValidMusicAsset(targetAsset);
+    if (resolvedAsset == null) {
       _musicPlaying = false;
       return;
     }
@@ -475,7 +521,7 @@ class SoundstageAudioController extends ChangeNotifier
         );
         if (myToken != _transitionToken) return;
         try {
-          await music.stop();
+          await music.stop().timeout(const Duration(seconds: 2));
         } catch (_) {}
       }
 
@@ -490,9 +536,12 @@ class SoundstageAudioController extends ChangeNotifier
 
       await music.setReleaseMode(ReleaseMode.loop);
       await music.setVolume(0.0);
-      await music.play(AssetSource(targetAsset));
-      _currentMusicAsset = targetAsset;
+      await music
+          .play(AssetSource(resolvedAsset))
+          .timeout(const Duration(seconds: 2));
+      _currentMusicAsset = resolvedAsset;
       _musicPlaying = true;
+      telephonyAudioNoticeNotifier.value = null;
 
       final double targetVol = _effectiveMusicTargetVolume;
       await _fadeMusicVolume(
@@ -502,7 +551,9 @@ class SoundstageAudioController extends ChangeNotifier
         token: myToken,
       );
     } catch (e) {
-      debugPrint('SoundstageAudioController music playback fallback ($targetAsset): $e');
+      debugPrint(
+        'SoundstageAudioController music playback fallback ($resolvedAsset): $e',
+      );
       _musicPlaying = false;
     } finally {
       if (myToken == _transitionToken) {
@@ -547,6 +598,26 @@ class SoundstageAudioController extends ChangeNotifier
     } catch (_) {}
   }
 
+  /// Immediately stops all one-shot SFX, stingers, and shutter players without
+  /// touching looping zone BGM. Called automatically by [SoundstageRouteAudioObserver]
+  /// on every route push/pop/replace so no SFX ever bleeds across screens.
+  Future<void> stopActiveSfx() async {
+    _stopPaparazziLoop();
+    final List<AudioPlayer> sfxPlayers = <AudioPlayer>[
+      if (_stingerPlayer != null) _stingerPlayer!,
+      if (_sfxPlayer != null) _sfxPlayer!,
+      if (_camClickPlayerA != null) _camClickPlayerA!,
+      if (_camClickPlayerB != null) _camClickPlayerB!,
+    ];
+    for (final player in sfxPlayers) {
+      try {
+        await player.setReleaseMode(ReleaseMode.stop);
+        await player.setVolume(0.0);
+        await player.stop();
+      } catch (_) {}
+    }
+  }
+
   Future<void> _stopAndMuteAllNonMusicPlayers() async {
     _stopPaparazziLoop();
     final List<AudioPlayer> activePlayers = <AudioPlayer>[
@@ -558,6 +629,7 @@ class SoundstageAudioController extends ChangeNotifier
     ];
     for (final player in activePlayers) {
       try {
+        await player.setReleaseMode(ReleaseMode.stop);
         await player.setVolume(0.0);
         await player.stop();
       } catch (_) {}
@@ -652,15 +724,18 @@ class SoundstageAudioController extends ChangeNotifier
   }
 
   /// Plays a real bundled one-shot stinger asset via `_stingerPlayer`.
+  /// Strictly enforces `ReleaseMode.stop` and validates asset length (`>= 4KB`).
   Future<void> _playStingerAsset(
     String assetPath, {
     double volumeMultiplier = 0.78,
   }) async {
     await initialize();
     notifyUserGestureUnlocked();
+    if (_isBackgrounded) return;
     final double vol =
         (_effectiveSfxVolume * volumeMultiplier).clamp(0.0, 1.0).toDouble();
     if (vol <= 0.005) return;
+    if (!await _isValidAudioAsset(assetPath)) return;
     if (!_ensurePlayers()) return;
     final AudioPlayer? stinger = _stingerPlayer;
     if (stinger == null) return;
@@ -674,7 +749,9 @@ class SoundstageAudioController extends ChangeNotifier
     }
   }
 
-  /// Plays a real bundled short SFX asset via `_sfxPlayer` with optional fallback asset.
+  /// Plays a real bundled short SFX asset via `_sfxPlayer`.
+  /// Strictly enforces `ReleaseMode.stop` and NEVER falls back to the 6.48s
+  /// `camclick.mp3` drumroll asset.
   Future<void> _playSfxAsset(
     String primaryAsset, {
     String? fallbackAsset,
@@ -683,11 +760,25 @@ class SoundstageAudioController extends ChangeNotifier
   }) async {
     await initialize();
     notifyUserGestureUnlocked();
+    if (_isBackgrounded) return;
     final double baseVol = bypassSfxToggle
         ? (_masterEnabled ? (_masterVolume * _sfxVolume) : 0.0)
         : _effectiveSfxVolume;
     final double vol = (baseVol * volumeMultiplier).clamp(0.0, 1.0).toDouble();
     if (vol <= 0.005) return;
+
+    String? resolvedAsset;
+    if (primaryAsset != _kCamClickAsset &&
+        await _isValidAudioAsset(primaryAsset)) {
+      resolvedAsset = primaryAsset;
+    } else if (fallbackAsset != null &&
+        fallbackAsset != _kCamClickAsset &&
+        fallbackAsset != primaryAsset &&
+        await _isValidAudioAsset(fallbackAsset)) {
+      resolvedAsset = fallbackAsset;
+    }
+    if (resolvedAsset == null) return;
+
     if (!_ensurePlayers()) return;
     final AudioPlayer? sfx = _sfxPlayer;
     if (sfx == null) return;
@@ -695,15 +786,8 @@ class SoundstageAudioController extends ChangeNotifier
       await sfx.stop();
       await sfx.setReleaseMode(ReleaseMode.stop);
       await sfx.setVolume(vol);
-      await sfx.play(AssetSource(primaryAsset));
-    } catch (_) {
-      if (fallbackAsset != null && fallbackAsset != primaryAsset) {
-        try {
-          await sfx.setVolume(vol);
-          await sfx.play(AssetSource(fallbackAsset));
-        } catch (_) {}
-      }
-    }
+      await sfx.play(AssetSource(resolvedAsset));
+    } catch (_) {}
   }
 
   Future<void> playPremiereStinger() async {
@@ -718,72 +802,50 @@ class SoundstageAudioController extends ChangeNotifier
     await _playStingerAsset(_kVerdictFanfareAsset, volumeMultiplier: 0.88);
   }
 
-  /// Plays crisp bundled UI click SFX (`click_sfx.mp3` with `camclick.mp3` fallback).
+  /// Plays crisp bundled UI click SFX (`click_sfx.mp3`) or clean haptic tick
+  /// if no short click MP3 is bundled (never falls back to 6.48s `camclick.mp3`).
   Future<void> playClickSfx() async {
     await initialize();
     notifyUserGestureUnlocked();
     if (!_masterEnabled || !_clickSfxEnabled) return;
     await _playSfxAsset(
       _kClickSfxAsset,
-      fallbackAsset: _kCamClickAsset,
       volumeMultiplier: 0.52,
       bypassSfxToggle: true,
     );
   }
 
   /// Distinct Calibration Audio Cue #1 — Face Capture Lock:
-  /// Plays a crisp, low-latency bundled studio focus chime (`camclick.mp3` at
-  /// ~35% subtle volume) plus a medium haptic tick the instant dynamic facial
-  /// calibration locks. Strictly blocked during live acting takes.
+  /// Emits a medium haptic tick plus a verified short lock chime if present.
+  /// Strictly blocked during live acting takes.
   Future<void> playCalibrationFaceLocked() async {
     await initialize();
     notifyUserGestureUnlocked();
     if (_isLiveActingTakeActive || _isBackgrounded) return;
     HapticFeedback.mediumImpact();
     if (!_masterEnabled || !_sfxEnabled) return;
-    final double vol =
-        (_masterVolume * _sfxVolume * 0.35).clamp(0.0, 0.45).toDouble();
-    if (vol <= 0.005) return;
-    if (!_ensurePlayers()) return;
-    final AudioPlayer? sfx = _sfxPlayer;
-    if (sfx == null) return;
-    try {
-      await sfx.stop();
-      await sfx.setReleaseMode(ReleaseMode.stop);
-      await sfx.setVolume(vol);
-      await sfx.play(AssetSource(_kCamClickAsset));
-    } catch (e) {
-      debugPrint('Calibration Face Lock cue fallback: $e');
-    }
+    await _playSfxAsset(
+      _kClickSfxAsset,
+      volumeMultiplier: 0.45,
+    );
   }
 
   /// Distinct Calibration Audio Cue #2 — Voice Capture Lock:
-  /// Plays an audibly distinct warm studio chord (`premiere_stinger.mp3` at
-  /// ~38% subtle volume) plus a heavy haptic pulse the instant dynamic voice
-  /// calibration locks. Strictly blocked during live acting takes.
+  /// Emits a heavy haptic pulse plus a verified stinger if present.
+  /// Strictly blocked during live acting takes.
   Future<void> playCalibrationVoiceLocked() async {
     await initialize();
     notifyUserGestureUnlocked();
     if (_isLiveActingTakeActive || _isBackgrounded) return;
     HapticFeedback.heavyImpact();
     if (!_masterEnabled || !_sfxEnabled) return;
-    final double vol =
-        (_masterVolume * _sfxVolume * 0.38).clamp(0.0, 0.48).toDouble();
-    if (vol <= 0.005) return;
-    if (!_ensurePlayers()) return;
-    final AudioPlayer? stinger = _stingerPlayer;
-    if (stinger == null) return;
-    try {
-      await stinger.stop();
-      await stinger.setReleaseMode(ReleaseMode.stop);
-      await stinger.setVolume(vol);
-      await stinger.play(AssetSource(_kPremiereStingerAsset));
-    } catch (e) {
-      debugPrint('Calibration Voice Lock cue fallback: $e');
-    }
+    await _playStingerAsset(
+      _kPremiereStingerAsset,
+      volumeMultiplier: 0.45,
+    );
   }
 
-  /// Plays single DSLR shutter pop for camera/flash transitions.
+  /// Plays single DSLR shutter flash cue for explicit camera/flash transitions.
   Future<void> playShutterFlash() =>
       playRealPaparazziCameraClickBurst(singleShot: true);
 
@@ -821,89 +883,52 @@ class SoundstageAudioController extends ChangeNotifier
       case SoundstageSfx.callSheetStamp:
         await _playSfxAsset(
           _kClickSfxAsset,
-          fallbackAsset: _kCamClickAsset,
           volumeMultiplier: 0.58,
         );
         return;
     }
   }
 
-  /// Plays layered DSLR shutter clicks using `assets/audio/camclick.mp3` (and optional `paparazzi_flash.mp3`).
+  /// One-shot DSLR shutter flash visual + short shutter cue if bundled.
+  /// Never loops on an ambient timer and never fires the 6.48s `camclick.mp3`
+  /// drumroll/cymbal crescendo track across dashboards or menus.
   Future<void> playRealPaparazziCameraClickBurst({
     bool singleShot = false,
   }) async {
     await initialize();
     notifyUserGestureUnlocked();
     if (!_masterEnabled || !_paparazziEnabled || !_sfxEnabled) return;
-    if (isSilentZone(_activeZone)) return;
+    if (isSilentZone(_activeZone) || _isBackgrounded) return;
 
     try {
       onPaparazziFlashVisual?.call();
     } catch (_) {}
 
-    if (!_ensurePlayers()) return;
-
-    final int shots = singleShot ? 1 : (2 + _rng.nextInt(3));
-    for (int i = 0; i < shots; i++) {
-      if (!_masterEnabled ||
-          !_paparazziEnabled ||
-          !_sfxEnabled ||
-          isSilentZone(_activeZone)) {
-        break;
-      }
-      final AudioPlayer? player =
-          _useAlternateCamPlayer ? _camClickPlayerB : _camClickPlayerA;
-      _useAlternateCamPlayer = !_useAlternateCamPlayer;
-      if (player == null) continue;
-      final double jitter = 0.72 + (_rng.nextDouble() * 0.35);
-      final double vol =
-          (_effectivePaparazziVolume * jitter).clamp(0.05, 0.90).toDouble();
-      try {
-        await player.stop();
-        await player.setVolume(vol);
-        await player.play(AssetSource('audio/camclick.mp3'));
-        _paparazziBurstCount += 1;
-      } catch (_) {
-        try {
-          await player.play(AssetSource(_kPaparazziFlashAsset));
-        } catch (_) {}
-      }
-      if (i + 1 < shots) {
-        final int gapMs = 95 + _rng.nextInt(155);
-        await Future<void>.delayed(Duration(milliseconds: gapMs));
-      }
-    }
-  }
-
-  void _syncPaparazziLoop() {
-    final bool shouldRun = _masterEnabled &&
-        _paparazziEnabled &&
-        _sfxEnabled &&
-        !_isBackgrounded &&
-        (_activeZone == SoundstageZone.redCarpetDashboard ||
-            _activeZone == SoundstageZone.premiereEntrance);
-    if (!shouldRun) {
-      _stopPaparazziLoop();
+    if (!await _isValidAudioAsset(_kPaparazziFlashAsset)) {
       return;
     }
-    if (_paparazziTimer != null) return;
-    _scheduleNextPaparazziBurst();
+    if (!_ensurePlayers()) return;
+
+    final AudioPlayer? player =
+        _useAlternateCamPlayer ? _camClickPlayerB : _camClickPlayerA;
+    _useAlternateCamPlayer = !_useAlternateCamPlayer;
+    if (player == null) return;
+    final double jitter = 0.72 + (_rng.nextDouble() * 0.25);
+    final double vol =
+        (_effectivePaparazziVolume * jitter).clamp(0.05, 0.80).toDouble();
+    try {
+      await player.stop();
+      await player.setReleaseMode(ReleaseMode.stop);
+      await player.setVolume(vol);
+      await player.play(AssetSource(_kPaparazziFlashAsset));
+      _paparazziBurstCount += 1;
+    } catch (_) {}
   }
 
-  void _scheduleNextPaparazziBurst() {
-    _paparazziTimer?.cancel();
-    final int delayMs = 4600 + _rng.nextInt(4200);
-    _paparazziTimer = Timer(Duration(milliseconds: delayMs), () {
-      _paparazziTimer = null;
-      if (!_masterEnabled ||
-          !_paparazziEnabled ||
-          _isBackgrounded ||
-          isSilentZone(_activeZone)) {
-        return;
-      }
-      unawaited(playRealPaparazziCameraClickBurst());
-      _scheduleNextPaparazziBurst();
-    });
+  /// Ambient repeating paparazzi/shutter timer is permanently disabled so no
+  /// ~6-second drumroll/cymbal or shutter SFX ever loops across menus.
+  void _syncPaparazziLoop() {
+    _stopPaparazziLoop();
   }
 
   void _stopPaparazziLoop() {
@@ -1061,16 +1086,75 @@ class SoundstageAudioController extends ChangeNotifier
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _isBackgrounded = true;
+      _lifecycleResumeTimer?.cancel();
+      _lifecycleResumeTimer = null;
       unawaited(pauseAllForBackgroundOrVideo());
     } else if (state == AppLifecycleState.resumed) {
       _isBackgrounded = false;
-      if (_masterEnabled && _musicEnabled && !isSilentZone(_activeZone)) {
-        unawaited(enterZone(_activeZone, forceRestart: true));
-      }
+      _lifecycleResumeTimer?.cancel();
+      // Paint UI first, then wait 350ms for Android Telephony / SurfaceFlinger
+      // to settle before touching AudioFocus so incoming-call returns never hang.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _lifecycleResumeTimer?.cancel();
+        _lifecycleResumeTimer = Timer(const Duration(milliseconds: 350), () {
+          if (_isBackgrounded) return;
+          if (_masterEnabled && _musicEnabled && !isSilentZone(_activeZone)) {
+            unawaited(_resumeMusicSafelyAfterCall());
+          }
+        });
+      });
     }
+  }
+
+  Future<void> _resumeMusicSafelyAfterCall() async {
+    try {
+      await enterZone(_activeZone, forceRestart: true)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Android telephony still holds audio focus — stay muted, keep UI live!
+      _musicPlaying = false;
+      telephonyAudioNoticeNotifier.value =
+          'Call active — audio muted until call ends';
+    }
+  }
+}
+
+/// Global [NavigatorObserver] that immediately cancels any active one-shot SFX
+/// or stinger whenever a route is pushed, popped, replaced, or removed.
+class SoundstageRouteAudioObserver extends NavigatorObserver {
+  void _haltSfx() {
+    if (SoundstageAudioController.hasInstance) {
+      unawaited(SoundstageAudioController.instance.stopActiveSfx());
+    }
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPush(route, previousRoute);
+    _haltSfx();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPop(route, previousRoute);
+    _haltSfx();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    _haltSfx();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didRemove(route, previousRoute);
+    _haltSfx();
   }
 }
 

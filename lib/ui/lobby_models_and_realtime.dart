@@ -157,11 +157,14 @@ class StageSharedTransitionRoute<T> extends PageRouteBuilder<T> {
                 curve: Curves.easeOutCubic,
               ),
             );
-            return FadeTransition(
-              opacity: fadeCurve,
-              child: ScaleTransition(
-                scale: scaleTween,
-                child: child,
+            return ColoredBox(
+              color: const Color(0xFF07090E),
+              child: FadeTransition(
+                opacity: fadeCurve,
+                child: ScaleTransition(
+                  scale: scaleTween,
+                  child: child,
+                ),
               ),
             );
           },

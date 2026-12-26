@@ -1044,15 +1044,21 @@ class _LivingMarqueeLoginScreenState extends State<LivingMarqueeLoginScreen>
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  'AVATAR ARCHETYPE: ${chosen.name} (${chosen.roleBadge})',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w900,
-                    color: chosen.primaryInkColor,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'AVATAR ARCHETYPE: ${chosen.name} (${chosen.roleBadge})',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                        color: chosen.primaryInkColor,
+                      ),
+                    ),
                   ),
                 ),
               ),

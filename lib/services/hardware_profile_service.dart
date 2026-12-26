@@ -186,6 +186,35 @@ class HardwareProfileService extends ChangeNotifier {
     }
   }
 
+  /// True on flagship QHD+/4K devices (`devicePixelRatio >= 3.0`, e.g., Galaxy S26 Ultra),
+  /// Ultra-tier hardware, or Desktop Web where `_4k.mp4` / `_qhd.mp4` hero loops should be
+  /// preferred over standard bundled loops.
+  bool shouldPreferHighDpiHeroVideo(double devicePixelRatio) {
+    if (effectiveTier == HardwarePerformanceTier.saver || _lowMemoryMode) {
+      return false;
+    }
+    if (effectiveTier == HardwarePerformanceTier.ultra) return true;
+    if (devicePixelRatio >= 3.0) return true;
+    if (kIsWeb && !_lowMemoryMode) return true;
+    return false;
+  }
+
+  /// Generates ordered high-DPI candidate paths (`_4k.mp4`, `_qhd.mp4`) for a bundled `.mp4`
+  /// hero background asset path.
+  List<String> candidateHighDpiAssetPaths(String baseAssetPath) {
+    if (!baseAssetPath.toLowerCase().endsWith('.mp4')) {
+      return const <String>[];
+    }
+    final String stem = baseAssetPath.substring(0, baseAssetPath.length - 4);
+    if (stem.endsWith('_4k') || stem.endsWith('_qhd')) {
+      return <String>[baseAssetPath];
+    }
+    return <String>[
+      '${stem}_4k.mp4',
+      '${stem}_qhd.mp4',
+    ];
+  }
+
   /// Classifies current viewport width into Phone (`<640`), Foldable/Tablet (`640-1099`),
   /// or Samsung DeX / Desktop (`>=1100`).
   StudioLayoutClass layoutClassForWidth(double logicalWidth) {
