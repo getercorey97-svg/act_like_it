@@ -485,16 +485,29 @@ class FacialTelemetryEngine {
   late final FaceDetector _faceDetector;
   final List<FacialCueSample> _samples = <FacialCueSample>[];
   final List<FacialCueSample> _calibrationSamples = <FacialCueSample>[];
+  final List<FacialCueSample> _calibrationRollingWindow = <FacialCueSample>[];
   final List<Map<String, dynamic>> _peakMicroEvents = <Map<String, dynamic>>[];
 
   NeutralFaceBaseline? _neutralBaseline;
   FusedFacialSuperTemplate? _fusedFacialTemplate;
   PoseCompensatedFacialZScores? _lastTakeFacialZScores;
-  FacialCueSample? _prevCalibrationFrame;
   bool _stoneFacedMode = false;
   int _consecutiveLaughFrames = 0;
   bool _laughBreakDetected = false;
   int? _laughBreakTimestampMs;
+
+  /// Calibration-aware Stone-Faced No-Laugh smile threshold.
+  /// Uncalibrated actors receive an extra `+0.08` forgiveness margin so natural
+  /// resting smiles are never falsely penalized without a personal baseline.
+  static double computeStoneFacedBreakThreshold({
+    required double restingSmileProb,
+    required bool isBiometricCalibrated,
+  }) {
+    final double uncalibratedMargin = isBiometricCalibrated ? 0.0 : 0.08;
+    return (restingSmileProb + 0.45 + uncalibratedMargin)
+        .clamp(0.65, 0.95)
+        .toDouble();
+  }
 
   bool _isAnalyzingFrame = false;
   bool _isRecordingTake = false;
@@ -588,7 +601,7 @@ class FacialTelemetryEngine {
   void startCalibration() {
     if (_isDisposed) return;
     _calibrationSamples.clear();
-    _prevCalibrationFrame = null;
+    _calibrationRollingWindow.clear();
     _isRecordingTake = false;
     _isCalibrating = true;
     calibrationStatusNotifier.value = const CalibrationFrameStatus(
@@ -627,6 +640,38 @@ class FacialTelemetryEngine {
       }
       return sum / math.max(1, end - start);
     }
+
+    double stdDevOf(List<double> values) {
+      if (values.length < 2) return 0.0;
+      final double mean =
+          values.fold<double>(0.0, (a, b) => a + b) / values.length;
+      final double sq = values.fold<double>(0.0, (a, b) {
+        final d = b - mean;
+        return a + (d * d);
+      });
+      return math.sqrt(sq / values.length);
+    }
+
+    final double smileSd =
+        stdDevOf(_calibrationSamples.map((s) => s.smileProb).toList());
+    final double browSd =
+        stdDevOf(_calibrationSamples.map((s) => s.browGapRatio).toList());
+    final double yawMeanAbs = _calibrationSamples
+            .map((s) => s.headYaw.abs())
+            .fold<double>(0.0, (a, b) => a + b) /
+        math.max(1, _calibrationSamples.length);
+    final double sampleScore =
+        (_calibrationSamples.length / _kTargetCalibrationSamples)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    final double stabilityScore =
+        (1.0 - (((smileSd + browSd) * 0.5) / 0.12)).clamp(0.0, 1.0).toDouble();
+    final double poseScore =
+        (1.0 - (yawMeanAbs / 20.0)).clamp(0.0, 1.0).toDouble();
+    final double qualityScore =
+        ((sampleScore * 0.45) + (stabilityScore * 0.35) + (poseScore * 0.20))
+            .clamp(0.15, 1.0)
+            .toDouble();
 
     return NeutralFaceBaseline(
       restingSmileProb: trimmedMean(
@@ -668,6 +713,7 @@ class FacialTelemetryEngine {
       calibratedAtIso: DateTime.now().toUtc().toIso8601String(),
       sampleCount: _calibrationSamples.length,
       isCustomCalibrated: true,
+      calibrationQualityScore: qualityScore,
     );
   }
 
@@ -701,6 +747,7 @@ class FacialTelemetryEngine {
     if (_isDisposed) return;
     _samples.clear();
     _calibrationSamples.clear();
+    _calibrationRollingWindow.clear();
     _peakMicroEvents.clear();
     _blinkCount = 0;
     _wasEyeOpen = true;
@@ -911,10 +958,25 @@ class FacialTelemetryEngine {
       if (image.planes.length == 1 ||
           image.format.group == hw_cam.ImageFormatGroup.nv21 ||
           image.planes.first.bytes.length >= expectedNv21MinBytes) {
-        final Uint8List bytes;
+        final int firstPlaneStride = image.planes.first.bytesPerRow;
+        Uint8List bytes;
+        int effectiveBytesPerRow = firstPlaneStride;
         if (image.planes.length == 1 ||
             image.planes.first.bytes.length >= expectedNv21MinBytes) {
-          bytes = image.planes.first.bytes;
+          if (firstPlaneStride > image.width) {
+            bytes = await compute<Map<String, dynamic>, Uint8List>(
+              _stripNv21RowStridePaddingInIsolate,
+              <String, dynamic>{
+                'bytes': Uint8List.fromList(image.planes.first.bytes),
+                'width': image.width,
+                'height': image.height,
+                'bytesPerRow': firstPlaneStride,
+              },
+            );
+            effectiveBytesPerRow = image.width;
+          } else {
+            bytes = image.planes.first.bytes;
+          }
         } else {
           final buffer = WriteBuffer();
           for (final plane in image.planes) {
@@ -928,7 +990,7 @@ class FacialTelemetryEngine {
             size: size,
             rotation: rotation,
             format: InputImageFormat.nv21,
-            bytesPerRow: image.planes.first.bytesPerRow,
+            bytesPerRow: effectiveBytesPerRow,
           ),
         );
       }
@@ -1172,29 +1234,46 @@ class FacialTelemetryEngine {
     );
     latestFrameSampleNotifier.value = liveFrameSample;
 
-    // Calibration Mode path (Adaptive relative stability — never falsely
-    // rejects natural resting smiles, hooded eyes, or strong brow ridges)
+    // Calibration Mode path (Adaptive 10–15 sample rolling-window stability —
+    // never falsely rejects natural resting smiles, hooded eyes, or strong brow
+    // ridges while enforcing forgiving ±14° frontal yaw/pitch alignment).
     if (_isCalibrating) {
       final bool isPoseAligned = framing == FacialFramingStatus.faceLocked &&
-          headYaw.abs() <= 18.0 &&
-          headPitch.abs() <= 18.0;
+          headYaw.abs() <= 14.0 &&
+          headPitch.abs() <= 14.0;
       final bool isMouthCalm = mouthAperture <= 0.28;
-      final prevCal = _prevCalibrationFrame;
-      bool isRelativeStable = true;
-      if (prevCal != null) {
-        final double dSmile = (smileProb - prevCal.smileProb).abs();
-        final double dBrow = (browGapRatio - prevCal.browGapRatio).abs();
-        final double dMouth = (mouthAperture - prevCal.mouthAperture).abs();
-        final double dEye =
-            (((leftEye + rightEye) * 0.5) -
-                    ((prevCal.leftEyeOpen + prevCal.rightEyeOpen) * 0.5))
-                .abs();
-        isRelativeStable =
+
+      _calibrationRollingWindow.add(liveFrameSample);
+      if (_calibrationRollingWindow.length > 15) {
+        _calibrationRollingWindow.removeAt(0);
+      }
+
+      bool isRollingStable = true;
+      if (_calibrationRollingWindow.length >= 2) {
+        final List<FacialCueSample> window = _calibrationRollingWindow;
+        final double meanSmile =
+            window.fold<double>(0.0, (a, s) => a + s.smileProb) / window.length;
+        final double meanBrow =
+            window.fold<double>(0.0, (a, s) => a + s.browGapRatio) /
+                window.length;
+        final double meanMouth =
+            window.fold<double>(0.0, (a, s) => a + s.mouthAperture) /
+                window.length;
+        final double meanEye = window.fold<double>(
+              0.0,
+              (a, s) => a + ((s.leftEyeOpen + s.rightEyeOpen) * 0.5),
+            ) /
+            window.length;
+
+        final double dSmile = (smileProb - meanSmile).abs();
+        final double dBrow = (browGapRatio - meanBrow).abs();
+        final double dMouth = (mouthAperture - meanMouth).abs();
+        final double dEye = (((leftEye + rightEye) * 0.5) - meanEye).abs();
+        isRollingStable =
             dSmile < 0.08 && dBrow < 0.08 && dMouth < 0.08 && dEye < 0.14;
       }
-      _prevCalibrationFrame = liveFrameSample;
 
-      final bool isGoodFrame = isPoseAligned && isMouthCalm && isRelativeStable;
+      final bool isGoodFrame = isPoseAligned && isMouthCalm && isRollingStable;
       if (isGoodFrame) {
         _calibrationSamples.add(liveFrameSample);
       }
@@ -1203,11 +1282,11 @@ class FacialTelemetryEngine {
           ? 'STEP SLIGHTLY CLOSER TO THE LENS'
           : framing == FacialFramingStatus.centerFace
               ? 'CENTER YOUR FACE IN THE RING'
-              : (headYaw.abs() > 18.0 || headPitch.abs() > 18.0)
-                  ? 'LOOK STRAIGHT INTO THE LENS'
+              : (headYaw.abs() > 14.0 || headPitch.abs() > 14.0)
+                  ? 'LOOK STRAIGHT INTO THE LENS (±14°)'
                   : !isMouthCalm
                       ? 'RELAX YOUR JAW — RESTING NEUTRAL'
-                      : !isRelativeStable
+                      : !isRollingStable
                           ? 'HOLD STILL FOR BASELINE LOCK...'
                           : 'HOLD A RELAXED, NEUTRAL EXPRESSION...';
 
@@ -1257,10 +1336,13 @@ class FacialTelemetryEngine {
     }
 
     // Baseline-adjusted Stone-Faced No-Laugh Break Detector:
-    // Protects resting smilers by requiring a sustained surge above personal baseline.
+    // Protects resting smilers by requiring a sustained surge above personal baseline
+    // and widens tolerance by +0.08 when uncalibrated.
     if (_stoneFacedMode) {
-      final double laughThreshold =
-          (base.restingSmileProb + 0.45).clamp(0.65, 0.92).toDouble();
+      final double laughThreshold = computeStoneFacedBreakThreshold(
+        restingSmileProb: base.restingSmileProb,
+        isBiometricCalibrated: hasCustomBaseline,
+      );
       if (smileProb > laughThreshold) {
         _consecutiveLaughFrames += 1;
         if (_consecutiveLaughFrames >= 2 && !_laughBreakDetected) {
@@ -1611,5 +1693,37 @@ Uint8List _convertYuv420PlanesToNv21Isolate(Map<String, dynamic> payload) {
     }
   }
   return nv21;
+}
+
+/// Top-level Isolate entry point: strips row-stride padding from a single-plane
+/// Android NV21 buffer when `bytesPerRow > width` so Google ML Kit receives a
+/// strictly contiguous `width * height * 3 / 2` NV21 frame.
+Uint8List _stripNv21RowStridePaddingInIsolate(Map<String, dynamic> payload) {
+  final Uint8List src = payload['bytes'] as Uint8List;
+  final int width = payload['width'] as int;
+  final int height = payload['height'] as int;
+  final int rowStride = payload['rowStride'] as int;
+  final int uvHeight = height ~/ 2;
+  final int outSize = width * height + width * uvHeight;
+  final Uint8List out = Uint8List(outSize);
+
+  int dstOffset = 0;
+  for (int row = 0; row < height; row++) {
+    final int srcOffset = row * rowStride;
+    if (srcOffset + width <= src.length) {
+      out.setRange(dstOffset, dstOffset + width, src, srcOffset);
+    }
+    dstOffset += width;
+  }
+
+  final int srcUvBase = height * rowStride;
+  for (int row = 0; row < uvHeight; row++) {
+    final int srcOffset = srcUvBase + row * rowStride;
+    if (srcOffset + width <= src.length) {
+      out.setRange(dstOffset, dstOffset + width, src, srcOffset);
+    }
+    dstOffset += width;
+  }
+  return out;
 }
 

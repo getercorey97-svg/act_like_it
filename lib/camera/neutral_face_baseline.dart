@@ -20,6 +20,7 @@ class NeutralFaceBaseline {
   final String calibratedAtIso;
   final int sampleCount;
   final bool isCustomCalibrated;
+  final double calibrationQualityScore;
 
   const NeutralFaceBaseline({
     this.restingSmileProb = 0.08,
@@ -34,6 +35,7 @@ class NeutralFaceBaseline {
     this.calibratedAtIso = '',
     this.sampleCount = 0,
     this.isCustomCalibrated = false,
+    this.calibrationQualityScore = 0.0,
   });
 
   factory NeutralFaceBaseline.standardDefault({bool markAsWebReady = false}) {
@@ -52,6 +54,7 @@ class NeutralFaceBaseline {
       calibratedAtIso: '',
       sampleCount: 0,
       isCustomCalibrated: false,
+      calibrationQualityScore: 0.0,
     );
   }
 
@@ -91,6 +94,11 @@ class NeutralFaceBaseline {
   Map<String, dynamic> toJson() {
     double r3(double v) => double.parse(v.toStringAsFixed(3));
     double r1(double v) => double.parse(v.toStringAsFixed(1));
+    final double effectiveQuality = isVerifiedHardwareCalibrated
+        ? (calibrationQualityScore > 0.0
+            ? calibrationQualityScore
+            : (sampleCount / 20.0).clamp(0.4, 1.0).toDouble())
+        : 0.0;
     return <String, dynamic>{
       'restingSmileProb': r3(restingSmileProb.clamp(0.0, 1.0).toDouble()),
       'restingLeftEyeOpen': r3(restingLeftEyeOpen.clamp(0.0, 1.0).toDouble()),
@@ -104,6 +112,7 @@ class NeutralFaceBaseline {
       'calibratedAtIso': isVerifiedHardwareCalibrated ? calibratedAtIso : '',
       'sampleCount': sampleCount,
       'isCustomCalibrated': isVerifiedHardwareCalibrated,
+      'calibrationQualityScore': r3(effectiveQuality.clamp(0.0, 1.0).toDouble()),
     };
   }
 
@@ -119,6 +128,9 @@ class NeutralFaceBaseline {
     final bool verified =
         parsedSampleCount > 0 &&
         (json['isCustomCalibrated'] == true || parsedIso.isNotEmpty);
+    final double defaultQuality = verified
+        ? (parsedSampleCount / 20.0).clamp(0.4, 1.0).toDouble()
+        : 0.0;
 
     return NeutralFaceBaseline(
       restingSmileProb: numOr('restingSmileProb', 0.08).clamp(0.0, 1.0).toDouble(),
@@ -134,6 +146,9 @@ class NeutralFaceBaseline {
       calibratedAtIso: verified ? parsedIso : '',
       sampleCount: parsedSampleCount,
       isCustomCalibrated: verified,
+      calibrationQualityScore: numOr('calibrationQualityScore', defaultQuality)
+          .clamp(0.0, 1.0)
+          .toDouble(),
     );
   }
 }

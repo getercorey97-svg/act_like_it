@@ -37,6 +37,9 @@ class AdaptiveTeleprompterProfile {
   int get estimatedWpm =>
       ((effectiveSyllablesPerSec / 1.42) * 60.0).round().clamp(70, 260).toInt();
 
+  /// Compatibility alias for [lastKnownRoomFloorDb] used across Soundstage HUD widgets.
+  double get lastAmbientRoomFloorDb => lastKnownRoomFloorDb;
+
   /// Dynamic session speech activation threshold locked above ambient room floor.
   double computeActiveSpeechThresholdDb(double currentSessionFloorDb) {
     final double floor = currentSessionFloorDb.isFinite
@@ -167,6 +170,10 @@ class AdaptiveTeleprompterProfileStore {
 
   /// Optional fail-safe cloud sync hook set by `AuthService` (never blocks offline).
   Future<void> Function(AdaptiveTeleprompterProfile profile)? onCloudSyncHook;
+
+  /// Compatibility alias for [activeProfileNotifier].
+  ValueNotifier<AdaptiveTeleprompterProfile> get profileNotifier =>
+      activeProfileNotifier;
 
   AdaptiveTeleprompterProfile get activeProfile => activeProfileNotifier.value;
 
@@ -653,6 +660,7 @@ class VoiceTeleprompterAligner extends ChangeNotifier {
 
   AdaptiveTeleprompterProfile get adaptiveProfile => _adaptiveProfile;
   double get currentSessionFloorDb => _currentSessionFloorDb;
+  double get ambientRoomFloorDbfs => _currentSessionFloorDb;
   bool get isRoomFloorAutoLocked => _isRoomFloorAutoLocked;
   double get activeVoicedSeconds => _activeVoicedMs / 1000.0;
   double get paceTrimMultiplier => _adaptiveProfile.paceTrimMultiplier;

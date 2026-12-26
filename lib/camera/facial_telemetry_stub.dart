@@ -175,6 +175,17 @@ class FacialTelemetryEngine {
   void startPreTakeProbe() {}
   void stopPreTakeProbe() {}
 
+  /// Calibration-aware Stone-Faced No-Laugh smile threshold (100% parity with native/web).
+  static double computeStoneFacedBreakThreshold({
+    required double restingSmileProb,
+    required bool isBiometricCalibrated,
+  }) {
+    final double uncalibratedMargin = isBiometricCalibrated ? 0.0 : 0.08;
+    return (restingSmileProb + 0.45 + uncalibratedMargin)
+        .clamp(0.65, 0.95)
+        .toDouble();
+  }
+
   void setNeutralBaseline(NeutralFaceBaseline? baseline) {
     if (_isDisposed) return;
     _neutralBaseline = baseline;

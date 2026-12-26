@@ -22,6 +22,9 @@ class VoiceBaseline {
   final DateTime calibratedAt;
   final int sampleCount;
   final bool isCustomCalibrated;
+  final double? whisperDb;
+  final double? baselineF0Hz;
+  final double calibrationQualityScore;
 
   const VoiceBaseline({
     required this.ambientNoiseDb,
@@ -32,6 +35,9 @@ class VoiceBaseline {
     required this.calibratedAt,
     required this.sampleCount,
     this.isCustomCalibrated = true,
+    this.whisperDb,
+    this.baselineF0Hz,
+    this.calibrationQualityScore = 0.0,
   });
 
   /// Safe uncalibrated reference profile when an actor has not yet captured
@@ -46,21 +52,32 @@ class VoiceBaseline {
       calibratedAt: DateTime.now().toUtc(),
       sampleCount: 0,
       isCustomCalibrated: false,
+      whisperDb: -38.0,
+      baselineF0Hz: null,
+      calibrationQualityScore: 0.0,
     );
   }
 
   /// True ONLY when real hardware microphone samples were captured and verified.
   bool get isVerifiedHardwareCalibrated => isCustomCalibrated && sampleCount >= 6;
 
-  /// Compatibility aliases for [ambientNoiseDb].
+  /// Compatibility aliases across calibration, teleprompter, and judging modules.
   double get noiseFloorDb => ambientNoiseDb;
   double get ambientFloorDb => ambientNoiseDb;
+  double get ambientNoiseFloorDb => ambientNoiseDb;
+  double get naturalDb => normalSpeechDb;
+  double get dbDynamicRange => dynamicRangeDb;
+
+  /// Effective whisper dBFS (explicitly calibrated or anchored safely above room floor).
+  double get effectiveWhisperDb =>
+      (whisperDb ?? (ambientNoiseDb + 6.0).clamp(-52.0, normalSpeechDb - 3.0))
+          .toDouble();
 
   /// Active speech threshold anchored cleanly above this actor's ambient room floor.
   double get activeSpeechThresholdDb {
     final double aboveNoise = ambientNoiseDb + 7.0;
     final double midpoint = (ambientNoiseDb + normalSpeechDb) * 0.5;
-    return math.max(aboveNoise, midpoint).clamp(-46.0, -18.0).toDouble();
+    return math.max(aboveNoise, midpoint).clamp(-50.0, -22.0).toDouble();
   }
 
   /// Whisper threshold between room noise and conversational projection.
@@ -90,11 +107,24 @@ class VoiceBaseline {
   }
 
   Map<String, dynamic> toJson() {
+    final double effectiveQuality = isVerifiedHardwareCalibrated
+        ? (calibrationQualityScore > 0.0
+            ? calibrationQualityScore
+            : ((dynamicRangeDb / 22.0).clamp(0.45, 1.0).toDouble()))
+        : 0.0;
     return <String, dynamic>{
       'ambientNoiseDb': double.parse(ambientNoiseDb.toStringAsFixed(2)),
+      'ambientNoiseFloorDb': double.parse(ambientNoiseDb.toStringAsFixed(2)),
       'normalSpeechDb': double.parse(normalSpeechDb.toStringAsFixed(2)),
+      'naturalDb': double.parse(normalSpeechDb.toStringAsFixed(2)),
+      'whisperDb': double.parse(effectiveWhisperDb.toStringAsFixed(2)),
       'peakProjectionDb': double.parse(peakProjectionDb.toStringAsFixed(2)),
       'dynamicRangeDb': double.parse(dynamicRangeDb.toStringAsFixed(2)),
+      'dbDynamicRange': double.parse(dynamicRangeDb.toStringAsFixed(2)),
+      if (baselineF0Hz != null)
+        'baselineF0Hz': double.parse(baselineF0Hz!.toStringAsFixed(1)),
+      'calibrationQualityScore':
+          double.parse(effectiveQuality.clamp(0.0, 1.0).toStringAsFixed(3)),
       'recommendedMicGain': double.parse(recommendedMicGain.toStringAsFixed(2)),
       'calibratedAt': calibratedAt.toUtc().toIso8601String(),
       'sampleCount': sampleCount,
@@ -109,19 +139,42 @@ class VoiceBaseline {
       return (parsed != null && parsed.isFinite) ? parsed : fallback;
     }
 
-    final ambient = asDouble(json['ambientNoiseDb'], -48.0).clamp(-70.0, -18.0).toDouble();
-    final normal = asDouble(json['normalSpeechDb'], -24.0).clamp(-50.0, -6.0).toDouble();
+    double? asNullableDouble(dynamic value) {
+      if (value is num && value.isFinite) return value.toDouble();
+      final parsed = double.tryParse(value?.toString() ?? '');
+      return (parsed != null && parsed.isFinite) ? parsed : null;
+    }
+
+    final ambient = asDouble(
+      json['ambientNoiseDb'] ?? json['ambientNoiseFloorDb'],
+      -48.0,
+    ).clamp(-70.0, -18.0).toDouble();
+    final normal = asDouble(
+      json['normalSpeechDb'] ?? json['naturalDb'],
+      -24.0,
+    ).clamp(-50.0, -6.0).toDouble();
     final peak = asDouble(json['peakProjectionDb'], -7.5).clamp(-35.0, 0.0).toDouble();
     final range = asDouble(
-      json['dynamicRangeDb'],
+      json['dynamicRangeDb'] ?? json['dbDynamicRange'],
       math.max(4.0, peak - normal),
-    ).clamp(2.0, 45.0).toDouble();
+    ).clamp(2.0, 52.0).toDouble();
     final gain = asDouble(json['recommendedMicGain'], 1.0).clamp(0.6, 1.8).toDouble();
+    final double? parsedWhisper = asNullableDouble(json['whisperDb']);
+    final double? parsedF0 = asNullableDouble(json['baselineF0Hz']);
 
     final int parsedSamples =
         (json['sampleCount'] is num ? (json['sampleCount'] as num).toInt() : 0)
             .clamp(0, 100000)
             .toInt();
+    final bool customCalibrated =
+        json['isCustomCalibrated'] == true && parsedSamples > 0;
+    final double defaultQuality = customCalibrated
+        ? (range / 22.0).clamp(0.45, 1.0).toDouble()
+        : 0.0;
+    final double quality = asDouble(
+      json['calibrationQualityScore'],
+      defaultQuality,
+    ).clamp(0.0, 1.0).toDouble();
 
     return VoiceBaseline(
       ambientNoiseDb: ambient,
@@ -133,8 +186,10 @@ class VoiceBaseline {
               ?.toUtc() ??
           DateTime.now().toUtc(),
       sampleCount: parsedSamples,
-      isCustomCalibrated:
-          json['isCustomCalibrated'] == true && parsedSamples > 0,
+      isCustomCalibrated: customCalibrated,
+      whisperDb: parsedWhisper?.clamp(-68.0, -6.0).toDouble(),
+      baselineF0Hz: parsedF0?.clamp(60.0, 550.0).toDouble(),
+      calibrationQualityScore: quality,
     );
   }
 }

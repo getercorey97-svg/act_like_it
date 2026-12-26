@@ -1269,14 +1269,23 @@ class TriModalJudgingEngine extends ChangeNotifier {
     return _lockedCompositeScore ?? _computeDeterministicComposite();
   }
 
-  ({String title, String subtitle, Color accent}) get showstopperArchetype {
-    final double overall = _aiReport?.overallAiScore ?? 0.0;
-    final double facial = _aiReport?.facialExpressionScore ?? 0.0;
-    final double vocal = _aiReport?.vocalCadenceScore ?? 0.0;
-    final double cue = _aiReport?.directorCueFidelity ?? 0.0;
-    final bool peerEnabled = GameSettingsModal.latestConfig.peerJudgingEnabled;
-
-    if (!_hasRealAudioSignal || overall < 40.0) {
+  /// Pure testable Archetype resolver enforcing Part 5 Honest Gating:
+  /// Prestigious archetypes (`SCENE STEALER`, `RISING LEAD`, `DIRECTOR'S DARLING`,
+  /// `BOX OFFICE CROWD-PLEASER`, `THE METHOD CHAMELEON`, `24K ACADEMY TITAN`)
+  /// require BOTH `overallAiScore >= 70.0` AND `hasRealAudioSignal == true`.
+  /// Otherwise returns honest `'SILENT FILM EXTRA'` or `'WARM-UP REHEARSAL'`.
+  static ({String title, String subtitle, Color accent})
+      resolveShowstopperArchetype({
+    required double overallAiScore,
+    required bool hasRealAudioSignal,
+    required double facialScore,
+    required double vocalScore,
+    required double cueScore,
+    bool peerEnabled = false,
+    bool hasRealPeerVotes = false,
+    double peerScore = 0.0,
+  }) {
+    if (!hasRealAudioSignal || overallAiScore < 40.0) {
       return (
         title: 'SILENT FILM EXTRA',
         subtitle:
@@ -1284,24 +1293,16 @@ class TriModalJudgingEngine extends ChangeNotifier {
         accent: const Color(0xFFF59E0B),
       );
     }
-    if (overall < 65.0) {
-      if (facial >= vocal) {
-        return (
-          title: 'CALLBACK CONTENDER',
-          subtitle:
-              'Solid on-camera presence — tighten line cadence & projection for the callback!',
-          accent: const Color(0xFF0CB6D4),
-        );
-      }
+    if (overallAiScore < 70.0) {
       return (
-        title: 'RAW REHEARSAL',
+        title: 'WARM-UP REHEARSAL',
         subtitle:
-            'Authentic vocal beats emerging — commit harder to the emotional arc!',
-        accent: const Color(0xFF94A3B8),
+            'Real voice & presence detected — sharpen pacing and emotional peaks past 70 for a premiere archetype!',
+        accent: const Color(0xFF0CB6D4),
       );
     }
-    if (overall < 85.0) {
-      if (facial >= vocal) {
+    if (overallAiScore < 85.0) {
+      if (facialScore >= vocalScore) {
         return (
           title: 'SCENE STEALER',
           subtitle: 'Compelling facial expression & undeniable screen charisma',
@@ -1314,7 +1315,7 @@ class TriModalJudgingEngine extends ChangeNotifier {
         accent: const Color(0xFF10B981),
       );
     }
-    if (cue >= 92.0) {
+    if (cueScore >= 92.0) {
       return (
         title: "DIRECTOR'S DARLING",
         subtitle: '92+ Cue Fidelity · Precision Script & Blocking Mastery',
@@ -1328,7 +1329,7 @@ class TriModalJudgingEngine extends ChangeNotifier {
         accent: const Color(0xFF10B981),
       );
     }
-    if (facial >= vocal) {
+    if (facialScore >= vocalScore) {
       return (
         title: 'THE METHOD CHAMELEON',
         subtitle: '85+ Peak Facial Micro-Expression & Emotional Immersion',
@@ -1339,6 +1340,19 @@ class TriModalJudgingEngine extends ChangeNotifier {
       title: '24K ACADEMY TITAN',
       subtitle: '85+ Commanding Vocal Cadence & Soundstage Projection',
       accent: const Color(0xFFFFD700),
+    );
+  }
+
+  ({String title, String subtitle, Color accent}) get showstopperArchetype {
+    return resolveShowstopperArchetype(
+      overallAiScore: _aiReport?.overallAiScore ?? 0.0,
+      hasRealAudioSignal: _hasRealAudioSignal,
+      facialScore: _aiReport?.facialExpressionScore ?? 0.0,
+      vocalScore: _aiReport?.vocalCadenceScore ?? 0.0,
+      cueScore: _aiReport?.directorCueFidelity ?? 0.0,
+      peerEnabled: GameSettingsModal.latestConfig.peerJudgingEnabled,
+      hasRealPeerVotes: hasRealPeerVotes,
+      peerScore: peerScore,
     );
   }
 
@@ -2015,7 +2029,12 @@ Return strict JSON matching this exact schema (preserving required top-level cam
         final durationFactor = (samples.length.clamp(2, 20).toInt() / 20.0) * 10.0;
         final projectionFactor = ((snrDb.clamp(0.0, 28.0) / 28.0) * 11.0) +
             (strongTheatricalProjection ? 2.5 : 0.0);
-        final dynamicsFactor = (dynamicRangeDb / 18.0).clamp(0.0, 1.0) * 7.0;
+        // Uncalibrated actors receive a wider dynamic-range tolerance target
+        // so natural soft/loud voices aren't unfairly penalized pre-calibration.
+        final double expectedDynamicRangeTarget =
+            isBiometricCalibrated ? 18.0 : 14.5;
+        final dynamicsFactor =
+            (dynamicRangeDb / expectedDynamicRangeTarget).clamp(0.0, 1.0) * 7.0;
 
         // Tier-4 Forensic Biometric Mahalanobis Boost when fused super-templates exist
         double facialMahalanobisBoost = 0.0;
@@ -2390,6 +2409,21 @@ Return strict JSON matching this exact schema (preserving required top-level cam
 
       final player = AudioPlayer();
       _pairedWavAudioPlayer = player;
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          await player.setAudioContext(
+            AudioContext(
+              android: const AudioContextAndroid(
+                isSpeakerphoneOn: false,
+                stayAwake: false,
+                contentType: AndroidContentType.speech,
+                usageType: AndroidUsageType.media,
+                audioFocus: AndroidAudioFocus.none,
+              ),
+            ),
+          );
+        } catch (_) {}
+      }
       await player.setReleaseMode(ReleaseMode.loop);
       await player.setVolume(_isReplayMuted ? 0.0 : 1.0);
       await player.play(BytesSource(wavBytes, mimeType: 'audio/wav'));
@@ -3047,6 +3081,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    QaBugReporterOverlay.setAutoDockedForFocusMode(true);
     _verdictScrollController.addListener(_onVerdictScroll);
     _calibrationCommentFocusNode.addListener(_onCalibrationFocusChanged);
     _engine = TriModalJudgingEngine();
@@ -3613,6 +3648,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
 
   @override
   void dispose() {
+    QaBugReporterOverlay.setAutoDockedForFocusMode(false);
     _onlineWrapHandoffTimer?.cancel();
     _offlineRecoverySub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -4260,7 +4296,7 @@ class _TriModalJudgingScreenState extends State<TriModalJudgingScreen>
                     : 'AI Director Panel Active',
                 message: GameSettingsModal.latestConfig.peerJudgingEnabled
                     ? 'Your take replays continuously below while Gemini AI (${_engine.actualAiWeight.round()}%), Peer Voting (${_engine.actualPeerWeight.round()}%), and Social Shares (${_engine.actualSocialWeight.round()}%) combine into your final Composite Verdict.'
-                    : 'AI DIRECTOR PANEL ACTIVE · Analyzing your live vocal delivery, line sync, and facial micro-expressions. Replay your take below once the verdict locks.',
+                    : 'AI Director Panel Active — Analyzing Vocal Delivery, Line Sync & Facial Micro-Expressions',
                 neonAccent: GameSettingsModal.latestConfig.peerJudgingEnabled
                     ? const Color(0xFFF59E0B)
                     : const Color(0xFF0CB6D4),

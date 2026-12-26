@@ -20,7 +20,7 @@ import 'voice_baseline.dart';
 ///
 /// Permanently eliminates the Android `-60.0 dB / MICROPHONE CALIBRATION PAUSED`
 /// bug via BGM pause + 250ms hardware settle + automatic 1,200ms Android
-/// AudioSource failover (`camcorder` -> `mic` -> `unprocessed`).
+/// AudioSource failover (`mic` -> `voiceRecognition` -> `unprocessed`).
 class VoiceCalibrationSheet extends StatefulWidget {
   final String profileKey;
   final VoiceBaseline? existingBaseline;
@@ -97,7 +97,10 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
+    // Ignore transient AppLifecycleState.inactive focus blips; tear down only on
+    // hidden/paused/detached and rebuild on resumed after addPostFrameCallback + 350ms.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _sampleTimer?.cancel();
       _sampleTimer = null;
@@ -111,7 +114,12 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
         !_isComplete &&
         _micPermissionGranted &&
         mounted) {
-      unawaited(_prepareAndStartCalibration());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future<void>.delayed(const Duration(milliseconds: 350), () {
+          if (!mounted || _isComplete || _isScanning) return;
+          unawaited(_prepareAndStartCalibration());
+        });
+      });
     }
   }
 
@@ -327,7 +335,7 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
       _hardwareMicActive = false;
       _liveDb = -72.0;
       _errorMessage = _vocalEngine.lastError ??
-          'No live PCM16 microphone input detected across camcorder, mic, or unprocessed sources. Close other recording apps and tap Retry Mic.';
+          'No live PCM16 microphone input detected across mic, voiceRecognition, or unprocessed sources. Close other recording apps and tap Retry Mic.';
     });
   }
 
@@ -383,6 +391,30 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
     final double recommendedGain =
         (1.0 + (deltaFromIdeal * 0.03)).clamp(0.75, 1.45).toDouble();
 
+    final double whisperDb = sortedSpeech.length >= 4
+        ? sortedSpeech[(sortedSpeech.length * 0.18)
+                .floor()
+                .clamp(0, sortedSpeech.length - 1)
+                .toInt()]
+            .clamp(ambientDb + 2.5, normalDb - 1.5)
+            .toDouble()
+        : (ambientDb + ((normalDb - ambientDb) * 0.42))
+            .clamp(-62.0, normalDb - 1.5)
+            .toDouble();
+
+    final double? baselineF0Hz = _capturedF0SamplesHz.isEmpty
+        ? null
+        : _trimmedMean(
+            _capturedF0SamplesHz,
+            fallback: 145.0,
+          ).clamp(65.0, 520.0).toDouble();
+
+    final double qualityScore = (
+      ((_activeSpeechSamplesDb.length / 8.0).clamp(0.0, 1.0) * 0.40) +
+      ((dynamicRange / 20.0).clamp(0.0, 1.0) * 0.35) +
+      ((baselineF0Hz != null ? 1.0 : 0.45) * 0.25)
+    ).clamp(0.25, 1.0).toDouble();
+
     final VoiceBaseline baseline = VoiceBaseline(
       ambientNoiseDb: ambientDb,
       normalSpeechDb: normalDb,
@@ -392,6 +424,9 @@ class _VoiceCalibrationSheetState extends State<VoiceCalibrationSheet>
       calibratedAt: DateTime.now().toUtc(),
       sampleCount: math.max(_hardwareSampleCount, _vocalEngine.frameCount),
       isCustomCalibrated: true,
+      whisperDb: whisperDb,
+      baselineF0Hz: baselineF0Hz,
+      calibrationQualityScore: qualityScore,
     );
 
     await VoiceBaselineStore.saveForProfile(widget.profileKey, baseline);

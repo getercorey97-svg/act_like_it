@@ -117,7 +117,8 @@ class _NeutralFaceCalibrationSheetState
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Ignore brief AppLifecycleState.inactive blips (notifications/gestures) so
     // the calibration mirror does not tear down mid-scan.
-    if (state == AppLifecycleState.paused ||
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       try {
         unawaited(WakelockPlus.disable());
@@ -125,9 +126,14 @@ class _NeutralFaceCalibrationSheetState
       unawaited(_teardownCamera());
     } else if (state == AppLifecycleState.resumed && !_isComplete) {
       unawaited(_enableCalibrationWakelock());
-      if (_cameraController == null && !_isInitializingCamera) {
-        unawaited(_initializeFrontMirror());
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future<void>.delayed(const Duration(milliseconds: 350), () {
+          if (!mounted || _isComplete) return;
+          if (_cameraController == null && !_isInitializingCamera) {
+            unawaited(_initializeFrontMirror());
+          }
+        });
+      });
     }
   }
 

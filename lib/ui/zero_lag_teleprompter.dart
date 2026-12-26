@@ -263,10 +263,12 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter>
     final double clampedOpacity =
         widget.backgroundOpacity.clamp(0.32, 0.80).toDouble();
     final double clampedFont = widget.fontSize.clamp(13.0, 21.0).toDouble();
-    final double effectiveVoiceFloor =
-        (widget.noiseFloorDbfs + 5.5).clamp(-54.0, -36.0).toDouble();
+    final double effectiveVoiceFloor = widget.aligner.activeSpeechThresholdDb;
+    final bool hasLiveSignal = widget.liveMicDbfs > -68.0;
     final bool voiceActiveNow =
-        !widget.isCoStarSpeaking && widget.liveMicDbfs >= effectiveVoiceFloor;
+        !widget.isCoStarSpeaking &&
+        hasLiveSignal &&
+        widget.liveMicDbfs >= effectiveVoiceFloor;
     final int activeIdx = widget.aligner.activeWordIndex;
 
     // Under-Lens Strip stays ultra-compact (2 lines) so 70%+ center viewfinder stays clear.
@@ -276,7 +278,7 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter>
         : (pauseBand == TeleprompterPauseBand.theatricalBeat ||
                 pauseBand == TeleprompterPauseBand.stallWarning)
             ? 28.0
-            : (widget.showYourTurnCue ? 24.0 : 16.0);
+            : (widget.showYourTurnCue ? 24.0 : 18.0);
     final double maxStripHeight =
         ((clampedFont * 1.44 * targetLines) + headerExtra)
             .clamp(68.0, isTop ? 124.0 : 146.0)
@@ -342,6 +344,54 @@ class _ZeroLagTeleprompterState extends State<ZeroLagTeleprompter>
               mainAxisSize: isPractice ? MainAxisSize.max : MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Subtle personal calibrated vocal-level dot (gated on real audio signal)
+                if (!widget.isCoStarSpeaking && !isPro)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Row(
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 100),
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: voiceActiveNow
+                                ? const Color(0xFF10B981)
+                                : (hasLiveSignal
+                                    ? const Color(0xFFF5DEB3)
+                                        .withValues(alpha: 0.45)
+                                    : const Color(0xFF475569)),
+                            boxShadow: voiceActiveNow
+                                ? const <BoxShadow>[
+                                    BoxShadow(
+                                      color: Color(0xAA10B981),
+                                      blurRadius: 5,
+                                    ),
+                                  ]
+                                : const <BoxShadow>[],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          voiceActiveNow
+                              ? 'VOCAL LOCK'
+                              : (hasLiveSignal
+                                  ? 'GATE ${effectiveVoiceFloor.toStringAsFixed(0)} dB'
+                                  : 'MIC STANDBY'),
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 9.0,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            color: voiceActiveNow
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFF94A3B8),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 // Co-Star cue line OR calm Pause Coaching micro-pill
                 if (widget.isCoStarSpeaking && widget.coStarLine.isNotEmpty)
                   Padding(

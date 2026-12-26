@@ -320,7 +320,7 @@ class FacialTelemetryEngine {
         if (sample != null && sample.faceDetected) {
           latestFrameSampleNotifier.value = sample;
           final bool poseAligned =
-              sample.headYaw.abs() <= 18.0 && sample.headPitch.abs() <= 18.0;
+              sample.headYaw.abs() <= 14.0 && sample.headPitch.abs() <= 14.0;
           final bool mouthCalm = sample.mouthAperture <= 0.28;
           final prev = _prevCalibrationFrame;
           bool relativeStable = true;
@@ -336,7 +336,7 @@ class FacialTelemetryEngine {
             _calibrationSamples.add(sample);
             guidance = 'HOLD A RELAXED, NEUTRAL EXPRESSION...';
           } else if (!poseAligned) {
-            guidance = 'LOOK STRAIGHT INTO THE LENS';
+            guidance = 'LOOK STRAIGHT INTO THE LENS (±14°)';
           } else {
             guidance = 'RELAX YOUR JAW — HOLD STILL FOR BASELINE LOCK';
           }
@@ -414,7 +414,20 @@ class FacialTelemetryEngine {
       calibratedAtIso: DateTime.now().toUtc().toIso8601String(),
       sampleCount: _calibrationSamples.length,
       isCustomCalibrated: true,
+      calibrationQualityScore:
+          (_calibrationSamples.length / 20.0).clamp(0.35, 1.0).toDouble(),
     );
+  }
+
+  /// Calibration-aware Stone-Faced No-Laugh smile threshold (100% parity with native).
+  static double computeStoneFacedBreakThreshold({
+    required double restingSmileProb,
+    required bool isBiometricCalibrated,
+  }) {
+    final double uncalibratedMargin = isBiometricCalibrated ? 0.0 : 0.08;
+    return (restingSmileProb + 0.45 + uncalibratedMargin)
+        .clamp(0.65, 0.95)
+        .toDouble();
   }
 
   void startTake({int? startEpochMs}) {
@@ -646,9 +659,14 @@ class FacialTelemetryEngine {
       }
     }
 
-    // Stone-Faced baseline-adjusted break detector
+    // Stone-Faced baseline-adjusted break detector (+0.08 tolerance when uncalibrated)
     if (_stoneFacedMode && !_laughBreakDetected) {
-      final smileSpike = sample.smileDelta >= 0.38 || sample.smileProb >= 0.72;
+      final base = _neutralBaseline ?? NeutralFaceBaseline.standardDefault();
+      final double laughThreshold = computeStoneFacedBreakThreshold(
+        restingSmileProb: base.restingSmileProb,
+        isBiometricCalibrated: hasCustomBaseline,
+      );
+      final smileSpike = sample.smileProb > laughThreshold;
       if (smileSpike) {
         _consecutiveLaughFrames += 1;
         if (_consecutiveLaughFrames >= 3) {

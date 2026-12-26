@@ -64,6 +64,7 @@ class ForensicVocalSummary {
   final double pauseRatio;
   final int dramaticPauseCount;
   final int deadAirGapCount;
+  final double deadAirSeconds;
   final double audioSnrDb;
   final double pitchAgilitySemitonesPerSec;
   final bool hasRealPcmTelemetry;
@@ -91,11 +92,15 @@ class ForensicVocalSummary {
     required this.pauseRatio,
     required this.dramaticPauseCount,
     required this.deadAirGapCount,
+    this.deadAirSeconds = 0.0,
     required this.audioSnrDb,
     required this.pitchAgilitySemitonesPerSec,
     required this.hasRealPcmTelemetry,
-    this.activeAudioSourceLabel = 'camcorder',
+    this.activeAudioSourceLabel = 'mic',
   });
+
+  int get theatricalPauseCount => dramaticPauseCount;
+  double get dbDynamicRange => dynamicRangeDb;
 
   factory ForensicVocalSummary.empty() {
     return const ForensicVocalSummary(
@@ -164,6 +169,7 @@ class ForensicVocalSummary {
       'peakDbfs': double.parse(peakDbfs.toStringAsFixed(2)),
       'noiseFloorDbfs': double.parse(noiseFloorDbfs.toStringAsFixed(2)),
       'dynamicRangeDb': double.parse(dynamicRangeDb.toStringAsFixed(2)),
+      'dbDynamicRange': double.parse(dynamicRangeDb.toStringAsFixed(2)),
       'activeSpeechRatio': double.parse(activeSpeechRatio.toStringAsFixed(3)),
       'f0MeanHz': double.parse(f0MeanHz.toStringAsFixed(2)),
       'f0StdHz': double.parse(f0StdHz.toStringAsFixed(2)),
@@ -179,7 +185,9 @@ class ForensicVocalSummary {
           double.parse(speechRateSyllablesPerSec.toStringAsFixed(2)),
       'pauseRatio': double.parse(pauseRatio.toStringAsFixed(3)),
       'dramaticPauseCount': dramaticPauseCount,
+      'theatricalPauseCount': dramaticPauseCount,
       'deadAirGapCount': deadAirGapCount,
+      'deadAirSeconds': double.parse(deadAirSeconds.toStringAsFixed(2)),
       'audioSnrDb': double.parse(audioSnrDb.toStringAsFixed(2)),
       'pitchAgilitySemitonesPerSec':
           double.parse(pitchAgilitySemitonesPerSec.toStringAsFixed(2)),
@@ -424,7 +432,7 @@ class ForensicVocalDsp {
   static ForensicVocalSummary summarizeFrames(
     List<ForensicAudioFrameMetrics> frames, {
     double? knownNoiseFloorDbfs,
-    String activeAudioSourceLabel = 'camcorder',
+    String activeAudioSourceLabel = 'mic',
   }) {
     if (frames.isEmpty) return ForensicVocalSummary.empty();
 
@@ -464,9 +472,10 @@ class ForensicVocalDsp {
     int syllablePeaks = 0;
     int lastSyllableMs = -200;
 
-    // Pause tracker (> 0.35s dramatic beats vs > 2.5s dead air)
+    // Aligned pause tracker (0.4s..1.8s theatrical beats vs > 3.0s dead air)
     int dramaticPauses = 0;
     int deadAirGaps = 0;
+    int deadAirExcessMs = 0;
     int silentFrames = 0;
     bool hasSpoken = false;
     int? silenceStartMs;
@@ -488,10 +497,11 @@ class ForensicVocalDsp {
         activeDbs.add(f.dbfs);
         if (silenceStartMs != null && hasSpoken) {
           final int gapMs = f.elapsedMs - silenceStartMs;
-          if (gapMs >= 350 && gapMs <= 2500) {
+          if (gapMs >= 400 && gapMs <= 1800) {
             dramaticPauses++;
-          } else if (gapMs > 2500) {
+          } else if (gapMs > 3000) {
             deadAirGaps++;
+            deadAirExcessMs += (gapMs - 3000);
           }
         }
         silenceStartMs = null;
@@ -632,6 +642,14 @@ class ForensicVocalDsp {
         ? (pitchDeltaSemitonesSum / pitchDeltaTimeSec).clamp(0.0, 32.0).toDouble()
         : 0.0;
 
+    if (silenceStartMs != null && hasSpoken) {
+      final int tailGapMs = frames.last.elapsedMs - silenceStartMs;
+      if (tailGapMs > 3000) {
+        deadAirGaps++;
+        deadAirExcessMs += (tailGapMs - 3000);
+      }
+    }
+
     return ForensicVocalSummary(
       totalFrames: n,
       voicedFrameCount: voicedF0s.length,
@@ -654,6 +672,7 @@ class ForensicVocalDsp {
       pauseRatio: pauseRatio,
       dramaticPauseCount: dramaticPauses,
       deadAirGapCount: deadAirGaps,
+      deadAirSeconds: deadAirExcessMs / 1000.0,
       audioSnrDb: audioSnrDb,
       pitchAgilitySemitonesPerSec: agility,
       hasRealPcmTelemetry: true,
@@ -701,7 +720,7 @@ Map<String, dynamic> _analyzePcmBufferInIsolate(Map<String, dynamic> input) {
   final Uint8List pcmBytes = input['pcmBytes'] as Uint8List;
   final double? noiseFloor = (input['noiseFloorDbfs'] as num?)?.toDouble();
   final String sourceLabel =
-      (input['audioSource'] ?? 'camcorder').toString();
+      (input['audioSource'] ?? 'mic').toString();
   final Int16List samples = ForensicVocalDsp.bytesToInt16(pcmBytes);
   final frames = <ForensicAudioFrameMetrics>[];
   for (int offset = 0;
@@ -738,7 +757,7 @@ Uint8List _encodePcm16ToWavInIsolate(Map<String, dynamic> payload) {
 /// 1. Explicitly pauses all background music & releases audio focus before capture.
 /// 2. Enforces a 250ms hardware settle delay so previous camera/audio streams release cleanly.
 /// 3. Streams raw 16kHz Mono 16-bit PCM with automatic 1,200ms Android AudioSource
-///    failover (`camcorder` -> `mic` -> `unprocessed`) to bypass aggressive AGC
+///    failover (`mic` -> `voiceRecognition` -> `unprocessed`) to bypass aggressive AGC
 ///    voice-call suppression on Samsung Galaxy devices.
 /// 4. Maintains an in-memory PCM16 ring/take buffer (capped <= 1.45 MB WAV) so
 ///    live takes simultaneously power real-time DSP, Voice-Activity Teleprompter
@@ -791,19 +810,22 @@ class ForensicVocalEngine extends ChangeNotifier {
   String get displaySourceBadge =>
       kIsWeb ? 'SOURCE: WEB STUDIO MIC' : 'SOURCE: STUDIO MIC';
 
+  /// Strict Android AudioSource failover chain (`mic -> voiceRecognition -> unprocessed`).
+  /// ZERO `camcorder` usage anywhere so Samsung Galaxy devices never route
+  /// through rear-camera AGC pipelines or collide with CameraX.
   static const List<({AndroidAudioSource source, String label})>
       _kAndroidFailoverChain = <({AndroidAudioSource source, String label})>[
     (source: AndroidAudioSource.mic, label: 'mic'),
+    (source: AndroidAudioSource.voiceRecognition, label: 'voiceRecognition'),
     (source: AndroidAudioSource.unprocessed, label: 'unprocessed'),
-    (source: AndroidAudioSource.camcorder, label: 'camcorder'),
   ];
 
   static const List<({AndroidAudioSource source, String label})>
       _kSoundstageMicFirstFailoverChain =
       <({AndroidAudioSource source, String label})>[
     (source: AndroidAudioSource.mic, label: 'mic'),
+    (source: AndroidAudioSource.voiceRecognition, label: 'voiceRecognition'),
     (source: AndroidAudioSource.unprocessed, label: 'unprocessed'),
-    (source: AndroidAudioSource.camcorder, label: 'camcorder'),
   ];
 
   List<({AndroidAudioSource source, String label})> get _activeFailoverChain =>
@@ -970,7 +992,7 @@ class ForensicVocalEngine extends ChangeNotifier {
     final chain = _activeFailoverChain;
     if (attemptIdx >= chain.length) {
       _lastError =
-          'No live microphone PCM16 frames arrived across camcorder, mic, or unprocessed sources. Check Android mic permission or close apps holding the microphone.';
+          'No live microphone PCM16 frames arrived across mic, voiceRecognition, or unprocessed sources. Check Android mic permission or close apps holding the microphone.';
       _isStreaming = false;
       notifyListeners();
       return false;

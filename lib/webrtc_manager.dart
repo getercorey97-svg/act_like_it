@@ -693,14 +693,17 @@ class WebRtcStageManager extends ChangeNotifier {
   }
 
   /// Feeds a 100ms audio RMS/VU dBFS sample into the local prosody sampler.
+  /// Excludes Co-Star / Intercom / speaker echo-guard intervals cleanly.
   void recordAudioProsodySampleDb(
     double dbLevel, {
     bool isHardwareSample = false,
+    bool isCoStarSpeaking = false,
   }) {
     if (_isDisposed || !_isRecordingTake) return;
     _audioProsodySampler.recordSampleDb(
       dbLevel,
       isHardwareSample: isHardwareSample,
+      isCoStarSpeaking: isCoStarSpeaking,
     );
   }
 
@@ -1090,10 +1093,12 @@ class WebRtcStageManager extends ChangeNotifier {
     _facialTelemetryEngine.stopPreTakeProbe();
     if (!_isRecordingTake && _forensicVocalEngine.isStreaming) {
       try {
-        await _forensicVocalEngine.stopStreaming();
+        await _forensicVocalEngine
+            .stopStreaming()
+            .timeout(const Duration(milliseconds: 1500));
       } catch (_) {}
       // Allow Android AudioRecord HAL to release cleanly before rolling starts
-      await Future<void>.delayed(const Duration(milliseconds: 90));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
     }
     _audioProsodySampler.resetPreTakeProbe();
     _safeNotifyListeners();
@@ -2162,6 +2167,11 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           );
       if (!mounted) return;
       _voiceAligner.applyAmbientRoomFloorDb(lockedFloorDb);
+      _stageManager.audioProsodySampler.setSessionNoiseFloorDb(
+        lockedFloorDb,
+        personalVoiceOffsetDb:
+            _voiceAligner.adaptiveProfile.personalVoiceOffsetDb,
+      );
       setState(() {});
     } catch (_) {
     } finally {
@@ -2263,18 +2273,16 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     if (_stagePhase != SoundstagePhase.scriptPrep || _isReleasingPreTakeProbe) {
       return;
     }
-    if (_isPracticeRunActive) {
-      _isPracticeRunActive = false;
-      unawaited(_voiceAligner.recordCompletedTakeForSelfLearning());
-      _voiceAligner.detachPcmStream();
-      unawaited(_voiceAligner.stopListening());
-    }
+    final bool wasPracticeRunActive = _isPracticeRunActive;
+    _isPracticeRunActive = false;
     _isReleasingPreTakeProbe = true;
     _onlinePrepCapTimer?.cancel();
     _onlinePrepCapTimer = null;
     unawaited(_dialogueDirector.stopAllDialogue());
     HapticFeedback.heavyImpact();
-    unawaited(_releaseProbeAndStartRoll());
+    unawaited(
+      _releaseProbeAndStartRoll(wasPracticeRunActive: wasPracticeRunActive),
+    );
   }
 
   /// Zero-token on-device Practice Run (Solo `scriptPrep` only):
@@ -2340,8 +2348,23 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
     }
   }
 
-  Future<void> _releaseProbeAndStartRoll() async {
+  Future<void> _releaseProbeAndStartRoll({
+    bool wasPracticeRunActive = false,
+  }) async {
     try {
+      if (wasPracticeRunActive) {
+        try {
+          await _voiceAligner
+              .recordCompletedTakeForSelfLearning()
+              .timeout(const Duration(milliseconds: 800));
+        } catch (_) {}
+      }
+      _voiceAligner.detachPcmStream();
+      try {
+        await _voiceAligner
+            .resetForNewTake()
+            .timeout(const Duration(milliseconds: 1500));
+      } catch (_) {}
       await _stageManager.releasePreTakeHardwareProbeBeforeRoll();
     } finally {
       _isReleasingPreTakeProbe = false;
@@ -2808,14 +2831,15 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
         }
         final liveMic = _stageManager.sampleLiveMicrophoneDb();
         final double liveSampleDb = liveMic.isHardware ? liveMic.db : -60.0;
-        _stageManager.recordAudioProsodySampleDb(
-          liveSampleDb,
-          isHardwareSample: liveMic.isHardware,
-        );
         final bool isCoStarActive = _dialogueDirector.isCoStarSpeaking ||
             _dialogueDirector.isIntercomSpeaking ||
             _dialogueDirector.isEchoGuardActive;
         _stageManager.setTakeCountdownPaused(isCoStarActive);
+        _stageManager.recordAudioProsodySampleDb(
+          liveSampleDb,
+          isHardwareSample: liveMic.isHardware,
+          isCoStarSpeaking: isCoStarActive,
+        );
         if (liveMic.isHardware) {
           _voiceAligner.ingestLiveMicTelemetry(
             dbFs: liveSampleDb,
@@ -2838,8 +2862,10 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.hidden ||
+    // Ignore transient AppLifecycleState.inactive focus blips (volume bar,
+    // notification shade, permission prompts) so hardware preview never drops.
+    // Release camera & recorder strictly on hidden, paused, or detached.
+    if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       _lifecycleResumeTimer?.cancel();
       _lifecycleResumeTimer = null;
@@ -3044,7 +3070,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
           ? sceneTwist.trim()
           : _improvTwistDirectives[idx];
     });
-    _improvTwistCompactTimer = Timer(const Duration(milliseconds: 3500), () {
+    _improvTwistCompactTimer = Timer(const Duration(milliseconds: 3000), () {
       if (mounted && _improvTwistTriggered) {
         setState(() {
           _isImprovTwistCompacted = true;
@@ -4315,7 +4341,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                       ? 'TWIST ACTIVE (+5): ${_activeImprovTwistPrompt!}'
                                       : 'DIRECTOR\'S CUT TWIST! (+5.0 BONUS) — ${_activeImprovTwistPrompt!}',
                                   maxLines: _isImprovTwistCompacted ? 1 : 2,
-                                  softWrap: !_isImprovTwistCompacted,
+                                  softWrap: true,
                                   overflow: TextOverflow.fade,
                                   style: TextStyle(
                                     fontFamily: 'monospace',
@@ -6958,7 +6984,7 @@ class _LiveKitSoundstageScreenState extends State<LiveKitSoundstageScreen>
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   _voiceAligner.isRoomFloorAutoLocked
-                                      ? 'MIC LIVE · AUTO-LOCKED ${_voiceAligner.ambientRoomFloorDbfs.toStringAsFixed(0)}dB'
+                                      ? 'MIC LIVE · FLOOR ${_voiceAligner.currentSessionFloorDb.toStringAsFixed(0)}dB · GATE ${_voiceAligner.activeSpeechThresholdDb.toStringAsFixed(0)}dB'
                                       : (_isRoomNoiseSniffRunning
                                           ? 'MIC LIVE · SNIFFING ROOM…'
                                           : '[● MIC LIVE] ${liveDb.toStringAsFixed(0)}dB'),

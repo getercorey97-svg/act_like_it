@@ -1,11 +1,14 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import '../audio/voice_baseline.dart';
 
 /// Pure-Dart Audio Prosody & Cadence Summary (eGeMAPS-Lite acoustic telemetry).
 ///
-/// Tracks real-time microphone energy (dBFS), dynamic range (whisper-to-roar),
-/// dramatic pauses, dead-air detection, and post-curveball vocal surge latency
-/// — calibrated per actor using their saved [VoiceBaseline].
+/// Tracks real-time microphone energy (dBFS), 300–3400 Hz speech-band VAD,
+/// pitch/inflection proxy, dynamic range (whisper-to-roar), theatrical pauses
+/// (`400–1800ms`), true dead-air stalls (`> 3000ms`), and post-curveball vocal
+/// surge latency — calibrated per actor using their saved [VoiceBaseline] and
+/// pre-take room noise sniff.
 class AudioProsodySummary {
   final int totalSamples;
   final double avgDb;
@@ -13,15 +16,19 @@ class AudioProsodySummary {
   final double dynamicRangeDb;
   final double activeSpeechRatio;
   final int dramaticPauseCount;
+  final double deadAirSeconds;
   final double vocalEnergyVariance;
+  final double pitchInflectionProxy;
   final double? curveballVocalSurgeMs;
   final double preCurveballAvgDb;
   final double postCurveballAvgDb;
   final bool hasRealMicTelemetry;
+  final bool hasRealAudioSignal;
   final bool voiceBaselineApplied;
   final double calibratedSpeechThresholdDb;
   final double calibratedNoiseFloorDb;
   final double calibratedDynamicRatio;
+  final int excludedCoStarSamples;
 
   const AudioProsodySummary({
     required this.totalSamples,
@@ -30,15 +37,19 @@ class AudioProsodySummary {
     required this.dynamicRangeDb,
     required this.activeSpeechRatio,
     required this.dramaticPauseCount,
+    this.deadAirSeconds = 0.0,
     required this.vocalEnergyVariance,
+    this.pitchInflectionProxy = 0.0,
     required this.curveballVocalSurgeMs,
     required this.preCurveballAvgDb,
     required this.postCurveballAvgDb,
     required this.hasRealMicTelemetry,
+    this.hasRealAudioSignal = false,
     this.voiceBaselineApplied = false,
     this.calibratedSpeechThresholdDb = -46.5,
     this.calibratedNoiseFloorDb = -52.0,
     this.calibratedDynamicRatio = 1.0,
+    this.excludedCoStarSamples = 0,
   });
 
   factory AudioProsodySummary.empty() {
@@ -49,17 +60,25 @@ class AudioProsodySummary {
       dynamicRangeDb: 0.0,
       activeSpeechRatio: 0.0,
       dramaticPauseCount: 0,
+      deadAirSeconds: 0.0,
       vocalEnergyVariance: 0.0,
+      pitchInflectionProxy: 0.0,
       curveballVocalSurgeMs: null,
       preCurveballAvgDb: -60.0,
       postCurveballAvgDb: -60.0,
       hasRealMicTelemetry: false,
+      hasRealAudioSignal: false,
       voiceBaselineApplied: false,
       calibratedSpeechThresholdDb: -46.5,
       calibratedNoiseFloorDb: -52.0,
       calibratedDynamicRatio: 1.0,
+      excludedCoStarSamples: 0,
     );
   }
+
+  /// Compatibility aliases matching Part 1 & Part 3 telemetry contracts.
+  int get theatricalPauseCount => dramaticPauseCount;
+  double get dbDynamicRange => dynamicRangeDb;
 
   /// True when the actor stayed effectively silent / muted across the take.
   bool get isSilentOrDeadAir => totalSamples >= 10 && activeSpeechRatio < 0.15;
@@ -81,7 +100,9 @@ class AudioProsodySummary {
         'Peak Projection: ${peakDb.toStringAsFixed(1)} dB | '
         'Dynamic Range (whisper-to-roar): ${dynamicRangeDb.toStringAsFixed(1)} dB | '
         'Vocal Energy StdDev: ${vocalEnergyVariance.toStringAsFixed(2)} dB | '
-        'Dramatic Pauses (300ms-1500ms): $dramaticPauseCount | '
+        'Pitch Inflection Proxy: ${pitchInflectionProxy.toStringAsFixed(2)} | '
+        'Theatrical Pauses (400ms-1800ms): $dramaticPauseCount | '
+        'Dead Air (>3.0s stalls): ${deadAirSeconds.toStringAsFixed(1)}s | '
         'Pre->Post Curveball dB: ${preCurveballAvgDb.toStringAsFixed(1)} -> ${postCurveballAvgDb.toStringAsFixed(1)} dB ($surgeText)$calibrationNote';
   }
 
@@ -90,17 +111,23 @@ class AudioProsodySummary {
         'avg_db': double.parse(avgDb.toStringAsFixed(2)),
         'peak_db': double.parse(peakDb.toStringAsFixed(2)),
         'dynamic_range_db': double.parse(dynamicRangeDb.toStringAsFixed(2)),
+        'db_dynamic_range': double.parse(dynamicRangeDb.toStringAsFixed(2)),
         'active_speech_ratio':
             double.parse(activeSpeechRatio.toStringAsFixed(3)),
         'dramatic_pause_count': dramaticPauseCount,
+        'theatrical_pause_count': dramaticPauseCount,
+        'dead_air_seconds': double.parse(deadAirSeconds.toStringAsFixed(2)),
         'vocal_energy_variance':
             double.parse(vocalEnergyVariance.toStringAsFixed(2)),
+        'pitch_inflection_proxy':
+            double.parse(pitchInflectionProxy.toStringAsFixed(3)),
         'curveball_vocal_surge_ms': curveballVocalSurgeMs?.round(),
         'pre_curveball_avg_db':
             double.parse(preCurveballAvgDb.toStringAsFixed(2)),
         'post_curveball_avg_db':
             double.parse(postCurveballAvgDb.toStringAsFixed(2)),
         'has_real_mic_telemetry': hasRealMicTelemetry,
+        'has_real_audio_signal': hasRealAudioSignal,
         'voice_baseline_applied': voiceBaselineApplied,
         'calibrated_speech_threshold_db':
             double.parse(calibratedSpeechThresholdDb.toStringAsFixed(2)),
@@ -108,6 +135,7 @@ class AudioProsodySummary {
             double.parse(calibratedNoiseFloorDb.toStringAsFixed(2)),
         'calibrated_dynamic_ratio':
             double.parse(calibratedDynamicRatio.toStringAsFixed(3)),
+        'excluded_costar_samples': excludedCoStarSamples,
       };
 }
 
@@ -115,21 +143,28 @@ class _ProsodyTick {
   final int elapsedMs;
   final double db;
   final bool isHardwareSample;
+  final double speechBandRatio;
+  final double pitchProxyHz;
 
   const _ProsodyTick({
     required this.elapsedMs,
     required this.db,
     required this.isHardwareSample,
+    this.speechBandRatio = 1.0,
+    this.pitchProxyHz = 0.0,
   });
 }
 
-/// Real-time 10Hz acoustic prosody sampler driven by LiveKit/hardware mic levels
-/// and optionally calibrated by each actor's persistent [VoiceBaseline].
+/// Real-time 10Hz acoustic prosody sampler driven by the single-owner PCM16
+/// mic pipeline (or Web Audio analyser) and calibrated by each actor's
+/// persistent [VoiceBaseline] plus pre-take room noise sniff.
 class AudioProsodySampler {
   static const double _defaultCalibratedNoiseFloorDb = -52.0;
 
   final List<_ProsodyTick> _ticks = <_ProsodyTick>[];
   VoiceBaseline? _voiceBaseline;
+  double? _sessionNoiseFloorDb;
+  double _personalVoiceOffsetDb = 8.5;
   int _takeStartEpochMs = 0;
   int? _curveballTriggeredMs;
   double? _preCurveballBaselineDb;
@@ -137,12 +172,16 @@ class AudioProsodySampler {
   bool _isSampling = false;
   double _livePreviewDb = -60.0;
   bool _hasPreviewHardwareSignal = false;
+  int _excludedCoStarSamples = 0;
 
   bool get isSampling => _isSampling;
   int get sampleCount => _ticks.length;
+  int get excludedCoStarSamples => _excludedCoStarSamples;
   VoiceBaseline? get voiceBaseline => _voiceBaseline;
   double get livePreviewDb => _livePreviewDb;
   double get noiseFloorThresholdDb => _pauseSilenceThresholdDb;
+  double get activeSpeechThresholdDb => _activeSpeechThresholdDb;
+  double get currentSessionFloorDb => _sessionNoiseFloorDb ?? calibratedNoiseFloorDb;
   bool get hasPreviewHardwareSignal => _hasPreviewHardwareSignal;
 
   /// True during Script Prep when the single-owner mic stream is receiving
@@ -179,17 +218,39 @@ class AudioProsodySampler {
     _hasPreviewHardwareSignal = false;
   }
 
+  /// Locks the automatic 1.5s pre-take room noise floor so
+  /// `activeSpeechThresholdDb = (currentSessionFloorDb + personalVoiceOffsetDb).clamp(-50.0, -22.0)`.
+  void setSessionNoiseFloorDb(
+    double roomFloorDb, {
+    double? personalVoiceOffsetDb,
+  }) {
+    _sessionNoiseFloorDb = roomFloorDb.clamp(-70.0, -24.0).toDouble();
+    if (personalVoiceOffsetDb != null && personalVoiceOffsetDb.isFinite) {
+      _personalVoiceOffsetDb = personalVoiceOffsetDb.clamp(4.0, 16.0).toDouble();
+    }
+  }
+
   double get calibratedNoiseFloorDb =>
-      (_voiceBaseline?.ambientNoiseDb ?? _defaultCalibratedNoiseFloorDb)
+      (_sessionNoiseFloorDb ??
+              _voiceBaseline?.ambientNoiseDb ??
+              _defaultCalibratedNoiseFloorDb)
           .clamp(-68.0, -24.0)
           .toDouble();
 
-  /// Adaptive voice activity floor: `(calibratedNoiseFloorDb + 5.5).clamp(-54.0, -36.0)`.
-  double get _activeSpeechThresholdDb =>
-      (calibratedNoiseFloorDb + 5.5).clamp(-54.0, -36.0).toDouble();
+  /// Adaptive voice activity gate:
+  /// - When a pre-take room sniff is locked: `(sessionFloor + personalVoiceOffsetDb).clamp(-50.0, -22.0)`
+  /// - Otherwise: `(calibratedNoiseFloorDb + 5.5).clamp(-50.0, -22.0)`
+  double get _activeSpeechThresholdDb {
+    if (_sessionNoiseFloorDb != null) {
+      return (_sessionNoiseFloorDb! + _personalVoiceOffsetDb)
+          .clamp(-50.0, -22.0)
+          .toDouble();
+    }
+    return (calibratedNoiseFloorDb + 5.5).clamp(-50.0, -22.0).toDouble();
+  }
 
   double get _pauseSilenceThresholdDb =>
-      (calibratedNoiseFloorDb + 3.5).clamp(-56.0, -38.0).toDouble();
+      (_activeSpeechThresholdDb - 2.0).clamp(-54.0, -24.0).toDouble();
 
   void setVoiceBaseline(VoiceBaseline? baseline) {
     _voiceBaseline = baseline;
@@ -207,6 +268,7 @@ class AudioProsodySampler {
     _curveballTriggeredMs = null;
     _preCurveballBaselineDb = null;
     _curveballVocalSurgeMs = null;
+    _excludedCoStarSamples = 0;
     _isSampling = true;
   }
 
@@ -214,7 +276,7 @@ class AudioProsodySampler {
     _isSampling = false;
   }
 
-  /// Marks the exact millisecond when the 15s Director's Curveball dropped.
+  /// Marks the exact millisecond when the Director's Curveball dropped.
   void markCurveballTriggered(int elapsedMs) {
     _curveballTriggeredMs = elapsedMs;
     final recent = _ticks
@@ -226,13 +288,99 @@ class AudioProsodySampler {
     }
   }
 
+  /// Ingests raw 16kHz Mono PCM16 audio bytes directly from the single-owner
+  /// `AudioRecorder.startStream()` pipeline, computing RMS/dBFS, 300–3400 Hz
+  /// speech-band energy ratio, and a lightweight zero-crossing pitch proxy.
+  void ingestPcm16Chunk(
+    Uint8List pcmBytes, {
+    int sampleRateHz = 16000,
+    bool isCoStarSpeaking = false,
+  }) {
+    if (pcmBytes.length < 4) return;
+    final int sampleCount = pcmBytes.length ~/ 2;
+    if (sampleCount <= 0) return;
+
+    final ByteData view = ByteData.sublistView(pcmBytes);
+    double sumSq = 0.0;
+    double bandSq = 0.0;
+    double prevX = 0.0;
+    double hpPrev = 0.0;
+    double lpPrev = 0.0;
+    int zeroCrossings = 0;
+    double prevBand = 0.0;
+
+    // 1st-order high-pass (~300 Hz) + low-pass (~3400 Hz) at 16 kHz.
+    final double dt = 1.0 / math.max(8000, sampleRateHz);
+    final double hpAlpha = (1.0 / (2.0 * math.pi * 300.0)) /
+        ((1.0 / (2.0 * math.pi * 300.0)) + dt);
+    final double lpAlpha = dt / ((1.0 / (2.0 * math.pi * 3400.0)) + dt);
+
+    for (int i = 0; i < sampleCount; i++) {
+      final int s16 = view.getInt16(i * 2, Endian.little);
+      final double x = s16 / 32768.0;
+      sumSq += x * x;
+
+      final double hp = hpAlpha * (hpPrev + x - prevX);
+      prevX = x;
+      hpPrev = hp;
+
+      final double bp = lpPrev + lpAlpha * (hp - lpPrev);
+      lpPrev = bp;
+      bandSq += bp * bp;
+
+      if ((bp >= 0.0 && prevBand < 0.0) || (bp < 0.0 && prevBand >= 0.0)) {
+        zeroCrossings++;
+      }
+      prevBand = bp;
+    }
+
+    final double rms = math.sqrt(sumSq / sampleCount);
+    final double dbfs = rms <= 1e-6
+        ? -72.0
+        : (20.0 * math.log(rms) / math.ln10).clamp(-72.0, 0.0).toDouble();
+    final double speechBandRatio =
+        sumSq > 1e-10 ? (bandSq / sumSq).clamp(0.0, 1.0).toDouble() : 0.0;
+    final double durationSec = sampleCount / math.max(8000, sampleRateHz);
+    final double pitchProxyHz = durationSec > 0.0
+        ? ((zeroCrossings * 0.5) / durationSec).clamp(0.0, 1200.0).toDouble()
+        : 0.0;
+
+    if (!_isSampling) {
+      recordPreTakeProbeDb(dbfs, isHardwareSample: true);
+      return;
+    }
+
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final int elapsedMs = _takeStartEpochMs > 0
+        ? math.max(0, nowMs - _takeStartEpochMs)
+        : (_ticks.length * 100);
+
+    recordSample(
+      elapsedMs: elapsedMs,
+      db: dbfs,
+      isHardwareSample: true,
+      isCoStarSpeaking: isCoStarSpeaking,
+      speechBandRatio: speechBandRatio,
+      pitchProxyHz: pitchProxyHz,
+    );
+  }
+
   /// Records a decibel sample (`-60.0` to `0.0` dBFS) at `elapsedMs`.
+  /// When [isCoStarSpeaking] is true (Co-Star `.mp3`, Intercom, or speaker echo
+  /// guard), the sample is cleanly excluded from prosody & dead-air stats.
   void recordSample({
     required int elapsedMs,
     required double db,
     bool isHardwareSample = true,
+    bool isCoStarSpeaking = false,
+    double speechBandRatio = 1.0,
+    double pitchProxyHz = 0.0,
   }) {
     if (!_isSampling) return;
+    if (isCoStarSpeaking) {
+      _excludedCoStarSamples += 1;
+      return;
+    }
     final double gainAdjustDb = _voiceBaseline != null
         ? ((_voiceBaseline!.recommendedMicGain - 1.0) * 8.0)
             .clamp(-4.0, 4.0)
@@ -244,6 +392,8 @@ class AudioProsodySampler {
         elapsedMs: elapsedMs,
         db: clampedDb,
         isHardwareSample: isHardwareSample,
+        speechBandRatio: speechBandRatio.clamp(0.0, 1.0).toDouble(),
+        pitchProxyHz: pitchProxyHz.clamp(0.0, 1200.0).toDouble(),
       ),
     );
 
@@ -259,10 +409,13 @@ class AudioProsodySampler {
     }
   }
 
-  /// Convenience overload driven by live 100ms WebRTC/hardware VU polls.
+  /// Convenience overload driven by live 100ms PCM16/WebRTC VU polls.
   void recordSampleDb(
     double dbLevel, {
     bool isHardwareSample = false,
+    bool isCoStarSpeaking = false,
+    double speechBandRatio = 1.0,
+    double pitchProxyHz = 0.0,
   }) {
     if (!_isSampling) return;
     final int nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -273,6 +426,9 @@ class AudioProsodySampler {
       elapsedMs: elapsedMs,
       db: dbLevel,
       isHardwareSample: isHardwareSample,
+      isCoStarSpeaking: isCoStarSpeaking,
+      speechBandRatio: speechBandRatio,
+      pitchProxyHz: pitchProxyHz,
     );
   }
 
@@ -289,13 +445,18 @@ class AudioProsodySampler {
     double minActiveDb = 0.0;
     int activeCount = 0;
     bool anyHardware = false;
+    final List<double> activePitchSamples = <double>[];
 
     for (final t in _ticks) {
       sumDb += t.db;
       if (t.db > peakDb) peakDb = t.db;
-      if (t.db >= speechThreshold) {
+      final bool isBandValid = t.speechBandRatio >= 0.18;
+      if (t.db >= speechThreshold && isBandValid) {
         activeCount++;
         if (t.db < minActiveDb) minActiveDb = t.db;
+        if (t.pitchProxyHz >= 70.0 && t.pitchProxyHz <= 550.0) {
+          activePitchSamples.add(t.pitchProxyHz);
+        }
       }
       if (t.isHardwareSample) anyHardware = true;
     }
@@ -305,7 +466,7 @@ class AudioProsodySampler {
 
     // Dynamic range (whisper-to-roar) measured between 15th and 95th percentile active speech
     final activeDbs = _ticks
-        .where((t) => t.db >= speechThreshold)
+        .where((t) => t.db >= speechThreshold && t.speechBandRatio >= 0.18)
         .map((t) => t.db)
         .toList()
       ..sort();
@@ -337,25 +498,72 @@ class AudioProsodySampler {
     }
     final double stdDev = math.sqrt(sqDiffSum / n);
 
-    // Count dramatic pauses: silence gaps (300ms..1500ms) bounded by active speech
+    // Pitch/inflection proxy: normalized variation across voiced frames
+    double pitchInflectionProxy = 0.0;
+    if (activePitchSamples.length >= 3) {
+      final double meanF0 =
+          activePitchSamples.fold<double>(0.0, (a, b) => a + b) /
+              activePitchSamples.length;
+      double f0Sq = 0.0;
+      for (final f in activePitchSamples) {
+        final d = f - meanF0;
+        f0Sq += d * d;
+      }
+      pitchInflectionProxy =
+          (math.sqrt(f0Sq / activePitchSamples.length) / 80.0)
+              .clamp(0.0, 1.0)
+              .toDouble();
+    } else if (activeCount >= 2) {
+      // Fallback envelope inflection proxy from active dB modulation
+      pitchInflectionProxy = (stdDev / 12.0).clamp(0.0, 1.0).toDouble();
+    }
+
+    // Theatrical pauses: 400ms..1800ms silence bounded by active speech.
+    // Dead air: contiguous silence gaps strictly > 3000ms (accumulating excess
+    // silent stall duration in seconds).
     int dramaticPauses = 0;
+    int deadAirMs = 0;
     bool hasSpokenBefore = false;
-    int? pauseStartMs;
+    int? silenceStartMs;
+    int prevTickElapsedMs = _ticks.first.elapsedMs;
+
     for (final t in _ticks) {
-      final bool isSilent = t.db < pauseThreshold;
+      // If a Co-Star turn was excluded, there may be a large timestamp jump
+      // between ticks — reset any open silence run so Co-Star playback NEVER
+      // registers as actor dead air.
+      if (t.elapsedMs - prevTickElapsedMs > 1200) {
+        silenceStartMs = null;
+      }
+      prevTickElapsedMs = t.elapsedMs;
+
+      final bool isSilent = t.db < pauseThreshold || t.speechBandRatio < 0.18;
       if (!isSilent) {
-        if (pauseStartMs != null && hasSpokenBefore) {
-          final gapMs = t.elapsedMs - pauseStartMs;
-          if (gapMs >= 300 && gapMs <= 1500) {
+        if (silenceStartMs != null) {
+          final int gapMs = t.elapsedMs - silenceStartMs;
+          if (hasSpokenBefore && gapMs >= 400 && gapMs <= 1800) {
             dramaticPauses++;
+          } else if (gapMs > 3000) {
+            deadAirMs += gapMs;
           }
         }
-        pauseStartMs = null;
+        silenceStartMs = null;
         hasSpokenBefore = true;
-      } else if (hasSpokenBefore && pauseStartMs == null) {
-        pauseStartMs = t.elapsedMs;
+      } else {
+        silenceStartMs ??= t.elapsedMs;
       }
     }
+    if (silenceStartMs != null) {
+      final int trailingGapMs = _ticks.last.elapsedMs - silenceStartMs;
+      if (trailingGapMs > 3000) {
+        deadAirMs += trailingGapMs;
+      }
+    }
+    final double deadAirSeconds = (deadAirMs / 1000.0).clamp(0.0, 300.0).toDouble();
+
+    // Real audio signal verification (hardware telemetry + speech above gate)
+    final bool hasRealAudioSignal = anyHardware &&
+        activeCount >= 3 &&
+        peakDb >= (speechThreshold + 1.5);
 
     // Pre vs Post Curveball average dB
     double preAvg = avgDb;
@@ -380,15 +588,19 @@ class AudioProsodySampler {
       dynamicRangeDb: dynamicRangeDb,
       activeSpeechRatio: activeSpeechRatio,
       dramaticPauseCount: dramaticPauses,
+      deadAirSeconds: deadAirSeconds,
       vocalEnergyVariance: stdDev,
+      pitchInflectionProxy: pitchInflectionProxy,
       curveballVocalSurgeMs: _curveballVocalSurgeMs,
       preCurveballAvgDb: preAvg,
       postCurveballAvgDb: postAvg,
       hasRealMicTelemetry: anyHardware,
+      hasRealAudioSignal: hasRealAudioSignal,
       voiceBaselineApplied: _voiceBaseline?.isCustomCalibrated == true,
       calibratedSpeechThresholdDb: speechThreshold,
       calibratedNoiseFloorDb: calibratedNoiseFloorDb,
       calibratedDynamicRatio: calibratedDynamicRatio,
+      excludedCoStarSamples: _excludedCoStarSamples,
     );
   }
 
@@ -410,7 +622,7 @@ class AudioProsodySampler {
     final summary = buildSummary();
     final int safeDurationMs = math.max(1000, takeDurationMs);
     final double deadAirSeconds = double.parse(
-      ((1.0 - summary.activeSpeechRatio) * (safeDurationMs / 1000.0))
+      summary.deadAirSeconds
           .clamp(0.0, safeDurationMs / 1000.0)
           .toStringAsFixed(2),
     );
@@ -457,16 +669,24 @@ class AudioProsodySampler {
       'deadAirSeconds': deadAirSeconds,
       'rmsDynamicRangeDb':
           double.parse(summary.dynamicRangeDb.toStringAsFixed(2)),
+      'dbDynamicRange':
+          double.parse(summary.dynamicRangeDb.toStringAsFixed(2)),
       'vocalBurstCount': vocalBurstCount,
       'postCurveballVocalShiftDb': postCurveballShiftDb,
       'curveballVocalSurgeMs': summary.curveballVocalSurgeMs?.round(),
       'dramaticPauseCount': summary.dramaticPauseCount,
+      'theatricalPauseCount': summary.dramaticPauseCount,
       'vocalEnergyVariance':
           double.parse(summary.vocalEnergyVariance.toStringAsFixed(2)),
+      'pitchInflectionProxy':
+          double.parse(summary.pitchInflectionProxy.toStringAsFixed(3)),
       'peakVocalLabels': peakVocalLabels,
       'hasRealMicTelemetry': summary.hasRealMicTelemetry,
+      'hasRealAudioSignal': summary.hasRealAudioSignal,
       'voiceBaselineApplied': summary.voiceBaselineApplied,
       'calibratedSpeechThresholdDb':
+          double.parse(summary.calibratedSpeechThresholdDb.toStringAsFixed(2)),
+      'activeSpeechThresholdDb':
           double.parse(summary.calibratedSpeechThresholdDb.toStringAsFixed(2)),
       'calibratedNoiseFloorDbfs':
           double.parse(summary.calibratedNoiseFloorDb.toStringAsFixed(2)),
@@ -479,6 +699,7 @@ class AudioProsodySampler {
       ),
       'calibratedDynamicRatio':
           double.parse(summary.calibratedDynamicRatio.toStringAsFixed(3)),
+      'excludedCoStarSamples': summary.excludedCoStarSamples,
       if (facialTelemetrySummary != null)
         'facialSyncPresent': facialTelemetrySummary['available'] == true,
     };
